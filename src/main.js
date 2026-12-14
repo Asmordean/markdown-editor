@@ -158,11 +158,25 @@ function docText(tab) {
   return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
-async function save(tab = cur(), { as = false } = {}) {
+/** A file name for an untitled tab: its first heading or line, else "new 1". */
+function suggestedName(tab) {
+  if (tab.path) return P.baseName(tab.path);
+  let base = tab.name;
+  if (/^new \d+$/.test(tab.name)) {
+    const s = tab === cur() ? view.state : tab.state;
+    const first = s.doc.sliceString(0, Math.min(s.doc.length, 400)).split('\n').find((l) => l.trim());
+    const clean = first?.replace(/^\s*#{1,6}\s+/, '').replace(/[\\/:*?"<>|#*_`\[\]]/g, '').trim().slice(0, 60);
+    if (clean) base = clean;
+  }
+  const hasExt = /\.\w+$/.test(base) && !/^new \d+$/.test(base);
+  return hasExt ? base : base + (tab.lang === 'txt' ? '.txt' : L.isMarkdown(tab.lang) ? '.md' : '');
+}
+
+async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (!tab) return false;
   let path = tab.path;
-  if (!path || as) {
-    const suggested = tab.path || (tab.name.replace(/^new (\d+)$/, 'new $1') + (L.isMarkdown(tab.lang) && !/\.\w+$/.test(tab.name) ? '.md' : ''));
+  if (!path || as || toVault) {
+    const suggested = toVault && settings.vault ? P.join(settings.vault, suggestedName(tab)) : tab.path || suggestedName(tab);
     path = await P.pickSavePath(suggested);
     if (!path) return false;
   }
@@ -177,6 +191,7 @@ async function save(tab = cur(), { as = false } = {}) {
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
   addRecent(path);
+  if (renamed && settings.sideTab === 'vault' && P.inside(path, settings.vault)) refreshVault();
   if (settings.historyEnabled && settings.vault && !P.inside(path, S.historyDir(settings.vault))) {
     S.saveVersion(settings.vault, path, text, settings.historyKeep).catch((e) => console.warn('version save failed', e));
   }
@@ -416,6 +431,7 @@ const commands = {
   'file.save': () => save(),
   'file.saveAs': () => save(cur(), { as: true }),
   'file.saveAll': saveAll,
+  'file.saveToVault': () => save(cur(), { toVault: true }),
   'file.close': () => closeTab(),
   'file.closeOthers': () => closeOthers(),
   'file.print': cmdPrint,
@@ -501,7 +517,7 @@ window.addEventListener('keydown', (e) => {
 const menus = {
   File: () => [
     ['New', 'file.new', 'Ctrl+N'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
-    ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
+    ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
@@ -590,7 +606,7 @@ function fillPopup(el, items) {
       b.lastChild.textContent = '▸';
       b.lastChild.className = 'k arrow';
       b.setAttribute('aria-haspopup', 'menu');
-      const open = () => openSub(b, cmd.sub());
+      const open = async () => { const list = await cmd.sub(); if (b.isConnected) openSub(b, list); };
       b.addEventListener('mouseenter', open);
       b.addEventListener('click', open);
       b.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); open(); subPopup?.querySelector('.mi:not(:disabled)')?.focus(); } });
@@ -625,7 +641,7 @@ function openSub(item, items) {
   closeSub();
   subPopup = document.createElement('div');
   subPopup.className = 'popup';
-  fillPopup(subPopup, items.length ? items : [['(empty)', () => {}, '', null, true]]);
+  fillPopup(subPopup, items.length ? items : [['Nothing here yet', () => {}, '', null, true]]);
   subPopup.addEventListener('keydown', (e) => {
     const list = [...subPopup.querySelectorAll('.mi:not(:disabled)')];
     const i = list.indexOf(document.activeElement);
@@ -708,8 +724,14 @@ function renderTabs() {
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter') activate(i); });
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      showPopup([['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
-        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path]], b);
+      const items = [
+        ['Save', () => save(t), 'Ctrl+S'],
+        ['Save to Vault…', () => save(t, { toVault: true })]
+      ];
+      if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
+      items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
+        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path]);
+      showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
     });
     b.addEventListener('dragstart', (e) => { dragFrom = i; b.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-tab', String(i)); });
     b.addEventListener('dragend', () => { b.classList.remove('dragging'); dragFrom = -1; });
@@ -1054,11 +1076,16 @@ async function compareWithSaved() {
 
 // ---------------------------------------------------------------- version history
 
+async function versionItems(t) {
+  if (!t?.path || !settings.vault) return [];
+  const list = await S.versionsOf(settings.vault, t.path);
+  return list.map((v) => [`${v.when}   ·   ${(v.size / 1024).toFixed(1)} KB compressed`, () => openVersion(t, v)]);
+}
+
 async function showVersionHistory() {
   const t = cur();
   if (!t?.path || !settings.vault) return;
-  const list = await S.versionsOf(settings.vault, t.path);
-  const items = list.map((v) => [`${v.when}   ·   ${(v.size / 1024).toFixed(1)} KB compressed`, () => openVersion(t, v)]);
+  const items = await versionItems(t);
   if (!items.length) items.push([settings.historyEnabled ? 'No saved versions of this file yet' : 'Version history is off', () => {}, '', null, true]);
   items.push('-', [settings.historyEnabled ? `Keeping the last ${settings.historyKeep} versions (change in Preferences)` : 'Turn on version history…', 'settings.prefs']);
   showPopup(items, $('menus'));
