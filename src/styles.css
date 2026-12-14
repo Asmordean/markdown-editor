@@ -119,6 +119,10 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .bt.primary { background: var(--ac); border-color: var(--ac); color: var(--pn); }
 .bt:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
 
+/* Column Editor */
+.ce-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; padding-left: 26px; }
+.chk input[type=radio] { accent-color: var(--ac); }
+
 /* Print: only the rendered document, always light. */
 .print-root { display: none; }
 @media print {

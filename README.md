@@ -37,6 +37,10 @@ Runs on Windows and Linux.
   file in a tab; saving it applies it. *New theme from current* makes a copy.
 - **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
   CSS for headings, code, quotes, links, tables and so on in Rendered mode.
+- **Column editing like Notepad++**: Alt+drag, Alt+Shift+click or Alt+Shift+arrows for a
+  block selection; typing, deleting and pasting then apply to every line. Ctrl+click adds
+  carets. Edit › Column Editor (`Alt+C`) inserts text or number sequences (start, step,
+  repeat, leading zeros or spaces, decimal/hex/octal/binary).
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.

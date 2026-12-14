@@ -13,7 +13,8 @@ import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf } from './editor.js';
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
-import { chooseVaultFirstRun, openPreferences } from './prefs.js';
+import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
+import { openColumnEditor } from './column.js';
 import { docDir } from './livepreview.js';
 import { buildOutline } from './outline.js';
 import * as T from './themes.js';
@@ -368,7 +369,16 @@ async function clip(kind) {
   if (kind === 'paste') {
     try {
       const text = await navigator.clipboard.readText();
-      view.dispatch(view.state.replaceSelection(text));
+      const ranges = view.state.selection.ranges;
+      const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+      // A copied column pastes one line per caret, as in Notepad++.
+      if (ranges.length > 1 && lines.length === ranges.length) {
+        let i = 0;
+        view.dispatch(view.state.changeByRange((r) => {
+          const ins = lines[i++];
+          return { changes: { from: r.from, to: r.to, insert: ins }, range: EditorSelection.cursor(r.from + ins.length) };
+        }));
+      } else view.dispatch(view.state.replaceSelection(text));
     } catch { document.execCommand('paste'); }
     return;
   }
@@ -425,6 +435,7 @@ const commands = {
   'edit.copy': () => clip('copy'),
   'edit.paste': () => clip('paste'),
   'edit.selectAll': () => { selectAll(view); view.focus(); },
+  'edit.columnEditor': () => openColumnEditor(view, modal),
   'search.find': () => { openSearchPanel(view); },
   'search.replace': () => { openSearchPanel(view); setTimeout(() => view.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
   'search.gotoLine': () => gotoLine(view),
@@ -475,7 +486,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
 };
 window.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -499,7 +510,10 @@ const menus = {
   Edit: [
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
     ['Cut', 'edit.cut', 'Ctrl+X'], ['Copy', 'edit.copy', 'Ctrl+C'], ['Paste', 'edit.paste', 'Ctrl+V'], '-',
-    ['Select All', 'edit.selectAll', 'Ctrl+A']
+    ['Select All', 'edit.selectAll', 'Ctrl+A'], '-',
+    ['Column Editor…', 'edit.columnEditor', 'Alt+C'],
+    ['Column select: Alt+drag, Alt+Shift+click or Alt+Shift+arrows', () => {}, '', null, true],
+    ['Extra carets: Ctrl+click', () => {}, '', null, true]
   ],
   Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G']],
   View: () => [
@@ -663,7 +677,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }

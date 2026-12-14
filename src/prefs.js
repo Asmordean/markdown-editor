@@ -7,7 +7,7 @@ const FONT_SUGGESTIONS = [
   'Fira Code', 'Source Code Pro', 'Hack', 'DejaVu Sans Mono', 'Noto Sans Mono', 'Ubuntu Mono'
 ];
 
-function modal(html, { dismissable = true } = {}) {
+export function modal(html, { dismissable = true } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-wrap';
   wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;

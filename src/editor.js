@@ -14,6 +14,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
 import { spellcheck } from './spell.js';
+import { columnKeys, columnClick } from './column.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
@@ -104,7 +105,9 @@ export function createState(opts) {
       spellConf.of(spellcheck(opts.spell, opts.langId)),
       diffConf.of([]),
       readOnlyConf.of(opts.readOnly ? [EditorState.readOnly.of(true)] : []),
+      columnClick,
       keymap.of([
+        ...columnKeys,
         ...(opts.extraKeys || []),
         ...closeBracketsKeymap,
         ...defaultKeymap,
