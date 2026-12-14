@@ -1,4 +1,4 @@
-# Field Notes
+# ForgeNotes
 
 A light, fast desktop editor for Markdown and code: Notepad++'s tabs, toolbar and
 hot exit, with Typora's outline and in-place rendered editing. Built with
@@ -7,8 +7,15 @@ Runs on Windows and Linux.
 
 ## Features
 
-- **Tabs with hot exit.** Close the app with unsaved or untitled tabs and they all come
-  back next launch, text, cursor and scroll position included. Nothing prompts on exit.
+- **Notes vault.** On first launch you pick a vault folder. Unsaved and untitled tabs
+  are kept in `<vault>/.temp`, so closing the app never loses anything (hot exit).
+- **Recovery with a diff.** If you edited an existing file and closed without saving,
+  the next launch reopens it with a banner: *Show changes* (a git-style diff with
+  accept/undo buttons per change), *Keep my changes*, or *Revert to saved file*.
+  File › Compare with saved file does the same any time.
+- **Version history** (Preferences): every save also writes
+  `<vault>/.versionhistory/<name>_<yyyy-mm-dd-hh-mm-ss>.gz`, keeping the last *X*
+  versions of each file. File › Version history opens an old version in a new tab.
 - **Source / Rendered toggle** for Markdown (`Ctrl+/`). Rendered mode is editable:
   markup hides and styles itself, and reappears on the line you're editing. Tables,
   rules, images and task boxes render in place; click one to edit its source.
@@ -17,13 +24,19 @@ Runs on Windows and Linux.
   more loaded on demand. Override any tab from the Language menu or the status bar.
 - **Outline panel** (`Ctrl+Shift+L`): Markdown headings, or functions and classes in
   JS, PHP and shell files. Click to jump; the current section is highlighted.
-- **Notes vault** (secondary): point the side panel's Vault tab at a folder to browse
-  its `.md` and `.txt` notes.
+- **Vault browser** in the side panel lists the vault's `.md` and `.txt` notes.
+- **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
+  and maximum width (480 px up to the full window), spell check for prose (code is
+  skipped), default view mode, vault folder and version history.
+- **Recent files** and **Open files** lists under the File menu.
 - **Print and PDF** (`Ctrl+P`, `Ctrl+Shift+E`): prints a clean, light-themed render of
   the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to
   save a PDF. **Export as HTML** writes a standalone page.
-- **Themes**: Dark (default), Light and Forest. A theme is a set of CSS variables in
-  `src/themes.js`; add your own there.
+- **Themes as JSON**: Dark (default), Light and Forest, stored as
+  `themes/<name>.json` in the settings folder. Settings › Edit current theme opens the
+  file in a tab; saving it applies it. *New theme from current* makes a copy.
+- **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
+  CSS for headings, code, quotes, links, tables and so on in Rendered mode.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
@@ -68,14 +81,21 @@ the session lives in localStorage).
 
 | Path | What |
 |---|---|
-| `src/main.js` | Tabs, files, menus, toolbar, shortcuts, outline, vault, hot exit |
+| `src/main.js` | Tabs, files, menus, toolbar, shortcuts, outline, vault, hot exit, recovery |
+| `src/storage.js` | Temp notes and version history in the vault |
+| `src/prefs.js` | Preferences and first-run dialogs |
+| `src/spell.js` | Spell check (prose only) |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
 | `src/livepreview.js` | Rendered (Typora-style) mode |
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
-| `src/themes.js` | Theme colour sets |
-| `src-tauri/src/lib.rs` | Rust side: file I/O, session file, print, vault listing |
+| `src/themes.js` | Theme and Markdown-style JSON loading |
+| `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 
-The hot-exit session is `session.json` in the app data folder:
-`%APPDATA%\ca.fieldnotes.editor\` on Windows, `~/.local/share/ca.fieldnotes.editor/` on Linux.
+Settings, themes and `markdown-style.json` live in the settings folder:
+`%APPDATA%\ca.forgenotes.app\` on Windows, `~/.config/ca.forgenotes.app/` on Linux.
+Temp notes and the session are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
+
+Spell check uses the system's checker: built in on Windows; on Linux install a
+dictionary (`sudo pacman -S hunspell-en_us` on CachyOS/Arch).

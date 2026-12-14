@@ -1,4 +1,4 @@
-/* Field Notes: app chrome. Colours come from theme variables set in themes.js. */
+/* ForgeNotes: app chrome. Colours come from theme variables set in themes.js. */
 :root {
   --ui: Inter, "Segoe UI", system-ui, -apple-system, "Noto Sans", Ubuntu, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
@@ -80,6 +80,44 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .status { display: flex; align-items: center; gap: 18px; padding: 0 12px; height: 26px; background: var(--pn); border-top: 1px solid var(--bd); font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; user-select: none; }
 .st-lang { all: unset; cursor: default; color: var(--ac); font-weight: 600; padding: 2px 6px; margin-left: -6px; border-radius: 4px; }
 .st-lang:hover { background: var(--sel); }
+
+/* Submenus */
+.mi .arrow { color: var(--mu); }
+
+/* Recovery / compare banner */
+.banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; background: color-mix(in srgb, var(--n) 14%, var(--pn)); border-bottom: 1px solid var(--bd); font-size: 13px; }
+.banner .msg { flex: 1; min-width: 240px; }
+.banner .bt { padding: 5px 12px; }
+
+/* Diff view (@codemirror/merge) */
+.cm-changedLine { background: color-mix(in srgb, var(--s) 12%, transparent) !important; }
+.cm-deletedChunk { background: color-mix(in srgb, var(--v) 12%, transparent) !important; }
+.cm-insertedLine, .cm-changedText { background: color-mix(in srgb, var(--s) 22%, transparent) !important; }
+.cm-deletedLine, .cm-deletedText, .cm-deletedChunk del { background: color-mix(in srgb, var(--v) 24%, transparent) !important; text-decoration: none; }
+.cm-chunkButtons button { font: 12px var(--ui); border-radius: 4px; border: 1px solid var(--bd); background: var(--ch); color: var(--tx); padding: 1px 8px; margin-right: 4px; }
+
+/* Dialogs */
+.modal-wrap { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.modal { width: 560px; max-width: 100%; max-height: 100%; overflow: auto; background: var(--pn); color: var(--tx); border: 1px solid var(--bd); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.45); padding: 20px 22px; }
+.modal h2 { margin: 0 0 12px; font-size: 17px; }
+.modal h3 { margin: 18px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); }
+.modal p { line-height: 1.55; }
+.modal code { font-family: var(--mono); font-size: 12px; background: var(--ch); padding: 1px 5px; border-radius: 4px; }
+.fld { display: flex; flex-direction: column; gap: 5px; margin: 10px 0; }
+.fld > span:first-child { color: var(--mu); }
+.fld input:not([type=checkbox]):not([type=range]), .fld select { padding: 7px 9px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: inherit; }
+.fld input[type=range] { accent-color: var(--ac); }
+.fld .inline { display: flex; align-items: center; gap: 8px; }
+.fld .inline input { width: 80px; }
+.chk { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.chk input { accent-color: var(--ac); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.hint { color: var(--mu); font-size: 12px; margin: 4px 0; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.bt { all: unset; box-sizing: border-box; cursor: default; padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; border: 1px solid var(--bd); color: var(--tx); background: var(--ch); }
+.bt:hover { border-color: var(--mu); }
+.bt.primary { background: var(--ac); border-color: var(--ac); color: var(--pn); }
+.bt:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
 
 /* Print: only the rendered document, always light. */
 .print-root { display: none; }

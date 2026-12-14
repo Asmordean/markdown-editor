@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    field_notes_lib::run()
+    forgenotes_lib::run()
 }

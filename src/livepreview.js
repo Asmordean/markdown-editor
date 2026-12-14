@@ -240,7 +240,7 @@ const field = StateField.define({
 
 const theme = EditorView.theme({
   '&.cm-rendered .cm-scroller': { fontFamily: 'var(--prose)', lineHeight: '1.7' },
-  '&.cm-rendered .cm-content': { maxWidth: '780px', margin: '0 auto', padding: '40px 40px 30vh', fontSize: 'calc(var(--ed-size) + 1.5px)' },
+  '&.cm-rendered .cm-content': { maxWidth: 'var(--rd-width, 780px)', margin: '0 auto', padding: '40px 40px 30vh', fontSize: 'var(--rd-size, 15.5px)' },
   '&.cm-rendered .cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-lp-h1': { fontSize: '2em', fontWeight: '700', lineHeight: '1.3', paddingTop: '.3em', paddingBottom: '.25em', borderBottom: '1px solid var(--bd)', marginBottom: '.2em' },
   '.cm-lp-h2': { fontSize: '1.5em', fontWeight: '700', lineHeight: '1.35', paddingTop: '.6em' },

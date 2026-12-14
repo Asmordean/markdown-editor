@@ -1,11 +1,12 @@
 // Thin wrapper over Tauri so the rest of the app never touches it directly.
-// When opened in a plain browser (npm run dev, for UI work) it falls back to
-// localStorage and browser dialogs.
+// In a plain browser (npm run dev, for UI work) a small localStorage-backed
+// fake file system stands in, so every feature can be clicked through.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as dialog from '@tauri-apps/plugin-dialog';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export const isWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform);
 
 const FILTERS = [
   { name: 'All files', extensions: ['*'] },
@@ -13,58 +14,103 @@ const FILTERS = [
   { name: 'Text', extensions: ['txt', 'log'] },
   { name: 'JavaScript', extensions: ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx'] },
   { name: 'PHP', extensions: ['php', 'phtml'] },
-  { name: 'Shell', extensions: ['sh', 'bash', 'zsh'] }
+  { name: 'Shell', extensions: ['sh', 'bash', 'zsh'] },
+  { name: 'JSON', extensions: ['json'] }
 ];
 
-export const sep = typeof navigator !== 'undefined' && /Win/.test(navigator.platform) ? '\\' : '/';
+export const sep = isWindows ? '\\' : '/';
 export const baseName = (p) => p.split(/[\\/]/).pop();
 export const dirName = (p) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
+export const join = (...parts) => parts.filter(Boolean).join(sep).replace(/[\\/]+/g, sep);
+export const samePath = (a, b) => !!a && !!b && (isWindows || /^[a-zA-Z]:/.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
+/** True when `p` is inside folder `dir`. */
+export const inside = (p, dir) => {
+  if (!p || !dir) return false;
+  const norm = (s) => (isWindows ? s.toLowerCase() : s).replace(/[\\/]+/g, '/').replace(/\/$/, '');
+  return norm(p).startsWith(norm(dir) + '/');
+};
 
+// ------------------------------------------------------------ browser fake FS
+const mem = {
+  get: (p) => localStorage.getItem('fs:' + p),
+  set: (p, v) => localStorage.setItem('fs:' + p, v),
+  del: (p) => localStorage.removeItem('fs:' + p),
+  keys: () => Object.keys(localStorage).filter((k) => k.startsWith('fs:')).map((k) => k.slice(3))
+};
+
+// ------------------------------------------------------------ files
 export async function readText(path) {
+  if (!isTauri) { const v = mem.get(path); if (v == null) throw new Error('not found'); return v; }
   return invoke('read_text', { path });
 }
-
 export async function writeText(path, contents) {
-  if (!isTauri) throw new Error('Saving to disk needs the desktop app.');
+  if (!isTauri) { mem.set(path, contents); return; }
   return invoke('write_text', { path, contents });
 }
-
-export async function loadSession() {
-  if (!isTauri) return localStorage.getItem('fieldnotes-session');
-  return invoke('load_session');
+export async function removeFile(path) {
+  if (!isTauri) { mem.del(path); return; }
+  return invoke('remove_file', { path });
 }
-
-export async function saveSession(json) {
-  if (!isTauri) { localStorage.setItem('fieldnotes-session', json); return; }
-  return invoke('save_session', { json });
+export async function makeDir(path) {
+  return isTauri ? invoke('make_dir', { path }) : undefined;
 }
-
+export async function exists(path) {
+  if (!isTauri) return mem.get(path) != null || mem.keys().some((k) => k.startsWith(path + '/'));
+  return invoke('path_exists', { path });
+}
+/** [{ name, path, dir, size, modified }] for one folder level. */
+export async function listDir(path) {
+  if (!isTauri) {
+    return mem.keys().filter((k) => k.startsWith(path + '/') && !k.slice(path.length + 1).includes('/'))
+      .map((k) => ({ name: baseName(k), path: k, dir: false, size: mem.get(k).length, modified: 0 }));
+  }
+  return invoke('list_dir', { path });
+}
+export async function appPaths() {
+  if (!isTauri) return { config: '/config', default_vault: '/vault' };
+  return invoke('app_paths');
+}
+export async function gzWrite(path, contents, original) {
+  if (!isTauri) { mem.set(path, JSON.stringify({ original, contents })); return; }
+  return invoke('gz_write', { path, contents, original });
+}
+export async function gzRead(path) {
+  if (!isTauri) return JSON.parse(mem.get(path)).contents;
+  return invoke('gz_read', { path });
+}
+/** Saved versions of `original` in `dir`, oldest first. */
+export async function listVersions(dir, stem, original) {
+  if (!isTauri) {
+    return (await listDir(dir)).filter((f) => f.name.startsWith(stem + '_') && JSON.parse(mem.get(f.path)).original === original)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  return invoke('list_versions', { dir, stem, original });
+}
 export async function startupFiles() {
   return isTauri ? invoke('startup_files') : [];
 }
-
 export async function listNotes(path) {
-  return isTauri ? invoke('list_notes', { path }) : [];
+  if (!isTauri) {
+    return mem.keys().filter((k) => k.startsWith(path + '/') && !k.includes('/.')).map((k) => ({ name: baseName(k), path: k, dir: false, children: [] }));
+  }
+  return invoke('list_notes', { path });
 }
 
-/** Returns an array of paths (possibly empty). */
+// ------------------------------------------------------------ dialogs
 export async function pickFiles() {
   if (!isTauri) return [];
   const r = await dialog.open({ multiple: true, directory: false, filters: FILTERS });
   if (!r) return [];
   return Array.isArray(r) ? r : [r];
 }
-
-export async function pickFolder() {
-  if (!isTauri) return null;
-  return dialog.open({ directory: true, multiple: false });
+export async function pickFolder(defaultPath) {
+  if (!isTauri) return window.prompt('Folder path', defaultPath || '/vault');
+  return dialog.open({ directory: true, multiple: false, defaultPath });
 }
-
 export async function pickSavePath(defaultPath, filters = FILTERS) {
-  if (!isTauri) return null;
+  if (!isTauri) return window.prompt('Save as', defaultPath);
   return dialog.save({ defaultPath, filters });
 }
-
 /** Three-way prompt used when closing a dirty tab: 'save' | 'discard' | 'cancel'. */
 export async function askSaveChanges(name) {
   if (!isTauri) {
@@ -72,35 +118,37 @@ export async function askSaveChanges(name) {
     return window.confirm('Discard changes?') ? 'discard' : 'cancel';
   }
   const r = await dialog.message(`Save changes to “${name}” before closing?`, {
-    title: 'Field Notes',
-    kind: 'warning',
+    title: 'ForgeNotes', kind: 'warning',
     buttons: { yes: 'Save', no: "Don't save", cancel: 'Cancel' }
   });
   if (r === 'Yes' || r === 'Save') return 'save';
   if (r === 'No' || r === "Don't save") return 'discard';
   return 'cancel';
 }
-
+export async function confirm(msg, okLabel = 'OK') {
+  if (!isTauri) return window.confirm(msg);
+  return dialog.ask(msg, { title: 'ForgeNotes', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
+}
 export async function showError(msg) {
   if (!isTauri) { window.alert(msg); return; }
-  await dialog.message(String(msg), { title: 'Field Notes', kind: 'error' });
+  await dialog.message(String(msg), { title: 'ForgeNotes', kind: 'error' });
+}
+export async function showInfo(msg) {
+  if (!isTauri) { window.alert(msg); return; }
+  await dialog.message(String(msg), { title: 'ForgeNotes', kind: 'info' });
 }
 
+// ------------------------------------------------------------ window
 export async function printWindow() {
   if (!isTauri) { window.print(); return; }
   return invoke('print_window');
 }
-
 export function setTitle(title) {
   document.title = title;
   if (isTauri) getCurrentWindow().setTitle(title).catch(() => {});
 }
-
 /** cb runs before the window closes; the session is flushed there. */
 export function onCloseRequested(cb) {
-  if (isTauri) {
-    getCurrentWindow().onCloseRequested(async () => { await cb(); });
-  } else {
-    window.addEventListener('beforeunload', () => { cb(); });
-  }
+  if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
+  else window.addEventListener('beforeunload', () => { cb(); });
 }

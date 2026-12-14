@@ -1,18 +1,22 @@
-// Field Notes: app controller. Tabs, files, hot exit session, menus, toolbar,
-// outline, vault and status bar.
+// ForgeNotes: app controller. Tabs, files, hot exit (into the vault), recovery,
+// version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
 import { undo, redo, selectAll } from '@codemirror/commands';
 import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { unifiedMergeView } from '@codemirror/merge';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
-import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions } from './editor.js';
+import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf } from './editor.js';
+import { spellcheck } from './spell.js';
+import * as S from './storage.js';
+import { chooseVaultFirstRun, openPreferences } from './prefs.js';
 import { docDir } from './livepreview.js';
 import { buildOutline } from './outline.js';
-import { themes, applyTheme } from './themes.js';
+import * as T from './themes.js';
 import { printDocument, standaloneHtml } from './print.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,10 +24,16 @@ const appEl = $('app');
 
 // ---------------------------------------------------------------- state
 
+// Saved to settings.json in the app config folder.
 const settings = {
   theme: 'dark', wrap: false, whitespace: false, side: true, sideTab: 'outline',
-  zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {}
+  zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
+  rdWidth: 780, rdFill: false, rdSize: 15.5,
+  uiFont: '', editorFont: '', proseFont: '',
+  spell: true, historyEnabled: false, historyKeep: 5,
+  recent: []
 };
+let configDir = '';
 const tabs = [];
 let active = -1;
 let untitledCounter = 0;
@@ -39,10 +49,12 @@ const cur = () => tabs[active];
 
 function untitledName() { return 'new ' + ++untitledCounter; }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false }) {
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash }) {
   const tab = {
-    id: nextId++, path, name: name || (path ? P.baseName(path) : untitledName()),
-    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), langLocked
+    id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
+    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), langLocked,
+    baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
+    banner: null
   };
   tab.lang = lang || L.detect(path ? tab.name : null);
   tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : 'source';
@@ -52,6 +64,8 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     lang: [langExt, docDir.of(path ? P.dirName(path) : '')],
     wrap: settings.wrap,
     whitespace: settings.whitespace,
+    spell: settings.spell,
+    langId: tab.lang,
     mode: tab.mode,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys
@@ -79,11 +93,13 @@ function activate(i, { focus = true } = {}) {
   view.dispatch({
     effects: [
       wrapConf.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
-      whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : [])
+      whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : []),
+      spellConf.reconfigure(spellcheck(settings.spell, tab.lang))
     ]
   });
   if (tab.scrollTop != null) requestAnimationFrame(() => { view.scrollDOM.scrollTop = tab.scrollTop; });
   renderTabs();
+  renderBanner();
   refreshChrome();
   refreshOutline();
   if (focus) view.focus();
@@ -123,12 +139,13 @@ async function openPaths(paths) {
     let text;
     try { text = await P.readText(path); } catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
     const tab = await makeTab({ path, text });
+    addRecent(path);
     if (active >= 0 && isPristine(cur())) { tabs[active] = tab; activate(active); }
     else { tabs.splice(active + 1, 0, tab); activate(active + 1); }
   }
 }
 
-const samePath = (a, b) => (/^[a-zA-Z]:/.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
+const samePath = P.samePath;
 
 async function cmdOpen() {
   openPaths(await P.pickFiles());
@@ -148,13 +165,21 @@ async function save(tab = cur(), { as = false } = {}) {
     path = await P.pickSavePath(suggested);
     if (!path) return false;
   }
+  const text = docText(tab);
   try {
-    await P.writeText(path, docText(tab));
+    await P.writeText(path, text);
   } catch (e) { await P.showError('Could not save.\n\n' + e); return false; }
   const renamed = path !== tab.path;
   tab.path = path;
   tab.name = P.baseName(path);
   tab.dirty = false;
+  tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
+  if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
+  addRecent(path);
+  if (settings.historyEnabled && settings.vault && !P.inside(path, S.historyDir(settings.vault))) {
+    S.saveVersion(settings.vault, path, text, settings.historyKeep).catch((e) => console.warn('version save failed', e));
+  }
+  afterConfigSave(path);
   if (renamed && !tab.langLocked) await setLanguage(tab, L.detect(tab.name), false);
   if (renamed) reconfigureDocDir(tab);
   renderTabs();
@@ -206,7 +231,7 @@ async function setLanguage(tab, id, lock = true) {
   tab.lang = id;
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
-  const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : '')])] };
+  const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
   if (!L.isMarkdown(id) && tab.mode === 'rendered') { tab.mode = 'source'; spec.effects.push(modeConf.reconfigure(modeExtensions('source'))); }
   if (tab === cur()) view.dispatch(spec); else tab.state = tab.state.update(spec).state;
   if (tab === cur()) { refreshChrome(); refreshOutline(); }
@@ -302,9 +327,22 @@ const formatKeys = [
 
 // ---------------------------------------------------------------- settings
 
+const FONT_DEFAULTS = {
+  ui: 'Inter, "Segoe UI", system-ui, -apple-system, "Noto Sans", Ubuntu, sans-serif',
+  mono: '"JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace',
+  prose: 'Inter, "Segoe UI", system-ui, "Noto Sans", sans-serif'
+};
+const fontStack = (name, fallback) => (name ? `"${name.replace(/["\\;{}]/g, '')}", ${fallback}` : fallback);
+
 function applySettings() {
-  applyTheme(settings.theme);
-  document.documentElement.style.setProperty('--ed-size', (14 * settings.zoom / 100).toFixed(2) + 'px');
+  T.applyTheme(settings.theme);
+  const root = document.documentElement.style;
+  root.setProperty('--ed-size', (14 * settings.zoom / 100).toFixed(2) + 'px');
+  root.setProperty('--rd-size', (settings.rdSize * settings.zoom / 100).toFixed(2) + 'px');
+  root.setProperty('--rd-width', settings.rdFill ? '100%' : settings.rdWidth + 'px');
+  root.setProperty('--ui', fontStack(settings.uiFont, FONT_DEFAULTS.ui));
+  root.setProperty('--mono', fontStack(settings.editorFont, FONT_DEFAULTS.mono));
+  root.setProperty('--prose', fontStack(settings.proseFont, FONT_DEFAULTS.prose));
   appEl.classList.toggle('no-side', !settings.side);
   view.requestMeasure();
   refreshChrome();
@@ -314,9 +352,10 @@ function setSetting(k, v) {
   settings[k] = v;
   if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
+  if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   applySettings();
   if (k === 'side' || k === 'sideTab') refreshSide();
-  scheduleSession();
+  scheduleSettings();
 }
 
 function zoom(d) { setSetting('zoom', d === 0 ? 100 : Math.min(300, Math.max(50, settings.zoom + d))); }
@@ -372,6 +411,13 @@ const commands = {
   'file.print': cmdPrint,
   'file.exportPdf': cmdPrint,
   'file.exportHtml': cmdExportHtml,
+  'file.history': showVersionHistory,
+  'file.compare': compareWithSaved,
+  'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
+  'settings.prefs': showPreferences,
+  'theme.edit': editTheme,
+  'theme.new': newTheme,
+  'mdstyle.edit': editMdStyle,
   'file.exit': () => window.close(),
   'edit.undo': () => { undo(view); view.focus(); },
   'edit.redo': () => { redo(view); view.focus(); },
@@ -409,7 +455,7 @@ const commands = {
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.shortcuts': showShortcuts,
-  'help.about': () => P.showError('Field Notes 0.1\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.')
+  'help.about': () => P.showInfo('ForgeNotes 0.2\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
 };
 
 function run(name) {
@@ -429,7 +475,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
 };
 window.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -442,10 +488,12 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------- menus
 
 const menus = {
-  File: [
+  File: () => [
     ['New', 'file.new', 'Ctrl+N'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
+    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
+    ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
@@ -468,11 +516,13 @@ const menus = {
   },
   Language: () => languageItems(),
   Settings: () => [
-    ...Object.entries(themes).map(([id, t]) => ['Theme: ' + t.label, () => setSetting('theme', id), '', settings.theme === id]), '-',
-    ['New Markdown tabs open in Source mode', () => setSetting('defaultMode', 'source'), '', settings.defaultMode === 'source'],
-    ['New Markdown tabs open in Rendered mode', () => setSetting('defaultMode', 'rendered'), '', settings.defaultMode === 'rendered']
+    ['Preferences…', 'settings.prefs', 'Ctrl+,'], '-',
+    ...Object.entries(T.themes).map(([id, t]) => ['Theme: ' + t.name, () => setSetting('theme', id), '', settings.theme === id]), '-',
+    ['Edit current theme (JSON)', 'theme.edit'], ['New theme from current…', 'theme.new'], ['Edit Markdown appearance (JSON)', 'mdstyle.edit'], '-',
+    ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
+    ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled]
   ],
-  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['About Field Notes', 'help.about', '']]
+  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['About ForgeNotes', 'help.about', '']]
 };
 
 function languageItems() {
@@ -506,11 +556,13 @@ function openMenu(name, anchor, toggle = false) {
   menusEl.querySelectorAll('.mb').forEach((m) => m.classList.toggle('open', m.dataset.menu === name));
 }
 
-function showPopup(items, anchor, { above = false } = {}) {
-  popup.innerHTML = '';
-  popup.setAttribute('role', 'menu');
+let subPopup = null;
+
+function fillPopup(el, items) {
+  el.innerHTML = '';
+  el.setAttribute('role', 'menu');
   for (const it of items) {
-    if (it === '-') { popup.appendChild(Object.assign(document.createElement('div'), { className: 'msep' })); continue; }
+    if (it === '-') { el.appendChild(Object.assign(document.createElement('div'), { className: 'msep' })); continue; }
     const [label, cmd, keys, checked, disabled] = it;
     const b = document.createElement('button');
     b.className = 'mi' + (checked ? ' checked' : '');
@@ -519,24 +571,68 @@ function showPopup(items, anchor, { above = false } = {}) {
     b.disabled = !!disabled;
     b.innerHTML = '<span></span><span class="k"></span>';
     b.firstChild.textContent = label;
-    b.lastChild.textContent = keys || '';
-    b.addEventListener('click', () => { closePopup(); typeof cmd === 'function' ? cmd() : run(cmd); });
-    popup.appendChild(b);
+    const isSub = cmd && typeof cmd === 'object' && cmd.sub;
+    if (isSub) {
+      b.lastChild.textContent = '▸';
+      b.lastChild.className = 'k arrow';
+      b.setAttribute('aria-haspopup', 'menu');
+      const open = () => openSub(b, cmd.sub());
+      b.addEventListener('mouseenter', open);
+      b.addEventListener('click', open);
+      b.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); open(); subPopup?.querySelector('.mi:not(:disabled)')?.focus(); } });
+    } else {
+      b.lastChild.textContent = keys || '';
+      b.addEventListener('click', () => { closePopup(); typeof cmd === 'function' ? cmd() : run(cmd); });
+      if (el === popup) b.addEventListener('mouseenter', closeSub);
+    }
+    el.appendChild(b);
   }
-  popup.hidden = false;
-  const r = anchor.getBoundingClientRect();
-  const h = popup.offsetHeight, w = popup.offsetWidth;
-  popup.style.left = Math.min(r.left, innerWidth - w - 8) + 'px';
-  popup.style.top = (above || r.bottom + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
 }
 
+function place(el, r, { above = false, side = false } = {}) {
+  const h = el.offsetHeight, w = el.offsetWidth;
+  if (side) {
+    el.style.left = (r.right + w + 4 > innerWidth ? Math.max(8, r.left - w - 4) : r.right + 2) + 'px';
+    el.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - h - 8)) + 'px';
+  } else {
+    el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    el.style.top = (above || r.bottom + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+  }
+}
+
+function showPopup(items, anchor, opts = {}) {
+  closeSub();
+  fillPopup(popup, items);
+  popup.hidden = false;
+  place(popup, anchor.getBoundingClientRect(), opts);
+}
+
+function openSub(item, items) {
+  closeSub();
+  subPopup = document.createElement('div');
+  subPopup.className = 'popup';
+  fillPopup(subPopup, items.length ? items : [['(empty)', () => {}, '', null, true]]);
+  subPopup.addEventListener('keydown', (e) => {
+    const list = [...subPopup.querySelectorAll('.mi:not(:disabled)')];
+    const i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus(); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); closeSub(); item.focus(); }
+  });
+  document.body.appendChild(subPopup);
+  place(subPopup, item.getBoundingClientRect(), { side: true });
+}
+
+function closeSub() { subPopup?.remove(); subPopup = null; }
+
 function closePopup() {
+  closeSub();
   if (popup.hidden) return;
   popup.hidden = true;
   openMenuName = null;
   menusEl.querySelectorAll('.mb.open').forEach((m) => m.classList.remove('open'));
 }
-document.addEventListener('mousedown', (e) => { if (!popup.hidden && !e.target.closest('.popup') && !e.target.closest('.mb')) closePopup(); });
+document.addEventListener('mousedown', (e) => { if ((!popup.hidden || subPopup) && !e.target.closest('.popup') && !e.target.closest('.mb')) closePopup(); });
 popup.addEventListener('keydown', (e) => {
   const items = [...popup.querySelectorAll('.mi:not(:disabled)')];
   const i = items.indexOf(document.activeElement);
@@ -545,6 +641,21 @@ popup.addEventListener('keydown', (e) => {
 });
 window.addEventListener('blur', closePopup);
 window.addEventListener('resize', closePopup);
+
+function recentItems() {
+  const items = settings.recent.map((p) => [P.baseName(p) + '  ·  ' + P.dirName(p), () => openPaths([p]), '', null, false]);
+  return items.length ? [...items, '-', ['Clear recent files', 'file.clearRecent']] : [];
+}
+
+function openFileItems() {
+  return tabs.map((t, i) => [(t.dirty ? '● ' : '') + t.name + (t.path ? '  ·  ' + P.dirName(t.path) : ''), () => activate(i), i < 9 ? '' : '', i === active]);
+}
+
+function addRecent(path) {
+  if (!path || (settings.vault && P.inside(path, S.tempDir(settings.vault)))) return;
+  settings.recent = [path, ...settings.recent.filter((p) => !samePath(p, path))].slice(0, 15);
+  scheduleSettings();
+}
 
 function showLanguageMenu(anchor) { showPopup(languageItems(), anchor, { above: true }); }
 
@@ -609,7 +720,7 @@ tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); 
 function refreshTitle() {
   const t = cur();
   if (!t) return;
-  P.setTitle((t.dirty ? '● ' : '') + t.name + ' — Field Notes');
+  P.setTitle((t.dirty ? '● ' : '') + t.name + ' — ForgeNotes');
   $('title-hint').textContent = t.path || t.name + ' · not saved yet';
 }
 
@@ -696,13 +807,15 @@ function refreshSide() {
   if (vault) refreshVault();
 }
 
+/** Moves the vault. Temp notes are written to the new vault from now on. */
 async function chooseVault() {
-  const dir = await P.pickFolder();
-  if (!dir) return;
+  const dir = await P.pickFolder(settings.vault || undefined);
+  if (!dir) return null;
   settings.vault = dir;
-  settings.sideTab = 'vault';
+  await saveSettingsNow();
+  await saveSessionNow();
   refreshSide();
-  scheduleSession();
+  return dir;
 }
 
 async function refreshVault() {
@@ -724,7 +837,7 @@ async function refreshVault() {
       b.textContent = it.dir ? (open ? '▾ ' : '▸ ') + it.name : it.name.replace(/\.(md|markdown)$/i, '');
       b.title = it.path;
       b.addEventListener('click', () => {
-        if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault(); scheduleSession(); }
+        if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault(); scheduleSettings(); }
         else openPaths([it.path]);
       });
       list.appendChild(b);
@@ -748,7 +861,24 @@ async function newVaultNote() {
   refreshVault();
 }
 
-// ---------------------------------------------------------------- hot exit session
+// ---------------------------------------------------------------- settings file
+
+let settingsTimer;
+function scheduleSettings() { clearTimeout(settingsTimer); settingsTimer = setTimeout(saveSettingsNow, 500); }
+async function saveSettingsNow() {
+  clearTimeout(settingsTimer);
+  if (!configDir) return;
+  try { await P.writeText(P.join(configDir, 'settings.json'), JSON.stringify(settings, null, 2)); }
+  catch (e) { console.warn('settings save failed', e); }
+}
+async function loadSettings() {
+  try {
+    const raw = await P.readText(P.join(configDir, 'settings.json'));
+    Object.assign(settings, JSON.parse(raw));
+  } catch { /* first run */ }
+}
+
+// ---------------------------------------------------------------- hot exit session (in $vault/.temp)
 
 let sessionTimer;
 function scheduleSession(delay = 800) {
@@ -757,41 +887,76 @@ function scheduleSession(delay = 800) {
   sessionTimer = setTimeout(saveSessionNow, delay);
 }
 
-function snapshot() {
-  if (active >= 0 && tabs[active]) { tabs[active].state = view.state; rememberScroll(); }
-  return JSON.stringify({
-    v: 1,
-    active,
-    untitledCounter,
-    settings,
-    tabs: tabs.map((t) => ({
-      path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol,
-      selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0,
-      // Unsaved and untitled tabs carry their text; saved files are re-read from disk.
-      text: t.dirty || !t.path ? t.state.doc.toString() : undefined
-    }))
-  });
+let sessionSaving = Promise.resolve();
+function saveSessionNow() {
+  clearTimeout(sessionTimer);
+  sessionSaving = sessionSaving.then(writeSession).catch((e) => console.warn('session save failed', e));
+  return sessionSaving;
 }
 
-async function saveSessionNow() {
-  clearTimeout(sessionTimer);
-  try { await P.saveSession(snapshot()); } catch (e) { console.warn('session save failed', e); }
+/**
+ * Untitled and unsaved tabs get their text written to $vault/.temp/<uid>-<name>;
+ * session.json lists every tab. Temp files no tab uses any more are removed.
+ */
+async function writeSession() {
+  if (!settings.vault || restoring) return;
+  if (active >= 0 && tabs[active]) { tabs[active].state = view.state; rememberScroll(); }
+  const dir = S.tempDir(settings.vault);
+  const keep = new Set([S.SESSION_FILE]);
+  const records = [];
+  for (const t of tabs) {
+    const needsTemp = t.dirty || !t.path;
+    let temp = null;
+    if (needsTemp) {
+      temp = S.tempName(t);
+      keep.add(temp);
+      if (t.tempDoc !== t.state.doc || t.tempFile !== temp) {
+        await P.writeText(P.join(dir, temp), t.state.doc.toString());
+        t.tempDoc = t.state.doc;
+        t.tempFile = temp;
+      }
+    } else {
+      t.tempDoc = null;
+      t.tempFile = null;
+    }
+    records.push({
+      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol,
+      baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp
+    });
+  }
+  await P.writeText(P.join(dir, S.SESSION_FILE), JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1));
+  for (const f of await P.listDir(dir)) {
+    if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
+  }
 }
 
 async function restoreSession() {
   let data = null;
-  try { const raw = await P.loadSession(); if (raw) data = JSON.parse(raw); } catch (e) { console.warn('bad session', e); }
-  if (data?.settings) Object.assign(settings, data.settings);
-  applySettings();
+  if (settings.vault) {
+    try { data = JSON.parse(await P.readText(P.join(S.tempDir(settings.vault), S.SESSION_FILE))); } catch { /* none yet */ }
+  }
   if (data?.tabs?.length) {
     untitledCounter = data.untitledCounter || 0;
-    for (const s of data.tabs) {
-      let text = s.text;
-      if (text == null && s.path) {
-        try { text = await P.readText(s.path); } catch { continue; } // file was moved or deleted
+    for (const r of data.tabs) {
+      let text = null, disk = null, diskOk = false;
+      if (r.path) {
+        try { disk = (await P.readText(r.path)).replace(/\r\n?/g, '\n'); diskOk = true; } catch { /* moved or deleted */ }
       }
-      const tab = await makeTab({ ...s, text: text ?? '' });
-      tab.scrollTop = s.scrollTop;
+      if (r.temp) {
+        try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
+      }
+      if (text == null) text = disk;
+      if (text == null) continue;
+      const tab = await makeTab({ ...r, text });
+      tab.scrollTop = r.scrollTop;
+      tab.tempDoc = r.temp ? tab.state.doc : null;
+      tab.tempFile = r.temp;
+      // An existing file with unsaved edits from last time: offer restore / revert.
+      if (r.path && r.dirty && r.temp) {
+        if (!diskOk) tab.banner = { kind: 'missing' };
+        else if (disk === tab.state.doc.toString()) tab.dirty = false;
+        else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
+      }
       tabs.push(tab);
     }
   }
@@ -800,12 +965,157 @@ async function restoreSession() {
   if (tabs.length) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
   if (files.length) await openPaths(files);
   refreshSide();
-  restoring = false;
 }
 
-P.onCloseRequested(saveSessionNow);
+// ---------------------------------------------------------------- recovery banner and diff
+
+const bannerEl = $('banner');
+
+function setDiff(tab, original) {
+  const ext = original == null ? [] : unifiedMergeView({ original, mergeControls: true, highlightChanges: true, gutter: true, syntaxHighlightDeletions: true });
+  tab.diffOn = original != null;
+  if (tab.diffOn && tab.mode === 'rendered') {
+    tab.mode = 'source';
+    const eff = [diffConf.reconfigure(ext), modeConf.reconfigure(modeExtensions('source'))];
+    if (tab === cur()) view.dispatch({ effects: eff }); else tab.state = tab.state.update({ effects: eff }).state;
+  } else if (tab === cur()) view.dispatch({ effects: diffConf.reconfigure(ext) });
+  else tab.state = tab.state.update({ effects: diffConf.reconfigure(ext) }).state;
+  if (tab === cur()) refreshChrome();
+}
+
+function renderBanner() {
+  const t = cur();
+  const b = t?.banner;
+  bannerEl.hidden = !b;
+  if (!b) { bannerEl.innerHTML = ''; return; }
+  const btn = (label, fn, primary) => {
+    const e = document.createElement('button');
+    e.className = 'bt' + (primary ? ' primary' : '');
+    e.textContent = label;
+    e.onclick = fn;
+    return e;
+  };
+  bannerEl.innerHTML = '<span class="msg"></span>';
+  const msg = bannerEl.firstChild;
+  if (b.kind === 'missing') {
+    msg.textContent = `Unsaved changes to ${t.name} were kept, but the file is no longer on disk. Save to recreate it.`;
+    bannerEl.append(btn('Dismiss', () => { t.banner = null; renderBanner(); }));
+    return;
+  }
+  const what = b.kind === 'recovered'
+    ? `${t.name} has unsaved changes from your last session.` + (b.changedOnDisk ? ' The file on disk has also changed since then.' : '')
+    : `Comparing your unsaved changes to ${t.name} with the saved file.`;
+  msg.textContent = what + (t.diffOn ? ' Green is yours, red is the saved file. Use the buttons on each change to keep or undo it.' : '');
+  bannerEl.append(
+    btn(t.diffOn ? 'Hide changes' : 'Show changes', () => { setDiff(t, t.diffOn ? null : b.disk); renderBanner(); }),
+    btn(b.kind === 'recovered' ? 'Keep my changes' : 'Done', () => { setDiff(t, null); t.banner = null; renderBanner(); view.focus(); }, true),
+    btn('Revert to saved file', () => revertToSaved(t))
+  );
+}
+
+async function revertToSaved(t) {
+  const disk = t.banner?.disk;
+  if (disk == null) return;
+  if (!(await P.confirm(`Throw away your unsaved changes to ${t.name} and reload the saved file?`, 'Revert'))) return;
+  setDiff(t, null);
+  t.banner = null;
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
+  t.dirty = false;
+  t.baseHash = S.hash(disk);
+  renderBanner();
+  renderTabs();
+  refreshChrome();
+  scheduleSession(0);
+}
+
+async function compareWithSaved() {
+  const t = cur();
+  if (!t?.path) return;
+  let disk;
+  try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch (e) { P.showError('Could not read the saved file.\n\n' + e); return; }
+  t.banner = { kind: 'compare', disk };
+  setDiff(t, disk);
+  renderBanner();
+}
+
+// ---------------------------------------------------------------- version history
+
+async function showVersionHistory() {
+  const t = cur();
+  if (!t?.path || !settings.vault) return;
+  const list = await S.versionsOf(settings.vault, t.path);
+  const items = list.map((v) => [`${v.when}   ·   ${(v.size / 1024).toFixed(1)} KB compressed`, () => openVersion(t, v)]);
+  if (!items.length) items.push([settings.historyEnabled ? 'No saved versions of this file yet' : 'Version history is off', () => {}, '', null, true]);
+  items.push('-', [settings.historyEnabled ? `Keeping the last ${settings.historyKeep} versions (change in Preferences)` : 'Turn on version history…', 'settings.prefs']);
+  showPopup(items, $('menus'));
+}
+
+async function openVersion(t, v) {
+  let text;
+  try { text = await P.gzRead(v.path); } catch (e) { P.showError('Could not read that version.\n\n' + e); return; }
+  const m = /^(.*?)(\.[^.]+)?$/.exec(t.name);
+  await newTab({ name: `${m[1]} (${v.when.replace(/:/g, '-')})${m[2] || ''}`, text, lang: t.lang, dirty: true });
+}
+
+// ---------------------------------------------------------------- preferences, themes, Markdown style
+
+function showPreferences() {
+  openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
+    editTheme, newTheme, editMdStyle,
+    changeVault: chooseVault
+  });
+}
+
+async function editTheme() { await openPaths([T.themePath(settings.theme)]); }
+async function editMdStyle() { await openPaths([T.mdStylePath]); }
+
+async function newTheme() {
+  const path = await P.pickSavePath(P.join(T.themesDir, 'my-theme.json'), [{ name: 'Theme (JSON)', extensions: ['json'] }]);
+  if (!path) return false;
+  const base = T.themes[settings.theme] || T.builtinThemes.dark;
+  const id = P.baseName(path).replace(/\.json$/i, '');
+  await P.writeText(path, JSON.stringify({ name: id.replace(/[-_]/g, ' '), dark: base.dark, colors: base.colors }, null, 2) + '\n');
+  await T.loadThemes(configDir);
+  setSetting('theme', id);
+  await openPaths([path]);
+}
+
+/** Saving a theme or the Markdown style file applies it straight away. */
+async function afterConfigSave(path) {
+  if (!configDir) return;
+  T.themeErrors.length = 0;
+  if (P.inside(path, T.themesDir)) {
+    await T.loadThemes(configDir);
+    if (!T.themes[settings.theme]) settings.theme = Object.keys(T.themes)[0];
+    applySettings();
+  } else if (P.samePath(path, T.mdStylePath)) {
+    await T.loadMdStyle(configDir);
+  } else return;
+  if (T.themeErrors.length) P.showError('There is a problem in the JSON:\n\n' + T.themeErrors.join('\n'));
+}
+
+// ---------------------------------------------------------------- startup
+
+async function start() {
+  const paths = await P.appPaths();
+  configDir = paths.config;
+  await loadSettings();
+  await T.loadThemes(configDir);
+  await T.loadMdStyle(configDir);
+  applySettings();
+  if (!settings.vault) {
+    settings.vault = await chooseVaultFirstRun(paths.default_vault);
+    await saveSettingsNow();
+  }
+  await P.makeDir(S.tempDir(settings.vault));
+  await restoreSession();
+  restoring = false;
+  saveSessionNow();
+}
+
+P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); });
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveSessionNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
 
 // Files dropped onto the window.
 if (P.isTauri) {
@@ -814,7 +1124,7 @@ if (P.isTauri) {
   }).catch(() => {});
 }
 
-restoreSession();
+start().catch((e) => { console.error(e); P.showError('ForgeNotes could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.fieldNotes = { view, tabs, settings };
+window.forgeNotes = { view, tabs, settings, openPaths, save, run };

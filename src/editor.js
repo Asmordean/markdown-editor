@@ -13,11 +13,15 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
+import { spellcheck } from './spell.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
 export const whitespaceConf = new Compartment();
 export const modeConf = new Compartment();
+export const spellConf = new Compartment();
+export const diffConf = new Compartment();
+export const readOnlyConf = new Compartment();
 
 const chrome = EditorView.theme({
   '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
@@ -74,7 +78,7 @@ export function modeExtensions(mode) {
 
 /**
  * Builds a tab's EditorState.
- * opts: { doc, lang (extension), wrap, whitespace, mode, onUpdate, extraKeys }
+ * opts: { doc, lang (extension), langId, wrap, whitespace, spell, mode, onUpdate, extraKeys, readOnly }
  */
 export function createState(opts) {
   return EditorState.create({
@@ -97,6 +101,9 @@ export function createState(opts) {
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),
+      spellConf.of(spellcheck(opts.spell, opts.langId)),
+      diffConf.of([]),
+      readOnlyConf.of(opts.readOnly ? [EditorState.readOnly.of(true)] : []),
       keymap.of([
         ...(opts.extraKeys || []),
         ...closeBracketsKeymap,

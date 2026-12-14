@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Field Notes",
+  "productName": "ForgeNotes",
   "version": "0.1.0",
-  "identifier": "ca.fieldnotes.editor",
+  "identifier": "ca.forgenotes.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Field Notes",
+        "title": "ForgeNotes",
         "width": 1280,
         "height": 820,
         "minWidth": 640,

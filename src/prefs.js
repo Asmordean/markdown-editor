@@ -1,0 +1,125 @@
+// Preferences dialog and the first-run "choose your vault" dialog.
+import * as P from './platform.js';
+
+const FONT_SUGGESTIONS = [
+  'Inter', 'Segoe UI', 'Noto Sans', 'Ubuntu', 'Cantarell', 'Arial', 'Georgia', 'Charter', 'Cambria', 'Merriweather',
+  'Source Serif 4', 'Literata', 'iA Writer Quattro S', 'JetBrains Mono', 'Cascadia Code', 'Cascadia Mono', 'Consolas',
+  'Fira Code', 'Source Code Pro', 'Hack', 'DejaVu Sans Mono', 'Noto Sans Mono', 'Ubuntu Mono'
+];
+
+function modal(html, { dismissable = true } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-wrap';
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(wrap);
+  const close = () => wrap.remove();
+  if (dismissable) {
+    wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  }
+  setTimeout(() => wrap.querySelector('button, input, select')?.focus(), 0);
+  return { el: wrap, close };
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** First run: the vault must be chosen before anything else. Resolves to a path. */
+export function chooseVaultFirstRun(defaultVault) {
+  return new Promise((resolve) => {
+    const m = modal(`
+      <h2>Welcome to ForgeNotes</h2>
+      <p>Pick a folder for your <b>notes vault</b>. ForgeNotes keeps your unsaved notes in
+      <code>.temp</code> and saved versions in <code>.versionhistory</code> inside it, so nothing is lost
+      if the app closes. You can change it later in Preferences.</p>
+      <label class="fld"><span>Vault folder</span><input id="fr-path" value="${esc(defaultVault)}" spellcheck="false"></label>
+      <div class="modal-actions">
+        <button class="bt" id="fr-browse">Choose another folder…</button>
+        <button class="bt primary" id="fr-ok">Use this folder</button>
+      </div>`, { dismissable: false });
+    const input = m.el.querySelector('#fr-path');
+    m.el.querySelector('#fr-browse').onclick = async () => {
+      const d = await P.pickFolder(input.value);
+      if (d) input.value = d;
+    };
+    m.el.querySelector('#fr-ok').onclick = async () => {
+      const path = input.value.trim();
+      if (!path) return;
+      try { await P.makeDir(path); } catch (e) { P.showError('Could not create that folder.\n\n' + e); return; }
+      m.close();
+      resolve(path);
+    };
+  });
+}
+
+/**
+ * Preferences. `s` is the live settings object; `apply(key, value)` applies and
+ * saves one change. `actions` holds the theme / style / vault callbacks.
+ */
+export function openPreferences(s, themes, apply, actions) {
+  const themeOpts = Object.entries(themes).map(([id, t]) => `<option value="${esc(id)}"${id === s.theme ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+  const fontList = `<datalist id="font-list">${FONT_SUGGESTIONS.map((f) => `<option value="${esc(f)}">`).join('')}</datalist>`;
+  const m = modal(`
+    <h2>Preferences</h2>
+    <div class="prefs">
+      <section>
+        <h3>Appearance</h3>
+        <label class="fld"><span>Theme</span><select data-k="theme">${themeOpts}</select></label>
+        <div class="row">
+          <button class="bt" data-act="editTheme">Edit theme (JSON)</button>
+          <button class="bt" data-act="newTheme">New theme from this one…</button>
+        </div>
+        <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
+        <label class="fld"><span>Code and Source mode font</span><input data-k="editorFont" list="font-list" placeholder="Default (JetBrains Mono / Cascadia Code)" value="${esc(s.editorFont)}"></label>
+        <p class="hint">Any font installed on your system works. Type its exact name.</p>
+      </section>
+      <section>
+        <h3>Rendered Markdown</h3>
+        <label class="fld"><span>Text font</span><input data-k="proseFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.proseFont)}"></label>
+        <label class="fld"><span>Text size (px)</span><input type="number" min="10" max="40" step="0.5" data-k="rdSize" value="${s.rdSize}"></label>
+        <label class="fld"><span>Maximum line width: <b id="w-val">${s.rdFill ? 'window width' : s.rdWidth + ' px'}</b></span>
+          <input type="range" min="480" max="2400" step="20" data-k="rdWidth" value="${s.rdWidth}"${s.rdFill ? ' disabled' : ''}></label>
+        <label class="chk"><input type="checkbox" data-k="rdFill"${s.rdFill ? ' checked' : ''}> Use the full window width</label>
+        <label class="fld"><span>New Markdown tabs open in</span><select data-k="defaultMode">
+          <option value="source"${s.defaultMode === 'source' ? ' selected' : ''}>Source mode</option>
+          <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
+        <div class="row"><button class="bt" data-act="editMdStyle">Edit Markdown appearance (JSON)</button></div>
+      </section>
+      <section>
+        <h3>Writing</h3>
+        <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Spell check Markdown and plain text (code is skipped)</label>
+      </section>
+      <section>
+        <h3>Vault</h3>
+        <label class="fld"><span>Vault folder</span><input id="vault-path" value="${esc(s.vault)}" readonly></label>
+        <div class="row"><button class="bt" data-act="changeVault">Change…</button></div>
+        <label class="chk"><input type="checkbox" data-k="historyEnabled"${s.historyEnabled ? ' checked' : ''}> Keep a version history when saving</label>
+        <label class="fld"><span>Keep last</span><span class="inline"><input type="number" min="1" max="500" data-k="historyKeep" value="${s.historyKeep}"> versions of each file</span></label>
+        <p class="hint">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>
+      </section>
+    </div>
+    ${fontList}
+    <div class="modal-actions"><button class="bt primary" id="pref-done">Done</button></div>`);
+
+  m.el.querySelector('#pref-done').onclick = m.close;
+  m.el.querySelectorAll('[data-act]').forEach((b) => {
+    b.onclick = async () => {
+      const r = await actions[b.dataset.act]();
+      if (b.dataset.act === 'changeVault' && r) m.el.querySelector('#vault-path').value = r;
+      if (b.dataset.act !== 'changeVault' && r !== false) m.close();
+    };
+  });
+  m.el.querySelectorAll('[data-k]').forEach((inp) => {
+    const k = inp.dataset.k;
+    const ev = inp.type === 'range' || inp.type === 'text' || inp.tagName === 'INPUT' && inp.type !== 'checkbox' ? 'input' : 'change';
+    inp.addEventListener(ev, () => {
+      let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || inp.type === 'range' ? Number(inp.value) : inp.value;
+      if (inp.type === 'number' && (!isFinite(v) || v <= 0)) return;
+      apply(k, v);
+      if (k === 'rdWidth' || k === 'rdFill') {
+        const range = m.el.querySelector('[data-k=rdWidth]');
+        range.disabled = s.rdFill;
+        m.el.querySelector('#w-val').textContent = s.rdFill ? 'window width' : s.rdWidth + ' px';
+      }
+    });
+  });
+}
