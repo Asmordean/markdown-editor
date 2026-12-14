@@ -1,0 +1,98 @@
+// Print, PDF and HTML export. Everything goes through one light "paper" stylesheet
+// so a printed page, a PDF and an exported HTML file look the same.
+import MarkdownIt from 'markdown-it';
+import { printWindow } from './platform.js';
+
+const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
+
+// Turn "- [ ]" / "- [x]" into checkboxes.
+md.core.ruler.after('inline', 'tasks', (state) => {
+  for (const tok of state.tokens) {
+    if (tok.type !== 'inline' || !tok.children?.length) continue;
+    const first = tok.children[0];
+    if (first.type === 'text' && /^\[[ xX]\]\s/.test(first.content)) {
+      const checked = first.content[1] !== ' ';
+      first.content = first.content.slice(4);
+      const box = new state.Token('html_inline', '', 0);
+      box.content = `<input type="checkbox" disabled${checked ? ' checked' : ''}> `;
+      tok.children.unshift(box);
+    }
+  }
+});
+
+// Give headings ids so the HTML export has working anchors.
+md.core.ruler.push('anchors', (state) => {
+  const seen = {};
+  state.tokens.forEach((tok, i) => {
+    if (tok.type !== 'heading_open') return;
+    const text = state.tokens[i + 1]?.content || '';
+    let id = text.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'section';
+    if (seen[id]) id += '-' + seen[id]++; else seen[id] = 1;
+    tok.attrSet('id', id);
+  });
+});
+
+export const paperCss = `
+.paper{color:#1f2328;font-family:Inter,"Segoe UI",system-ui,"Noto Sans",sans-serif;font-size:11pt;line-height:1.6;max-width:7.5in;margin:0 auto}
+.paper h1{font-size:22pt;margin:0 0 10pt;padding-bottom:6pt;border-bottom:1px solid #d9dce2}
+.paper h2{font-size:16pt;margin:18pt 0 6pt}.paper h3{font-size:13pt;margin:14pt 0 4pt}
+.paper h1,.paper h2,.paper h3,.paper h4{page-break-after:avoid;break-after:avoid}
+.paper p,.paper li{orphans:3;widows:3}
+.paper a{color:#0b62c4}
+.paper code{font-family:"JetBrains Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;font-size:9.5pt;background:#f1f3f5;padding:1px 4px;border-radius:3px}
+.paper pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:5px;padding:8pt 10pt;white-space:pre-wrap;word-break:break-word;break-inside:avoid}
+.paper pre code{background:none;padding:0}
+.paper blockquote{margin:10pt 0;padding:2pt 12pt;border-left:3px solid #d0d7de;color:#5b6472}
+.paper table{border-collapse:collapse;margin:8pt 0;break-inside:avoid}
+.paper th,.paper td{border:1px solid #d0d7de;padding:4pt 10pt;text-align:left}.paper th{background:#f1f3f5}
+.paper img{max-width:100%}
+.paper hr{border:0;border-top:1px solid #d0d7de;margin:14pt 0}
+.paper li>input[type=checkbox]{margin:0 6px 0 -20px}.paper li:has(>input[type=checkbox]){list-style:none}
+.paper.code pre{background:none;border:0;padding:0;font-size:9.5pt;line-height:1.45}
+`;
+
+let styleEl;
+function ensureStyle() {
+  if (styleEl) return;
+  styleEl = document.createElement('style');
+  styleEl.textContent = '@media print{' + paperCss + '}';
+  document.head.appendChild(styleEl);
+}
+
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+/** HTML body for a document: rendered Markdown, or the code as preformatted text. */
+export function renderBody(text, lang) {
+  if (lang === 'md') return { html: md.render(text), cls: 'paper' };
+  return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
+}
+
+export async function printDocument(text, lang, title) {
+  ensureStyle();
+  const root = document.getElementById('print-root');
+  const { html, cls } = renderBody(text, lang);
+  root.className = 'print-root';
+  root.innerHTML = `<article class="${cls}">${html}</article>`;
+  const oldTitle = document.title;
+  document.title = title; // used as the default PDF file name by most print dialogs
+  try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await printWindow();
+  } finally {
+    // WebView2 and WebKitGTK return before the dialog finishes on some versions,
+    // so clear the print copy a little later rather than immediately.
+    setTimeout(() => { root.innerHTML = ''; document.title = oldTitle; }, 1500);
+  }
+}
+
+export function standaloneHtml(text, lang, title) {
+  const { html, cls } = renderBody(text, lang);
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<style>body{margin:0;padding:40px 24px;background:#fff}${paperCss}</style>
+</head><body><article class="${cls}">
+${html}
+</article></body></html>
+`;
+}

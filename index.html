@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Notes</title>
+<link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <header class="menubar" id="menubar">
+    <nav class="menus" id="menus" aria-label="Main menu"></nav>
+    <div class="flex1"></div>
+    <span class="title-hint" id="title-hint"></span>
+  </header>
+
+  <div class="toolbar" id="toolbar" role="toolbar" aria-label="Toolbar">
+    <button class="ib" data-cmd="file.new" title="New (Ctrl+N)" aria-label="New file"><svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg></button>
+    <button class="ib" data-cmd="file.open" title="Open (Ctrl+O)" aria-label="Open file"><svg viewBox="0 0 24 24"><path d="M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg></button>
+    <button class="ib" data-cmd="file.save" title="Save (Ctrl+S)" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button>
+    <button class="ib" data-cmd="file.print" title="Print (Ctrl+P)" aria-label="Print"><svg viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><path d="M7 14h10v7H7z"/></svg></button>
+    <button class="ib" data-cmd="file.exportPdf" title="Export as PDF (Ctrl+Shift+E)" aria-label="Export as PDF"><svg viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M12 11v7M9 15l3 3 3-3"/></svg></button>
+    <button class="ib" data-cmd="file.close" title="Close tab (Ctrl+W)" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <span class="sep"></span>
+    <button class="ib" data-cmd="edit.cut" title="Cut (Ctrl+X)" aria-label="Cut"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 16L18 4M16 16L6 4"/></svg></button>
+    <button class="ib" data-cmd="edit.copy" title="Copy (Ctrl+C)" aria-label="Copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
+    <button class="ib" data-cmd="edit.paste" title="Paste (Ctrl+V)" aria-label="Paste"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="1"/><path d="M9 4h6v3H9z"/></svg></button>
+    <span class="sep"></span>
+    <button class="ib" data-cmd="edit.undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button class="ib" data-cmd="edit.redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <span class="sep"></span>
+    <button class="ib" data-cmd="search.find" title="Find (Ctrl+F)" aria-label="Find"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+    <button class="ib" data-cmd="search.replace" title="Replace (Ctrl+H)" aria-label="Replace"><svg viewBox="0 0 24 24"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></button>
+    <button class="ib" data-cmd="view.zoomIn" title="Zoom in (Ctrl+=)" aria-label="Zoom in"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/></svg></button>
+    <button class="ib" data-cmd="view.zoomOut" title="Zoom out (Ctrl+-)" aria-label="Zoom out"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6"/></svg></button>
+    <button class="ib toggle" data-cmd="view.wrap" title="Word wrap (Alt+Z)" aria-label="Word wrap"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4m2-2l-2 2 2 2M4 18h5"/></svg></button>
+    <button class="ib toggle" data-cmd="view.whitespace" title="Show whitespace" aria-label="Show whitespace"><svg viewBox="0 0 24 24"><path d="M11 4v16M16 4v16M18 4H9a4 4 0 0 0 0 8h2"/></svg></button>
+    <span class="sep"></span>
+    <span class="md-only" id="md-tools">
+      <button class="ib" data-cmd="fmt.bold" title="Bold (Ctrl+B)" aria-label="Bold"><svg viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg></button>
+      <button class="ib" data-cmd="fmt.italic" title="Italic (Ctrl+I)" aria-label="Italic"><svg viewBox="0 0 24 24"><path d="M10 5h8M6 19h8M14 5l-4 14"/></svg></button>
+      <button class="ib" data-cmd="fmt.heading" title="Cycle heading level (Ctrl+Shift+H)" aria-label="Heading"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 5v14M6 12h12"/></svg></button>
+      <button class="ib" data-cmd="fmt.link" title="Link (Ctrl+K)" aria-label="Link"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button>
+      <button class="ib" data-cmd="fmt.code" title="Inline code (Ctrl+`)" aria-label="Inline code"><svg viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg></button>
+      <button class="ib" data-cmd="fmt.list" title="Bulleted list" aria-label="Bulleted list"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+      <span class="sep"></span>
+    </span>
+    <div class="flex1"></div>
+    <div class="segs" role="group" aria-label="View mode">
+      <button class="seg" id="seg-source" data-cmd="view.source" title="Source mode (Ctrl+/ toggles)">Source</button>
+      <button class="seg" id="seg-rendered" data-cmd="view.rendered" title="Rendered mode (Ctrl+/ toggles)">Rendered</button>
+    </div>
+    <button class="ib toggle" data-cmd="view.sidebar" title="Toggle outline panel (Ctrl+Shift+L)" aria-label="Toggle outline panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16"/></svg></button>
+    <button class="ib" data-cmd="view.theme" title="Switch light or dark theme" aria-label="Switch light or dark theme"><svg viewBox="0 0 24 24"><path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/></svg></button>
+  </div>
+
+  <div class="main">
+    <aside class="side" id="side">
+      <div class="side-tabs">
+        <button class="seg on" id="side-outline-btn" data-cmd="side.outline">Outline</button>
+        <button class="seg" id="side-vault-btn" data-cmd="side.vault">Vault</button>
+      </div>
+      <div class="side-body" id="side-outline">
+        <div class="side-label" id="outline-label">Outline</div>
+        <div id="outline-list" class="outline-list"></div>
+        <div id="outline-empty" class="side-empty" hidden></div>
+      </div>
+      <div class="side-body" id="side-vault" hidden>
+        <div class="side-label" id="vault-label">Vault</div>
+        <div id="vault-list" class="outline-list"></div>
+        <div class="side-empty" id="vault-empty">Pick a folder to use as your notes vault.<br><button class="link-btn" data-cmd="vault.choose">Choose folder…</button></div>
+      </div>
+    </aside>
+
+    <section class="docarea">
+      <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="editor-host" id="editor-host"></div>
+    </section>
+  </div>
+
+  <footer class="status" id="status">
+    <button class="st-lang" id="st-lang" data-cmd="lang.menu" title="Change language">Markdown</button>
+    <span id="st-mode">Source mode</span>
+    <span id="st-pos">Ln 1, Col 1</span>
+    <span id="st-lines">1 lines</span>
+    <div class="flex1"></div>
+    <span id="st-session"></span>
+    <span>UTF-8</span><span id="st-eol">LF</span><span id="st-zoom">100%</span>
+  </footer>
+
+  <div class="popup" id="popup" hidden></div>
+</div>
+
+<div id="print-root" class="print-root" aria-hidden="true"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

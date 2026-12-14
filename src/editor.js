@@ -1,0 +1,113 @@
+// CodeMirror setup: one EditorView, one EditorState per tab.
+import { EditorState, Compartment } from '@codemirror/state';
+import {
+  EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
+  drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars,
+  highlightWhitespace
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import {
+  HighlightStyle, syntaxHighlighting, indentOnInput, bracketMatching, foldGutter, foldKeymap
+} from '@codemirror/language';
+import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { tags as t } from '@lezer/highlight';
+import { livePreview } from './livepreview.js';
+
+export const languageConf = new Compartment();
+export const wrapConf = new Compartment();
+export const whitespaceConf = new Compartment();
+export const modeConf = new Compartment();
+
+const chrome = EditorView.theme({
+  '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
+  '.cm-content': { caretColor: 'var(--ac)', padding: '10px 0' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ac)', borderLeftWidth: '2px' },
+  '&.cm-focused': { outline: 'none' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--sel) !important' },
+  '.cm-activeLine': { backgroundColor: 'var(--cur)' },
+  '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--mu)', border: 'none' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 14px 0 18px', opacity: '.8' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--cur)', color: 'var(--tx)' },
+  '.cm-foldGutter .cm-gutterElement': { color: 'var(--mu)' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--sel)', outline: '1px solid var(--bd)' },
+  '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--ac) 18%, transparent)' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--n) 30%, transparent)' },
+  '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--n) 55%, transparent)' },
+  '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--bd)' },
+  '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12.5px' },
+  '.cm-textfield': { background: 'var(--bg)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px', padding: '3px 6px' },
+  '.cm-button': { backgroundImage: 'none', background: 'var(--ch)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px' },
+  '.cm-tooltip': { background: 'var(--pn)', border: '1px solid var(--bd)', color: 'var(--tx)' },
+  '.cm-highlightSpace': { backgroundImage: 'radial-gradient(circle at 50% 55%, var(--mu) 12%, transparent 6%)', opacity: '.6' },
+  '.cm-highlightTab': { opacity: '.6' },
+  '.cm-foldPlaceholder': { background: 'var(--ch)', border: '1px solid var(--bd)', color: 'var(--mu)' }
+});
+
+const highlight = HighlightStyle.define([
+  { tag: [t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--h)', fontWeight: '700' },
+  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword, t.modifier], color: 'var(--k)' },
+  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: 'var(--s)' },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment, t.quote], color: 'var(--c)', fontStyle: 'italic' },
+  { tag: [t.number, t.bool, t.null, t.atom, t.literal], color: 'var(--n)' },
+  { tag: [t.variableName, t.special(t.variableName), t.self], color: 'var(--v)' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.function(t.definition(t.variableName))], color: 'var(--f)' },
+  { tag: [t.typeName, t.className, t.namespace, t.tagName], color: 'var(--n)' },
+  { tag: [t.propertyName, t.attributeName], color: 'var(--f)' },
+  { tag: [t.processingInstruction, t.meta, t.punctuation, t.separator, t.contentSeparator], color: 'var(--mu)' },
+  { tag: t.strong, fontWeight: '700' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.strikethrough, textDecoration: 'line-through' },
+  { tag: [t.link, t.url], color: 'var(--ac)', textDecoration: 'underline' },
+  { tag: t.monospace, color: 'var(--s)' },
+  { tag: t.invalid, color: 'var(--v)' }
+]);
+
+const sourceMode = [lineNumbers(), foldGutter(), highlightActiveLineGutter()];
+
+/** Extensions for the given view mode. */
+export function modeExtensions(mode) {
+  return mode === 'rendered' ? livePreview() : sourceMode;
+}
+
+/**
+ * Builds a tab's EditorState.
+ * opts: { doc, lang (extension), wrap, whitespace, mode, onUpdate, extraKeys }
+ */
+export function createState(opts) {
+  return EditorState.create({
+    doc: opts.doc,
+    extensions: [
+      modeConf.of(modeExtensions(opts.mode)),
+      highlightSpecialChars(),
+      history(),
+      drawSelection(),
+      dropCursor(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(),
+      syntaxHighlighting(highlight),
+      bracketMatching(),
+      closeBrackets(),
+      rectangularSelection(),
+      crosshairCursor(),
+      highlightActiveLine(),
+      highlightSelectionMatches(),
+      languageConf.of(opts.lang || []),
+      wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
+      whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),
+      keymap.of([
+        ...(opts.extraKeys || []),
+        ...closeBracketsKeymap,
+        ...defaultKeymap,
+        ...searchKeymap,
+        ...historyKeymap,
+        ...foldKeymap,
+        indentWithTab
+      ]),
+      chrome,
+      EditorView.updateListener.of((u) => opts.onUpdate && opts.onUpdate(u))
+    ]
+  });
+}
