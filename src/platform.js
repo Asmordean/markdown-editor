@@ -152,3 +152,38 @@ export function onCloseRequested(cb) {
   if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
   else window.addEventListener('beforeunload', () => { cb(); });
 }
+
+// ------------------------------------------------------------ search, watching, images
+/** Find in Files. Returns { files: [{ path, hits: [{ line, col, len, text }] }], total, scanned, truncated }. */
+export async function searchFiles(root, query, { regex = false, caseSensitive = false, wholeWord = false, exts = [], maxHits = 5000 } = {}) {
+  if (isTauri) return invoke('search_files', { root, query, regex, caseSensitive, wholeWord, exts, maxHits });
+  let src = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (wholeWord) src = `\\b(?:${src})\\b`;
+  const re = new RegExp(src, caseSensitive ? 'g' : 'gi');
+  const files = [];
+  let total = 0, scanned = 0;
+  for (const k of mem.keys().filter((k) => k.startsWith(root + '/') && !k.slice(root.length).includes('/.')).sort()) {
+    const ext = (k.split('.').pop() || '').toLowerCase();
+    if (exts.length && !exts.includes(ext)) continue;
+    scanned++;
+    const hits = [];
+    mem.get(k).split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(re)) if (m[0]) { hits.push({ line: i + 1, col: m.index, len: m[0].length, text: line }); total++; }
+    });
+    if (hits.length) files.push({ path: k, hits });
+  }
+  return { files, total, scanned, truncated: false };
+}
+/** [{ modified, size } | null] per path. */
+export async function statFiles(paths) {
+  if (isTauri) return invoke('stat_files', { paths });
+  return paths.map((p) => { const v = mem.get(p); return v == null ? null : { modified: Number(localStorage.getItem('mt:' + p) || 0), size: v.length }; });
+}
+export async function writeBase64(path, data) {
+  if (!isTauri) { mem.set(path, 'data:image/png;base64,' + data); return; }
+  return invoke('write_base64', { path, data });
+}
+export async function copyFile(from, to) {
+  if (!isTauri) { mem.set(to, mem.get(from) || ''); return; }
+  return invoke('copy_file', { from, to });
+}

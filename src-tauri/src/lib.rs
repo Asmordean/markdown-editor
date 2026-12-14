@@ -1,3 +1,4 @@
+use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
 use std::io::{Read, Write};
@@ -228,6 +229,168 @@ fn list_notes(path: String) -> Vec<Entry> {
     walk(Path::new(&path), 6)
 }
 
+
+// ------------------------------------------------------------------ Find in Files
+
+#[derive(serde::Serialize)]
+struct Hit {
+    line: usize,
+    col: usize,
+    len: usize,
+    text: String,
+}
+
+#[derive(serde::Serialize)]
+struct FileHits {
+    path: String,
+    hits: Vec<Hit>,
+}
+
+#[derive(serde::Serialize)]
+struct SearchResult {
+    files: Vec<FileHits>,
+    total: usize,
+    scanned: usize,
+    truncated: bool,
+}
+
+const SKIP_DIRS: &[&str] = &["node_modules", "target", "vendor", "__pycache__"];
+
+fn collect_files(dir: &Path, exts: &[String], out: &mut Vec<PathBuf>, limit: usize) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.filter_map(|e| e.ok()) {
+        if out.len() >= limit {
+            return;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_dir() {
+            if !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_str()) {
+                collect_files(&path, exts, out, limit);
+            }
+        } else if ft.is_file() {
+            if !exts.is_empty() {
+                let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+                if !exts.iter().any(|x| x == &ext) {
+                    continue;
+                }
+            }
+            out.push(path);
+        }
+    }
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Searches every text file under `root` (hidden folders, node_modules and the like
+/// skipped; binary and >4 MB files skipped). `exts` limits to extensions, e.g. ["md","txt"].
+/// Columns are UTF-16 offsets so the editor can use them directly.
+#[tauri::command]
+async fn search_files(
+    root: String,
+    query: String,
+    regex: bool,
+    case_sensitive: bool,
+    whole_word: bool,
+    exts: Vec<String>,
+    max_hits: usize,
+) -> Result<SearchResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut pat = if regex { query.clone() } else { regex::escape(&query) };
+        if whole_word {
+            pat = format!(r"\b(?:{pat})\b");
+        }
+        let re = regex::RegexBuilder::new(&pat)
+            .case_insensitive(!case_sensitive)
+            .multi_line(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let exts: Vec<String> = exts.into_iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect();
+        let mut paths = Vec::new();
+        collect_files(Path::new(&root), &exts, &mut paths, 50_000);
+        paths.sort();
+        let mut res = SearchResult { files: vec![], total: 0, scanned: 0, truncated: false };
+        for p in paths {
+            let Ok(md) = fs::metadata(&p) else { continue };
+            if md.len() > 4 * 1024 * 1024 {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&p) else { continue };
+            if bytes.iter().take(8000).any(|&b| b == 0) {
+                continue;
+            }
+            res.scanned += 1;
+            let text = String::from_utf8_lossy(&bytes);
+            let mut hits = Vec::new();
+            for (i, line) in text.lines().enumerate() {
+                for m in re.find_iter(line) {
+                    if m.start() == m.end() {
+                        continue;
+                    }
+                    let shown: String = line.chars().take(300).collect();
+                    hits.push(Hit {
+                        line: i + 1,
+                        col: utf16_len(&line[..m.start()]),
+                        len: utf16_len(m.as_str()),
+                        text: shown,
+                    });
+                    res.total += 1;
+                    if res.total >= max_hits {
+                        break;
+                    }
+                }
+                if res.total >= max_hits {
+                    break;
+                }
+            }
+            if !hits.is_empty() {
+                res.files.push(FileHits { path: p.to_string_lossy().into_owned(), hits });
+            }
+            if res.total >= max_hits {
+                res.truncated = true;
+                break;
+            }
+        }
+        Ok(res)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ------------------------------------------------------------------ change watching, images
+
+#[derive(serde::Serialize)]
+struct Stat {
+    modified: u64,
+    size: u64,
+}
+
+/// mtime and size for each path (null when missing). Polled to notice outside edits.
+#[tauri::command]
+fn stat_files(paths: Vec<String>) -> Vec<Option<Stat>> {
+    paths
+        .iter()
+        .map(|p| info(Path::new(p)).map(|i| Stat { modified: i.modified, size: i.size }))
+        .collect()
+}
+
+/// Writes base64 data (a pasted image) to `path`, creating folders.
+#[tauri::command]
+fn write_base64(path: String, data: String) -> Result<(), String> {
+    ensure_parent(&path)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+    fs::write(&path, bytes).map_err(err(&path))
+}
+
+#[tauri::command]
+fn copy_file(from: String, to: String) -> Result<(), String> {
+    ensure_parent(&to)?;
+    fs::copy(&from, &to).map(|_| ()).map_err(err(&from))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -245,8 +408,45 @@ pub fn run() {
             list_versions,
             startup_files,
             print_window,
-            list_notes
+            list_notes,
+            search_files,
+            stat_files,
+            write_base64,
+            copy_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running ForgeNotes");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn search_and_gzip() {
+        let root = std::env::temp_dir().join("forgenotes-test");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("a.md"), "Laser one\nnone\nthe laser two laser\n").unwrap();
+        fs::write(root.join(".hidden/x.md"), "laser\n").unwrap();
+        fs::write(root.join("sub/b.txt"), "LASER sub\n").unwrap();
+        let r = |p: &str| root.join(p).to_string_lossy().into_owned();
+        let rt = r("");
+        let res = tauri::async_runtime::block_on(search_files(
+            rt.clone(), "laser".into(), false, false, true, vec![], 100,
+        ))
+        .unwrap();
+        assert_eq!(res.total, 4, "hits");
+        assert_eq!(res.files.len(), 2);
+        let r2 = tauri::async_runtime::block_on(search_files(
+            rt.clone(), "l(a)ser".into(), true, true, false, vec!["md".into()], 100,
+        ))
+        .unwrap();
+        assert_eq!(r2.total, 2);
+        gz_write(r("v/a_1.gz"), "hello".into(), "/x/a.md".into()).unwrap();
+        gz_write(r("v/a_2.gz"), "hello2".into(), "/y/a.md".into()).unwrap();
+        assert_eq!(gz_read(r("v/a_1.gz")).unwrap(), "hello");
+        let v = list_versions(r("v"), "a".into(), "/x/a.md".into());
+        assert_eq!(v.len(), 1);
+    }
 }

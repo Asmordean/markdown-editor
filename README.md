@@ -41,6 +41,19 @@ Runs on Windows and Linux.
   block selection; typing, deleting and pasting then apply to every line. Ctrl+click adds
   carets. Edit › Column Editor (`Alt+C`) inserts text or number sequences (start, step,
   repeat, leading zeros or spaces, decimal/hex/octal/binary).
+- **Find in Files** (`Ctrl+Shift+F`): search the vault, the current file's folder or any
+  folder, with match case, whole word and regex, optional file types; click a result to
+  jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
+- **Split view** (`Ctrl+\`): a second pane with its own file and Source/Rendered mode.
+  The same file in both panes stays in sync. Right-click a tab › Open in split view.
+- **Images**: paste an image, or drop image files, into a Markdown file. It's saved to an
+  `assets` folder beside the file (the vault's `assets` for unsaved notes) and linked.
+- **Command palette** (`Ctrl+Shift+P`): fuzzy search for every menu action and open tab.
+- **Line tools** (Edit › Line operations, Convert case): sort, reverse, remove duplicate
+  or empty lines, trim, tabs/spaces, join (`Ctrl+J`), duplicate (`Ctrl+D`), upper/lower
+  case (`Ctrl+Shift+U` / `Ctrl+U`), title and sentence case.
+- **Watches for outside changes**: if another program edits an open file, ForgeNotes
+  reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.

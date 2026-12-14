@@ -2,7 +2,8 @@
 // version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
-import { undo, redo, selectAll } from '@codemirror/commands';
+import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
+import { Annotation } from '@codemirror/state';
 import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -15,6 +16,9 @@ import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor } from './column.js';
+import { lineTools, lineMenu, caseMenu } from './lines.js';
+import { initFindInFiles, focusFindInFiles } from './findfiles.js';
+import { openPalette } from './palette.js';
 import { docDir } from './livepreview.js';
 import { buildOutline } from './outline.js';
 import * as T from './themes.js';
@@ -41,10 +45,20 @@ let untitledCounter = 0;
 let nextId = 1;
 let restoring = true;
 
-const host = $('editor-host');
+const host = $('pane-a');
 const view = new EditorView({ parent: host });
 
 const cur = () => tabs[active];
+
+// Split view: a second pane (viewB) showing tabB. When both panes show the same
+// tab, edits are mirrored between them; the tab's own state stays the master.
+const syncAnn = Annotation.define();
+let viewB = null, tabB = null, modeB = 'source', focusB = false;
+/** The editor the user is working in, and its tab. */
+const ev = () => (focusB && viewB ? viewB : view);
+const etab = () => (focusB && viewB ? tabB : cur());
+const tabOfView = (v) => (v === viewB ? tabB : cur());
+view.contentDOM.addEventListener('focus', () => setFocusB(false));
 
 // ---------------------------------------------------------------- tabs
 
@@ -69,7 +83,8 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     langId: tab.lang,
     mode: tab.mode,
     onUpdate: (u) => onEditorUpdate(tab, u),
-    extraKeys: formatKeys
+    extraKeys: formatKeys,
+    extensions: [imagePaste]
   });
   if (selection) {
     const len = tab.state.doc.length;
@@ -112,6 +127,9 @@ view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSess
 
 function onEditorUpdate(tab, u) {
   if (tabs[active] !== tab) return;
+  if (u.docChanged && viewB && tabB === tab && !u.transactions.some((t) => t.annotation(syncAnn))) {
+    viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
+  }
   if (u.docChanged) {
     if (!tab.dirty) { tab.dirty = true; renderTabs(); refreshTitle(); }
     scheduleOutline();
@@ -140,6 +158,7 @@ async function openPaths(paths) {
     let text;
     try { text = await P.readText(path); } catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
     const tab = await makeTab({ path, text });
+    P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
     addRecent(path);
     if (active >= 0 && isPristine(cur())) { tabs[active] = tab; activate(active); }
     else { tabs.splice(active + 1, 0, tab); activate(active + 1); }
@@ -189,6 +208,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.name = P.baseName(path);
   tab.dirty = false;
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
+  P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
   addRecent(path);
   if (renamed && settings.sideTab === 'vault' && P.inside(path, settings.vault)) refreshVault();
@@ -219,6 +239,7 @@ async function closeTab(i = active) {
   }
   if (tabs[active]) tabs[active].state = view.state;
   tabs.splice(i, 1);
+  if (tab === tabB) { if (tabs.length) setTimeout(() => showInB(cur() || tabs[0]), 0); else closeSplit(); }
   if (!tabs.length) { active = -1; await newTab(); return; }
   if (active >= tabs.length || i < active) active = Math.max(0, active - (i < active ? 1 : 0));
   if (active >= tabs.length) active = tabs.length - 1;
@@ -272,8 +293,8 @@ function setMode(mode) {
 
 // ---------------------------------------------------------------- formatting (Markdown)
 
-function wrapSelection(mark) {
-  const tab = cur();
+function wrapSelection(mark, view = ev()) {
+  const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
   view.dispatch(view.state.changeByRange((r) => {
     const doc = view.state.doc;
@@ -294,8 +315,8 @@ function wrapSelection(mark) {
   return true;
 }
 
-function linePrefix(fn) {
-  const tab = cur();
+function linePrefix(fn, view = ev()) {
+  const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
   const st = view.state;
   const changes = [];
@@ -314,15 +335,16 @@ function linePrefix(fn) {
   return true;
 }
 
-const cycleHeading = () => linePrefix((t) => {
+const cycleHeading = (v) => linePrefix((t) => {
   const m = /^(#{1,6})\s+/.exec(t);
   if (!m) return '# ' + t;
   if (m[1].length >= 6) return t.slice(m[0].length);
   return '#' + t;
-});
+}, v instanceof EditorView ? v : undefined);
 const toggleList = () => linePrefix((t) => (/^\s*[-*+]\s+/.test(t) ? t.replace(/^(\s*)[-*+]\s+/, '$1') : t.replace(/^(\s*)/, '$1- ')));
-const insertLink = () => {
-  const tab = cur();
+const insertLink = (v) => {
+  const view = v instanceof EditorView ? v : ev();
+  const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
   const r = view.state.selection.main;
   const text = view.state.sliceDoc(r.from, r.to) || 'link text';
@@ -334,9 +356,14 @@ const insertLink = () => {
 };
 
 const formatKeys = [
-  { key: 'Mod-b', run: () => wrapSelection('**') },
-  { key: 'Mod-i', run: () => wrapSelection('*') },
-  { key: 'Mod-`', run: () => wrapSelection('`') },
+  { key: 'Mod-b', run: (v) => wrapSelection('**', v) },
+  { key: 'Mod-i', run: (v) => wrapSelection('*', v) },
+  { key: 'Mod-`', run: (v) => wrapSelection('`', v) },
+  // Notepad++ line keys
+  { key: 'Mod-d', run: copyLineDown },
+  { key: 'Mod-j', run: (v) => lineTools.join(v) },
+  { key: 'Mod-u', run: (v) => lineTools.lower(v) },
+  { key: 'Mod-Shift-u', run: (v) => lineTools.upper(v) },
   { key: 'Mod-k', run: insertLink },
   { key: 'Mod-Shift-h', run: cycleHeading }
 ];
@@ -379,6 +406,7 @@ function zoom(d) { setSetting('zoom', d === 0 ? 100 : Math.min(300, Math.max(50,
 // ---------------------------------------------------------------- clipboard
 
 async function clip(kind) {
+  const view = ev();
   view.focus();
   const r = view.state.selection.main;
   if (kind === 'paste') {
@@ -428,10 +456,10 @@ async function cmdExportHtml() {
 const commands = {
   'file.new': () => newTab(),
   'file.open': cmdOpen,
-  'file.save': () => save(),
-  'file.saveAs': () => save(cur(), { as: true }),
+  'file.save': () => save(etab()),
+  'file.saveAs': () => save(etab(), { as: true }),
   'file.saveAll': saveAll,
-  'file.saveToVault': () => save(cur(), { toVault: true }),
+  'file.saveToVault': () => save(etab(), { toVault: true }),
   'file.close': () => closeTab(),
   'file.closeOthers': () => closeOthers(),
   'file.print': cmdPrint,
@@ -445,16 +473,24 @@ const commands = {
   'theme.new': newTheme,
   'mdstyle.edit': editMdStyle,
   'file.exit': () => window.close(),
-  'edit.undo': () => { undo(view); view.focus(); },
-  'edit.redo': () => { redo(view); view.focus(); },
+  'edit.undo': () => { undo(ev()); ev().focus(); },
+  'edit.redo': () => { redo(ev()); ev().focus(); },
   'edit.cut': () => clip('cut'),
   'edit.copy': () => clip('copy'),
   'edit.paste': () => clip('paste'),
-  'edit.selectAll': () => { selectAll(view); view.focus(); },
-  'edit.columnEditor': () => openColumnEditor(view, modal),
-  'search.find': () => { openSearchPanel(view); },
-  'search.replace': () => { openSearchPanel(view); setTimeout(() => view.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
-  'search.gotoLine': () => gotoLine(view),
+  'edit.selectAll': () => { selectAll(ev()); ev().focus(); },
+  'edit.columnEditor': () => openColumnEditor(ev(), modal),
+  'search.find': () => { openSearchPanel(ev()); },
+  'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
+  'search.gotoLine': () => gotoLine(ev()),
+  'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
+  'view.split': () => (viewB ? closeSplit() : openSplit(cur())),
+  'view.palette': showPalette,
+  'line.duplicate': () => { copyLineDown(ev()); ev().focus(); },
+  'line.deleteLine': () => { deleteLine(ev()); ev().focus(); },
+  'line.moveUp': () => { moveLineUp(ev()); ev().focus(); },
+  'line.moveDown': () => { moveLineDown(ev()); ev().focus(); },
+  ...Object.fromEntries(Object.keys(lineTools).map((k) => ['line.' + k, () => lineTools[k](ev())])),
   'view.zoomIn': () => zoom(10),
   'view.zoomOut': () => zoom(-10),
   'view.zoomReset': () => zoom(0),
@@ -469,14 +505,15 @@ const commands = {
   'view.prevTab': () => cycleTab(-1),
   'side.outline': () => { setSetting('side', true); setSetting('sideTab', 'outline'); },
   'side.vault': () => { setSetting('side', true); setSetting('sideTab', 'vault'); },
+  'side.search': () => run('search.inFiles'),
   'vault.choose': chooseVault,
   'vault.refresh': refreshVault,
   'fmt.bold': () => wrapSelection('**'),
   'fmt.italic': () => wrapSelection('*'),
   'fmt.strike': () => wrapSelection('~~'),
   'fmt.code': () => wrapSelection('`'),
-  'fmt.heading': cycleHeading,
-  'fmt.link': insertLink,
+  'fmt.heading': () => cycleHeading(),
+  'fmt.link': () => insertLink(),
   'fmt.list': toggleList,
   'fmt.task': () => linePrefix((t) => (/^\s*- \[[ xX]\]\s/.test(t) ? t.replace(/^(\s*)- \[[ xX]\]\s/, '$1') : t.replace(/^(\s*)(?:[-*+]\s+)?/, '$1- [ ] '))),
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
@@ -502,7 +539,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
 };
 window.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -527,13 +564,17 @@ const menus = {
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
     ['Cut', 'edit.cut', 'Ctrl+X'], ['Copy', 'edit.copy', 'Ctrl+C'], ['Paste', 'edit.paste', 'Ctrl+V'], '-',
     ['Select All', 'edit.selectAll', 'Ctrl+A'], '-',
+    ['Line operations', { sub: () => lineMenu.map((x) => (x === '-' ? x : [x[0], 'line.' + x[1], x[2] || ''])) }],
+    ['Convert case', { sub: () => caseMenu.map((x) => [x[0], 'line.' + x[1], x[2] || '']) }], '-',
     ['Column Editor…', 'edit.columnEditor', 'Alt+C'],
     ['Column select: Alt+drag, Alt+Shift+click or Alt+Shift+arrows', () => {}, '', null, true],
     ['Extra carets: Ctrl+click', () => {}, '', null, true]
   ],
-  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G']],
+  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+    ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.isMarkdown(cur()?.lang)], '-',
+    ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
     ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
@@ -729,6 +770,7 @@ function renderTabs() {
         ['Save to Vault…', () => save(t, { toVault: true })]
       ];
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
+      items.push(['Open in split view', () => openSplit(t)]);
       items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
         ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path]);
       showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
@@ -750,6 +792,7 @@ function renderTabs() {
     tabsEl.appendChild(b);
   });
   tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  renderPaneB();
 }
 tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); });
 
@@ -835,12 +878,12 @@ function markActiveOutline() {
 // ---------------------------------------------------------------- side panel and vault
 
 function refreshSide() {
-  const vault = settings.sideTab === 'vault';
-  $('side-outline').hidden = vault;
-  $('side-vault').hidden = !vault;
-  $('side-outline-btn').classList.toggle('on', !vault);
-  $('side-vault-btn').classList.toggle('on', vault);
-  if (vault) refreshVault();
+  const t = settings.sideTab;
+  for (const k of ['outline', 'vault', 'search']) {
+    $('side-' + k).hidden = t !== k;
+    $('side-' + k + '-btn').classList.toggle('on', t === k);
+  }
+  if (t === 'vault') refreshVault();
 }
 
 /** Moves the vault. Temp notes are written to the new vault from now on. */
@@ -1033,19 +1076,22 @@ function renderBanner() {
   };
   bannerEl.innerHTML = '<span class="msg"></span>';
   const msg = bannerEl.firstChild;
-  if (b.kind === 'missing') {
-    msg.textContent = `Unsaved changes to ${t.name} were kept, but the file is no longer on disk. Save to recreate it.`;
+  if (b.kind === 'missing' || b.kind === 'deleted') {
+    msg.textContent = b.kind === 'deleted'
+      ? `${t.name} was deleted or moved by another program. Your text is still here; save to recreate the file.`
+      : `Unsaved changes to ${t.name} were kept, but the file is no longer on disk. Save to recreate it.`;
     bannerEl.append(btn('Dismiss', () => { t.banner = null; renderBanner(); }));
     return;
   }
   const what = b.kind === 'recovered'
     ? `${t.name} has unsaved changes from your last session.` + (b.changedOnDisk ? ' The file on disk has also changed since then.' : '')
+    : b.kind === 'external' ? `${t.name} was changed by another program, and you have unsaved changes here.`
     : `Comparing your unsaved changes to ${t.name} with the saved file.`;
   msg.textContent = what + (t.diffOn ? ' Green is yours, red is the saved file. Use the buttons on each change to keep or undo it.' : '');
   bannerEl.append(
     btn(t.diffOn ? 'Hide changes' : 'Show changes', () => { setDiff(t, t.diffOn ? null : b.disk); renderBanner(); }),
-    btn(b.kind === 'recovered' ? 'Keep my changes' : 'Done', () => { setDiff(t, null); t.banner = null; renderBanner(); view.focus(); }, true),
-    btn('Revert to saved file', () => revertToSaved(t))
+    btn(b.kind === 'compare' ? 'Done' : 'Keep my changes', () => { setDiff(t, null); t.banner = null; renderBanner(); view.focus(); }, true),
+    btn(b.kind === 'external' ? 'Reload from disk' : 'Revert to saved file', () => revertToSaved(t))
   );
 }
 
@@ -1158,14 +1204,291 @@ P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow()
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
 
+// ---------------------------------------------------------------- doc helpers
+
+/** The tab's current document, wherever it lives. */
+const masterState = (tab) => (tab === cur() ? view.state : tab.state);
+
+/** Replace a tab's text with a minimal change (keeps the caret where it can). */
+function replaceDoc(tab, text) {
+  const old = masterState(tab).doc.toString();
+  if (old === text) return;
+  let a = 0;
+  while (a < old.length && a < text.length && old[a] === text[a]) a++;
+  let b = 0;
+  while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+  const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
+  if (tab === cur()) view.dispatch({ changes });
+  else {
+    const tr = tab.state.update({ changes });
+    tab.state = tr.state;
+    if (viewB && tabB === tab) viewB.dispatch({ changes: tr.changes, annotations: syncAnn.of(true) });
+  }
+}
+
+function flash(msg) {
+  const el = $('st-session');
+  el.textContent = msg;
+  el.classList.add('flash');
+  clearTimeout(flash.t);
+  flash.t = setTimeout(() => { el.classList.remove('flash'); updateStatus(); }, 5000);
+}
+
+// ---------------------------------------------------------------- split view
+
+const paneB = $('pane-b');
+
+async function stateForB(tab, mode) {
+  const langExt = await safeLoad(tab.lang);
+  return createState({
+    doc: masterState(tab).doc.toString(),
+    lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : '')],
+    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, spell: settings.spell,
+    mode: L.isMarkdown(tab.lang) ? mode : 'source',
+    extraKeys: formatKeys,
+    extensions: [imagePaste],
+    onUpdate: (u) => {
+      if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
+      const t = tabB;
+      if (!t) return;
+      if (t === cur()) view.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
+      else {
+        t.state = t.state.update({ changes: u.changes, annotations: syncAnn.of(true) }).state;
+        if (!t.dirty) { t.dirty = true; renderTabs(); }
+        scheduleSession();
+      }
+    }
+  });
+}
+
+async function openSplit(tab) {
+  if (!tab) return;
+  if (!viewB) {
+    viewB = new EditorView({ parent: $('pane-b-ed') });
+    viewB.contentDOM.addEventListener('focus', () => setFocusB(true));
+    paneB.hidden = false;
+    $('editor-host').classList.add('split');
+  }
+  await showInB(tab, tab.mode);
+  viewB.focus();
+}
+
+async function showInB(tab, mode = modeB) {
+  if (!viewB || !tab) return;
+  tabB = tab;
+  modeB = L.isMarkdown(tab.lang) ? mode : 'source';
+  viewB.setState(await stateForB(tab, modeB));
+  renderPaneB();
+}
+
+function closeSplit() {
+  if (!viewB) return;
+  viewB.destroy();
+  viewB = null; tabB = null; focusB = false;
+  paneB.hidden = true;
+  $('editor-host').classList.remove('split');
+  setFocusB(false);
+  view.focus();
+}
+
+function setFocusB(b) {
+  focusB = b && !!viewB;
+  $('pane-a').classList.toggle('focused', !focusB && !!viewB);
+  paneB.classList.toggle('focused', focusB);
+}
+
+function renderPaneB() {
+  if (!viewB) return;
+  const sel = $('pane-b-tab');
+  sel.innerHTML = tabs.map((t, i) => `<option value="${i}"${t === tabB ? ' selected' : ''}>${(t.dirty ? '● ' : '') + t.name.replace(/[<&]/g, '')}</option>`).join('');
+  const md = L.isMarkdown(tabB?.lang);
+  $('pane-b-src').classList.toggle('on', modeB !== 'rendered');
+  $('pane-b-rd').classList.toggle('on', modeB === 'rendered');
+  $('pane-b-rd').disabled = !md;
+}
+
+$('pane-b-tab').addEventListener('change', (e) => showInB(tabs[+e.target.value]).then(() => viewB?.focus()));
+$('pane-b-src').addEventListener('click', () => { modeB = 'source'; viewB?.dispatch({ effects: modeConf.reconfigure(modeExtensions('source')) }); renderPaneB(); viewB?.focus(); });
+$('pane-b-rd').addEventListener('click', () => { modeB = 'rendered'; viewB?.dispatch({ effects: modeConf.reconfigure(modeExtensions('rendered')) }); renderPaneB(); viewB?.focus(); });
+$('pane-b-close').addEventListener('click', closeSplit);
+
+// ---------------------------------------------------------------- images: paste and drop
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const isImagePath = (p) => IMAGE_EXT.test(p);
+
+function assetsDir(tab) {
+  return P.join(tab.path ? P.dirName(tab.path) : settings.vault, 'assets');
+}
+function imageLink(tab, full) {
+  if (tab.path) return 'assets/' + P.baseName(full);
+  return full.replace(/\\/g, '/');
+}
+async function uniquePath(dir, stem, ext) {
+  let p = P.join(dir, `${stem}.${ext}`);
+  for (let i = 2; await P.exists(p); i++) p = P.join(dir, `${stem}-${i}.${ext}`);
+  return p;
+}
+const imageStem = (tab) => ((tab.path ? P.baseName(tab.path).replace(/\.[^.]+$/, '') : 'image').replace(/[^\w.-]+/g, '-') + '-' + S.stamp());
+
+function insertLinks(v, links) {
+  const text = links.map((l) => `![](${l})`).join('\n');
+  v.dispatch(v.state.replaceSelection(text));
+  v.focus();
+}
+
+const imagePaste = EditorView.domEventHandlers({
+  paste(e, v) {
+    const tab = tabOfView(v);
+    if (!tab || !L.isMarkdown(tab.lang)) return false;
+    const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
+    if (!files.length) return false;
+    e.preventDefault();
+    (async () => {
+      const links = [];
+      for (const f of files) {
+        const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+        const path = await uniquePath(assetsDir(tab), imageStem(tab), ext);
+        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+        try { await P.writeBase64(path, data); links.push(imageLink(tab, path)); }
+        catch (err) { P.showError('Could not save the pasted image.\n\n' + err); }
+      }
+      if (links.length) { insertLinks(v, links); flash(`Image saved to ${assetsDir(tab)}`); }
+    })();
+    return true;
+  }
+});
+
+async function insertImageFiles(paths) {
+  const v = ev(), tab = etab();
+  const links = [];
+  for (const src of paths) {
+    // Images already next to the document are linked where they are.
+    if (tab.path && P.inside(src, P.dirName(tab.path))) {
+      links.push(src.slice(P.dirName(tab.path).length + 1).replace(/\\/g, '/'));
+      continue;
+    }
+    const name = P.baseName(src).replace(/[^\w.-]+/g, '-');
+    const dot = name.lastIndexOf('.');
+    const path = await uniquePath(assetsDir(tab), name.slice(0, dot), name.slice(dot + 1));
+    try { await P.copyFile(src, path); links.push(imageLink(tab, path)); }
+    catch (err) { P.showError('Could not copy the image.\n\n' + err); }
+  }
+  if (links.length) insertLinks(v, links);
+}
+
+// ---------------------------------------------------------------- watch for changes on disk
+
+let checking = false;
+async function checkDisk() {
+  if (checking || restoring) return;
+  checking = true;
+  try {
+    const list = tabs.filter((t) => t.path);
+    if (!list.length) return;
+    const stats = await P.statFiles(list.map((t) => t.path));
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i], st = stats[i];
+      if (!tabs.includes(t)) continue;
+      if (!st) {
+        if (!t.goneNotified) {
+          t.goneNotified = true;
+          t.banner = { kind: 'deleted' };
+          if (!t.dirty) { t.dirty = true; renderTabs(); scheduleSession(); }
+          if (t === cur()) renderBanner();
+        }
+        continue;
+      }
+      t.goneNotified = false;
+      if (!t.stat) { t.stat = st; continue; }
+      if (st.modified === t.stat.modified && st.size === t.stat.size) continue;
+      t.stat = st;
+      let disk;
+      try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
+      const h = S.hash(disk);
+      if (h === t.baseHash) continue;
+      if (!t.dirty) {
+        replaceDoc(t, disk);
+        t.dirty = false;
+        t.baseHash = h;
+        renderTabs(); refreshTitle(); renderPaneB();
+        if (t === cur()) refreshOutline();
+        flash(`Reloaded ${t.name}: it was changed by another program`);
+        scheduleSession();
+      } else {
+        t.banner = { kind: 'external', disk };
+        if (t === cur()) renderBanner();
+      }
+    }
+  } finally { checking = false; }
+}
+setInterval(() => { if (document.hasFocus()) checkDisk(); }, 2000);
+window.addEventListener('focus', () => checkDisk());
+
+// ---------------------------------------------------------------- command palette
+
+function paletteItems() {
+  const out = [];
+  const add = (prefix, items) => {
+    for (const it of items) {
+      if (it === '-' || !Array.isArray(it)) continue;
+      const [label, cmd, keys, , disabled] = it;
+      if (disabled) continue;
+      if (cmd && typeof cmd === 'object' && cmd.sub) {
+        const sub = cmd.sub();
+        if (Array.isArray(sub)) add(prefix + label + ' › ', sub);
+        continue;
+      }
+      out.push({ label: prefix + label, keys, run: () => (typeof cmd === 'function' ? cmd() : run(cmd)) });
+    }
+  };
+  for (const [name, m] of Object.entries(menus)) add(name + ': ', typeof m === 'function' ? m() : m);
+  tabs.forEach((t, i) => out.push({ label: 'Go to tab: ' + t.name, keys: t.path ? P.dirName(t.path) : '', run: () => activate(i) }));
+  return out;
+}
+function showPalette() { closePopup(); openPalette(paletteItems()); }
+
+// ---------------------------------------------------------------- find in files hookup
+
+initFindInFiles({
+  settings,
+  currentPath: () => etab()?.path,
+  async openAt(path, line, col, len) {
+    await openPaths([path]);
+    const t = cur();
+    if (!t || !P.samePath(t.path, path)) return;
+    const doc = view.state.doc;
+    if (line > doc.lines) return;
+    const from = Math.min(doc.line(line).from + col, doc.length);
+    view.dispatch({ selection: { anchor: from, head: Math.min(from + len, doc.length) }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    view.focus();
+  },
+  replaceInTab(path, fn) {
+    const t = tabs.find((x) => x.path && P.samePath(x.path, path));
+    if (!t) return null;
+    const before = masterState(t).doc.toString();
+    const after = fn(before);
+    if (after === before) return false;
+    replaceDoc(t, after);
+    if (!t.dirty) { t.dirty = true; renderTabs(); }
+    scheduleSession();
+    return true;
+  }
+});
+
 // Files dropped onto the window.
 if (P.isTauri) {
   getCurrentWebview().onDragDropEvent((e) => {
-    if (e.payload.type === 'drop' && e.payload.paths?.length) openPaths(e.payload.paths);
+    if (e.payload.type !== 'drop' || !e.payload.paths?.length) return;
+    const imgs = e.payload.paths.filter(isImagePath);
+    const rest = e.payload.paths.filter((p) => !isImagePath(p));
+    if (imgs.length && L.isMarkdown(etab()?.lang)) insertImageFiles(imgs);
+    else rest.push(...imgs);
+    if (rest.length) openPaths(rest);
   }).catch(() => {});
 }
 
 start().catch((e) => { console.error(e); P.showError('ForgeNotes could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgeNotes = { view, tabs, settings, openPaths, save, run };
+window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev() };

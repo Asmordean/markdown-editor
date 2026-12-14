@@ -73,8 +73,16 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .tab .x svg { width: 12px; height: 12px; stroke-width: 2; }
 .tab.dragging { opacity: .5; }
 
-.editor-host { flex: 1; min-height: 0; position: relative; }
-.editor-host .cm-editor { height: 100%; }
+.editor-host { flex: 1; min-height: 0; position: relative; display: flex; }
+.pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#pane-a > .cm-editor, .pane-ed > .cm-editor { flex: 1; min-height: 0; height: 100%; }
+.pane-ed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pane-b { border-left: 1px solid var(--bd); }
+.editor-host.split .pane.focused { box-shadow: inset 0 2px 0 var(--ac); }
+.pane-head { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--ch); border-bottom: 1px solid var(--bd); flex-shrink: 0; }
+.pane-head select { flex: 1; min-width: 0; padding: 4px 6px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 5px; font: inherit; }
+.segs.small { margin: 0; } .segs.small .seg { padding: 3px 9px; font-size: 12px; }
+.pane-head .ib { width: 26px; height: 26px; }
 
 /* Status bar */
 .status { display: flex; align-items: center; gap: 18px; padding: 0 12px; height: 26px; background: var(--pn); border-top: 1px solid var(--bd); font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; user-select: none; }
@@ -122,6 +130,39 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Column Editor */
 .ce-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; padding-left: 26px; }
 .chk input[type=radio] { accent-color: var(--ac); }
+
+/* Find in Files */
+.side-search { display: flex; flex-direction: column; padding: 8px; gap: 6px; }
+.ff { display: flex; flex-direction: column; gap: 6px; }
+.ff-row { display: flex; gap: 4px; }
+.ff input, .ff select { flex: 1; min-width: 0; padding: 6px 8px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 5px; font: inherit; font-size: 12.5px; }
+.ff-opt, .ff-btn { all: unset; box-sizing: border-box; cursor: default; padding: 0 7px; min-width: 28px; text-align: center; border: 1px solid var(--bd); border-radius: 5px; font-family: var(--mono); font-size: 12px; color: var(--mu); line-height: 28px; }
+.ff-btn { font-family: var(--ui); color: var(--tx); background: var(--ch); white-space: nowrap; }
+.ff-opt[aria-pressed=true] { color: var(--ac); border-color: var(--ac); background: var(--sel); }
+.ff-opt:focus-visible, .ff-btn:focus-visible, .ff-hit:focus-visible { outline: 2px solid var(--ac); outline-offset: -1px; }
+.ff-status { color: var(--mu); font-size: 12px; padding: 2px 2px; }
+.ff-results { overflow: auto; flex: 1; min-height: 0; margin: 0 -8px; }
+.ff-file { display: flex; gap: 6px; align-items: baseline; padding: 6px 10px 3px; font-size: 12.5px; font-weight: 600; }
+.ff-file .dir { color: var(--mu); font-weight: 400; font-size: 11.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-file .cnt { color: var(--mu); font-weight: 400; background: var(--ch); border-radius: 8px; padding: 0 6px; font-size: 11px; }
+.ff-hit { all: unset; box-sizing: border-box; cursor: default; display: flex; gap: 8px; width: 100%; padding: 2px 10px 2px 18px; font-size: 12.5px; white-space: nowrap; overflow: hidden; }
+.ff-hit:hover { background: var(--sel); }
+.ff-hit .ln { color: var(--mu); min-width: 26px; text-align: right; font-family: var(--mono); font-size: 11.5px; }
+.ff-hit .tx { overflow: hidden; text-overflow: ellipsis; }
+.ff-hit mark { background: color-mix(in srgb, var(--n) 35%, transparent); color: inherit; border-radius: 2px; }
+
+/* Command palette */
+.palette-wrap { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+.palette { width: 620px; max-width: calc(100% - 32px); background: var(--pn); border: 1px solid var(--bd); border-radius: 10px; box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden; }
+.palette-in { width: 100%; box-sizing: border-box; padding: 12px 14px; font: inherit; font-size: 14px; background: var(--bg); color: var(--tx); border: 0; border-bottom: 1px solid var(--bd); outline: none; }
+.palette-list { max-height: 50vh; overflow: auto; padding: 4px; }
+.pi { display: flex; justify-content: space-between; gap: 20px; padding: 7px 10px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+.pi span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.pi.on { background: var(--sel); }
+.pi b { color: var(--ac); font-weight: 700; }
+.pi .k { color: var(--mu); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.pi.empty { color: var(--mu); }
+.status .flash { color: var(--ac); }
 
 /* Print: only the rendered document, always light. */
 .print-root { display: none; }

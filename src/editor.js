@@ -106,6 +106,7 @@ export function createState(opts) {
       diffConf.of([]),
       readOnlyConf.of(opts.readOnly ? [EditorState.readOnly.of(true)] : []),
       columnClick,
+      ...(opts.extensions || []),
       keymap.of([
         ...columnKeys,
         ...(opts.extraKeys || []),
