@@ -7,6 +7,32 @@ hot exit, with Typora's outline and in-place rendered editing. Built with
 [Tauri 2](https://tauri.app) (Rust) and [CodeMirror 6](https://codemirror.net).
 Runs on Windows and Linux.
 
+## Why ForgePad, when Notepad++ exists?
+
+Notepad++ is excellent, and ForgePad borrows its tabs, toolbar, hot exit and column tools.
+ForgePad exists for the things it doesn't do, or that are rare in any single editor:
+
+- **Runs on Windows and Linux.** The same app and settings on both. Notepad++ is Windows-only.
+- **Markdown you edit as it looks.** Switch any Markdown tab between source and a
+  Typora-style rendered view you can type in, with an automatic outline of the headings.
+- **Unsaved changes to real files survive a crash.** Edits to existing files (not just
+  new notes) are kept in your vault. On the next start you see a git-style diff and
+  choose to restore or revert.
+- **Version history on every save.** Each save can keep a compressed copy (keep the last
+  *X*). Reopen any earlier version from the tab's right-click menu.
+- **A vault that remembers where files came from.** *Save to Vault* records the original
+  location; *Save to Original…* writes it back after showing the size and date difference.
+  Hovering a vault file shows its origin.
+- **Block selection you can resize with the mouse.** Kate-style block mode with a border you
+  drag on any edge or corner. Short lines are padded so typed text lines up. In overwrite
+  mode the block works like a fixed-width field: typing stops at its right edge.
+- **A read-only hex view for binary files.** Open an executable or an image by mistake and
+  you get an XVI32-style dump instead of garbage.
+- **Everything else in one small app:** Find in Files with regex, split view, a command
+  palette, line tools, image paste into an `assets` folder, a minimap, JSON key outline,
+  spell check that skips code, themes and Markdown styling as plain JSON, and signed
+  automatic updates.
+
 ## Features
 
 - **Notes vault.** On first launch you pick a vault folder. Unsaved and untitled tabs
