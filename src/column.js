@@ -148,7 +148,7 @@ const DIRS = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 
 class BlockBox {
   constructor(view, left, top, width, height) { this.view = view; this.left = left; this.top = top; this.width = width; this.height = height; }
-  eq(o) { return o.left === this.left && o.top === this.top && o.width === this.width && o.height === this.height; }
+  eq(o) { return o instanceof BlockBox && o.left === this.left && o.top === this.top && o.width === this.width && o.height === this.height; }
   draw() {
     const d = document.createElement('div');
     d.className = 'cm-blockBox';
@@ -168,6 +168,13 @@ class BlockBox {
     d.style.width = Math.max(2, this.width) + 'px';
     d.style.height = this.height + 'px';
   }
+}
+
+class BlockCaret {
+  constructor(left, top, height, width) { this.left = left; this.top = top; this.height = height; this.width = width; }
+  eq(o) { return o instanceof BlockCaret && o.left === this.left && o.top === this.top && o.height === this.height; }
+  draw() { const d = document.createElement('div'); d.className = 'cm-blockCaret'; this.update(d); return d; }
+  update(d) { Object.assign(d.style, { left: this.left + 'px', top: this.top + 'px', height: this.height + 'px', width: this.width + 'px' }); return true; }
 }
 
 function startResize(view, dir, e) {
@@ -196,7 +203,7 @@ function startResize(view, dir, e) {
 const blockLayer = layer({
   above: true,
   class: 'cm-blockLayer',
-  update: (u) => u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.some((t) => t.effects.some((x) => x.is(setBlock))),
+  update: (u) => u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.some((t) => t.effects.length > 0) || u.transactions.length > 0,
   markers(view) {
     const b = view.state.field(blockField, false);
     if (!b || view.dom.classList.contains('cm-rendered')) return [];
@@ -208,12 +215,17 @@ const blockLayer = layer({
     const l = Math.min(b.anchorCol, b.headCol), r = Math.max(b.anchorCol, b.headCol);
     const topY = view.lineBlockAt(doc.line(b.top).from).top + view.documentTop;
     const botY = view.lineBlockAt(doc.line(b.bottom).from).bottom + view.documentTop;
-    return [new BlockBox(view, Math.round(x0 + l * cw - baseLeft), Math.round(topY - baseTop), Math.round((r - l) * cw), Math.round(botY - topY))];
+    const box = new BlockBox(view, Math.round(x0 + l * cw - baseLeft), Math.round(topY - baseTop), Math.round((r - l) * cw), Math.round(botY - topY));
+    if (!(overwrite && r > l)) return [box];
+    const cur = Math.max(l, Math.min(r, b.cur ?? l));
+    return [box, new BlockCaret(Math.round(x0 + cur * cw - baseLeft), Math.round(topY - baseTop), Math.round(botY - topY), Math.max(2, Math.round(cw)))];
   }
 });
 
 const blockTheme = EditorView.baseTheme({
   '.cm-blockLayer': { pointerEvents: 'none', zIndex: '3' },
+  '.cm-blockCaret': { position: 'absolute', background: 'var(--ac)', opacity: '0.45', pointerEvents: 'none' },
+  '&.cm-blockOvr .cm-cursor': { display: 'none' },
   '.cm-blockBox': { position: 'absolute', border: '1px dashed var(--ac)', boxSizing: 'border-box', borderRadius: '2px' },
   '.cm-bh': { position: 'absolute', pointerEvents: 'auto' },
   '.cm-bh-n, .cm-bh-s': { left: '6px', right: '6px', height: '8px', cursor: 'ns-resize' },
@@ -273,6 +285,7 @@ const blockInput = Prec.high([
   EditorView.inputHandler.of((view, from, to, text) => {
     if (view.composing || view.state.readOnly || text.includes('\n')) return false;
     const b = view.state.field(blockField, false);
+    if (b && overwrite && b.anchorCol !== b.headCol) return overwriteInBlock(view, b, text);
     if (b) return typeIntoBlock(view, b, [text], 'input.type');
     if (overwrite) return overwriteInput(view, text);
     return false;
@@ -294,11 +307,85 @@ const blockInput = Prec.high([
   })
 ]);
 
+// ------------------------------------------------------------------ overwrite inside a block
+//
+// With overwrite on and a block that has width, the block works like a fixed field:
+// a caret starts at its left edge, typing overwrites the characters inside it on every
+// line, and input stops at the right edge. Left/Right move the caret inside the block and
+// Backspace deletes back to the left edge.
+
+const blockCols = (b) => [Math.min(b.anchorCol, b.headCol), Math.max(b.anchorCol, b.headCol)];
+const ovrBlock = (state) => {
+  const b = state.field(blockField, false);
+  return overwrite && b && b.anchorCol !== b.headCol ? b : null;
+};
+const blockCur = (b) => Math.max(blockCols(b)[0], Math.min(blockCols(b)[1], b.cur ?? blockCols(b)[0]));
+
+function dispatchBlockEdit(view, b, changes, cur, userEvent) {
+  const st = view.state;
+  const nb = { ...b, cur };
+  const after = st.update({ changes }).state;
+  view.dispatch({ changes, selection: blockSelection(after, nb), effects: setBlock.of(nb), userEvent, scrollIntoView: true });
+}
+
+function overwriteInBlock(view, b, text) {
+  const st = view.state;
+  const [, r] = blockCols(b);
+  const cur = blockCur(b);
+  const t = text.slice(0, Math.max(0, r - cur));
+  if (!t) return true; // at the right edge: input stops
+  const changes = [];
+  for (let n = b.top; n <= b.bottom; n++) {
+    const line = st.doc.line(n);
+    if (line.length < cur) { changes.push({ from: line.to, insert: ' '.repeat(cur - line.length) + t }); continue; }
+    const from = line.from + cur;
+    changes.push({ from, to: Math.min(from + t.length, line.to), insert: t });
+  }
+  dispatchBlockEdit(view, b, changes, cur + t.length, 'input.type');
+  return true;
+}
+
+function blockBackspace(view) {
+  const b = ovrBlock(view.state);
+  if (!b) return false;
+  const [l] = blockCols(b);
+  const cur = blockCur(b);
+  if (cur <= l) return true;
+  const changes = [];
+  for (let n = b.top; n <= b.bottom; n++) {
+    const line = view.state.doc.line(n);
+    if (line.length >= cur) changes.push({ from: line.from + cur - 1, to: line.from + cur });
+  }
+  dispatchBlockEdit(view, b, changes, cur - 1, 'delete.backward');
+  return true;
+}
+
+function blockCaretMove(d) {
+  return (view) => {
+    const b = ovrBlock(view.state);
+    if (!b) return false;
+    const [l, r] = blockCols(b);
+    const cur = Math.max(l, Math.min(r, blockCur(b) + d));
+    view.dispatch({ effects: setBlock.of({ ...b, cur }) });
+    return true;
+  };
+}
+
 const toggleOverwrite = () => { setOverwrite(!overwrite); return true; };
-export const overwriteKeys = [{ key: 'Insert', run: toggleOverwrite, preventDefault: true }];
+export const overwriteKeys = [
+  { key: 'Insert', run: toggleOverwrite, preventDefault: true },
+  { key: 'ArrowLeft', run: blockCaretMove(-1) },
+  { key: 'ArrowRight', run: blockCaretMove(1) },
+  { key: 'Home', run: blockCaretMove(-1e6) },
+  { key: 'End', run: blockCaretMove(1e6) },
+  { key: 'Backspace', run: blockBackspace }
+];
+
+/** While overwriting inside a block, normal carets are hidden; the block draws its own. */
+const ovrClass = EditorView.editorAttributes.of((view) => (ovrBlock(view.state) ? { class: 'cm-blockOvr' } : null));
 
 /** Everything block selection needs, for every editor. */
-export const blockSelectionSupport = [blockField, blockLayer, blockTheme, blockInput];
+export const blockSelectionSupport = [blockField, blockLayer, blockTheme, blockInput, ovrClass];
 
 // ------------------------------------------------------------------ Column Editor
 

@@ -14,13 +14,14 @@ import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap } from './editor.js';
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
+import * as O from './origins.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
 import { docDir } from './livepreview.js';
-import { buildOutline } from './outline.js';
+import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
 import { printDocument, standaloneHtml } from './print.js';
 
@@ -207,6 +208,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (!tab) return false;
   if (tab.binary) { P.showInfo(`${tab.name} is a binary file shown as a read-only hex view, so it can't be saved from here.`); return false; }
   let path = tab.path;
+  const cameFrom = tab.path;
   if (!path || as || toVault) {
     const suggested = toVault && settings.vault ? P.join(settings.vault, suggestedName(tab)) : tab.path || suggestedName(tab);
     path = await P.pickSavePath(suggested);
@@ -224,6 +226,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
   addRecent(path);
+  if (renamed && cameFrom && P.inside(path, settings.vault) && !P.inside(cameFrom, settings.vault)) await O.set(path, cameFrom);
   if (renamed && settings.sideTab === 'vault' && P.inside(path, settings.vault)) refreshVault();
   if (settings.historyEnabled && settings.vault && !P.inside(path, S.historyDir(settings.vault))) {
     S.saveVersion(settings.vault, path, text, settings.historyKeep).catch((e) => console.warn('version save failed', e));
@@ -539,7 +542,7 @@ const commands = {
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.shortcuts': showShortcuts,
-  'help.about': () => P.showInfo('ForgeNotes 0.2\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
+  'help.about': () => P.showInfo('ForgeNotes ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
 };
 
 function run(name) {
@@ -776,9 +779,11 @@ function renderTabs() {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', i === active ? 'true' : 'false');
     b.tabIndex = 0;
-    b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
+    const inVault = isVaultFile(t.path);
+    if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
+    else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
     b.draggable = true;
-    b.innerHTML = '<span class="dot"></span><span class="nm"></span><button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span><button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
@@ -793,6 +798,7 @@ function renderTabs() {
         ['Save', () => save(t), 'Ctrl+S'],
         ['Save to Vault…', () => save(t, { toVault: true })]
       ];
+      if (t.path && O.get(t.path)) items.push(['Save to Original…', () => saveToOriginal(t.path)]);
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
       items.push(['Open in split view', () => openSplit(t)]);
       items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
@@ -868,7 +874,7 @@ function refreshOutline() {
   if (!t) return;
   outlineItems = buildOutline(view.state, t.lang);
   const isMd = L.isMarkdown(t.lang);
-  $('outline-label').textContent = isMd ? 'Outline' : 'Symbols';
+  $('outline-label').textContent = isMd ? 'Outline' : isJson(t.lang) ? 'Keys' : 'Symbols';
   const list = $('outline-list');
   list.innerHTML = '';
   const minLvl = Math.min(...outlineItems.map((o) => o.level), 6);
@@ -887,7 +893,7 @@ function refreshOutline() {
   const empty = $('outline-empty');
   empty.hidden = outlineItems.length > 0;
   empty.textContent = isMd ? 'No headings yet. Start a line with # to add one.'
-    : t.lang === 'txt' ? 'Plain text has no headings. Save as .md to get an outline.' : 'No functions found.';
+    : t.lang === 'txt' ? 'Plain text has no headings. Save as .md to get an outline.' : isJson(t.lang) ? 'No keys found.' : 'No functions found.';
   markActiveOutline();
 }
 
@@ -915,10 +921,79 @@ async function chooseVault() {
   const dir = await P.pickFolder(settings.vault || undefined);
   if (!dir) return null;
   settings.vault = dir;
+  await O.load(dir);
   await saveSettingsNow();
   await saveSessionNow();
   refreshSide();
   return dir;
+}
+
+const VAULT_ICON = '<svg class="vlt" viewBox="0 0 24 24" aria-label="Vault file"><rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="11.5" r="3.5"/><path d="M12 8v1.2M12 13.8V15M8.5 11.5h1.2M14.3 11.5h1.2M6 19v2M18 19v2"/></svg>';
+
+/** A saved file inside the vault (not a temp note or a stored version). */
+function isVaultFile(path) {
+  return !!path && !!settings.vault && P.inside(path, settings.vault)
+    && !P.inside(path, S.tempDir(settings.vault)) && !P.inside(path, S.historyDir(settings.vault));
+}
+
+function fmtSize(n) {
+  if (n == null) return '?';
+  if (n < 1024) return n + ' bytes';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+}
+const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '?');
+
+/** Shortens a long path in the middle: C:\Users\…\notes\file.md */
+function abbreviatePath(p, max = 64) {
+  if (p.length <= max) return p;
+  const s = p.includes('\\') ? '\\' : '/';
+  const parts = p.split(/[\\/]/);
+  const head = parts[0] === '' ? s + parts[1] : parts[0];
+  let tail = parts[parts.length - 1];
+  for (let i = parts.length - 2; i > 1; i--) {
+    const next = parts[i] + s + tail;
+    if (head.length + next.length + 3 > max) break;
+    tail = next;
+  }
+  return head + s + '…' + s + tail;
+}
+
+/** Hover text for a vault file: where it came from, and that file's date and size. */
+async function fileTipLines(path) {
+  const o = O.get(path);
+  if (o) {
+    const [st] = await P.statFiles([o.source]).catch(() => [null]);
+    if (!st) return ['Parent: ' + P.baseName(o.source)];
+    return ['Parent: ' + abbreviatePath(o.source), 'Modified ' + fmtTime(st.modified) + ' · ' + fmtSize(st.size)];
+  }
+  const [st] = await P.statFiles([path]).catch(() => [null]);
+  return [P.baseName(path), st ? 'Modified ' + fmtTime(st.modified) + ' · ' + fmtSize(st.size) : ''];
+}
+
+const tipEl = Object.assign(document.createElement('div'), { className: 'ftip', hidden: true });
+document.body.appendChild(tipEl);
+let tipTimer = 0, tipFor = null;
+function hideTip() { clearTimeout(tipTimer); tipFor = null; tipEl.hidden = true; }
+function attachFileTip(el, path, extra) {
+  el.addEventListener('mouseenter', () => {
+    clearTimeout(tipTimer);
+    tipFor = el;
+    tipTimer = setTimeout(async () => {
+      const lines = (await fileTipLines(path)).filter(Boolean);
+      const more = extra && extra();
+      if (more) lines.push(more);
+      if (tipFor !== el || !el.isConnected) return;
+      tipEl.replaceChildren(...lines.map((l, i) => Object.assign(document.createElement('div'), { textContent: l, className: i ? 'sub' : '' })));
+      tipEl.hidden = false;
+      const r = el.getBoundingClientRect();
+      const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+      tipEl.style.left = Math.max(4, Math.min(innerWidth - w - 4, r.left)) + 'px';
+      tipEl.style.top = (r.bottom + h + 6 > innerHeight ? r.top - h - 4 : r.bottom + 4) + 'px';
+    }, 450);
+  });
+  el.addEventListener('mouseleave', hideTip);
+  el.addEventListener('mousedown', hideTip);
 }
 
 async function refreshVault() {
@@ -928,7 +1003,7 @@ async function refreshVault() {
   if (!settings.vault) { empty.hidden = false; $('vault-label').textContent = 'Vault'; return; }
   empty.hidden = true;
   $('vault-label').textContent = 'Vault · ' + P.baseName(settings.vault);
-  $('vault-label').title = settings.vault + ' (right-click to change)';
+  $('vault-label').title = settings.vault + ' (right-click for options)';
   let entries = [];
   try { entries = await P.listNotes(settings.vault); } catch (e) { console.warn(e); }
   const walk = (items, depth) => {
@@ -938,10 +1013,17 @@ async function refreshVault() {
       b.style.paddingLeft = 8 + depth * 16 + 'px';
       const open = !!settings.vaultOpen[it.path];
       b.textContent = it.dir ? (open ? '▾ ' : '▸ ') + it.name : it.name.replace(/\.(md|markdown)$/i, '');
-      b.title = it.path;
+      if (it.dir) b.title = it.path;
+      else attachFileTip(b, it.path);
       b.addEventListener('click', () => {
         if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault(); scheduleSettings(); }
         else openPaths([it.path]);
+      });
+      b.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        hideTip();
+        showPopup(it.dir ? folderMenu(it.path) : vaultFileMenu(it.path), pointAt(e));
       });
       list.appendChild(b);
       if (it.dir && open) walk(it.children, depth + 1);
@@ -950,18 +1032,158 @@ async function refreshVault() {
   walk(entries, 0);
   if (!entries.length) list.appendChild(Object.assign(document.createElement('div'), { className: 'side-empty', textContent: 'No files here yet.' }));
 }
+
+const pointAt = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
+
+function folderMenu(dir) {
+  const isRoot = P.samePath(dir, settings.vault);
+  return [
+    ['New Note…', () => newVaultNote(dir)],
+    ['New Folder…', () => newVaultFolder(dir)],
+    ['Rename Folder…', () => renameVaultPath(dir, true), '', null, isRoot],
+    ['Delete Folder…', () => deleteVaultPath(dir, true), '', null, isRoot],
+    '-',
+    [P.isWindows ? 'Show in Explorer' : 'Show in file manager', () => P.revealPath(dir).catch((e) => P.showError(String(e)))],
+    ['Copy folder path', () => navigator.clipboard.writeText(dir).catch(() => {})],
+    ['Refresh', refreshVault],
+    ...(isRoot ? ['-', ['Change vault folder…', chooseVault]] : [])
+  ];
+}
+
+function vaultFileMenu(path) {
+  const dir = P.dirName(path);
+  return [
+    ['Open', () => openPaths([path])],
+    ['Save to Original…', () => saveToOriginal(path), '', null, !O.get(path)],
+    '-',
+    ['Rename…', () => renameVaultPath(path, false)],
+    ['Delete…', () => deleteVaultPath(path, false)],
+    '-',
+    ['New Note…', () => newVaultNote(dir)],
+    ['New Folder…', () => newVaultFolder(dir)],
+    '-',
+    [P.isWindows ? 'Show in Explorer' : 'Show in file manager', () => P.revealPath(path).catch((e) => P.showError(String(e)))],
+    ['Copy file path', () => navigator.clipboard.writeText(path).catch(() => {})],
+    ['Refresh', refreshVault]
+  ];
+}
+
 $('vault-label').addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  showPopup([['Change vault folder…', chooseVault], ['Refresh', refreshVault], ['New note in vault', newVaultNote, '', null, !settings.vault]], e.currentTarget);
+  e.stopPropagation();
+  if (!settings.vault) { showPopup([['Choose vault folder…', chooseVault]], pointAt(e)); return; }
+  showPopup(folderMenu(settings.vault), pointAt(e));
+});
+$('side-vault').addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return;
+  e.preventDefault();
+  if (settings.vault) showPopup(folderMenu(settings.vault), pointAt(e));
 });
 
-async function newVaultNote() {
+/** Asks for a name in a small dialog. Resolves to the trimmed name, or null. */
+function askName(title, value = '', okLabel = 'OK') {
+  return new Promise((resolve) => {
+    const m = modal(`<h2></h2><label class="fld"><input id="an-name" spellcheck="false"></label>
+      <div class="modal-actions"><button class="bt" id="an-cancel">Cancel</button><button class="bt primary" id="an-ok"></button></div>`);
+    m.el.querySelector('h2').textContent = title;
+    m.el.querySelector('#an-ok').textContent = okLabel;
+    const input = m.el.querySelector('#an-name');
+    input.value = value;
+    const done = (v) => { m.close(); resolve(v); };
+    m.el.querySelector('#an-cancel').onclick = () => done(null);
+    m.el.querySelector('#an-ok').onclick = () => { const v = input.value.trim(); if (v) done(v); };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); const v = input.value.trim(); if (v) done(v); }
+      if (e.key === 'Escape') done(null);
+    });
+    setTimeout(() => { input.focus(); const dot = value.lastIndexOf('.'); input.setSelectionRange(0, dot > 0 ? dot : value.length); }, 0);
+  });
+}
+const badName = (n) => /[\\/:*?"<>|]/.test(n) || n === '.' || n === '..';
+
+async function newVaultNote(dir = settings.vault) {
   if (!settings.vault) return;
-  const path = await P.pickSavePath(settings.vault + P.sep + 'Untitled.md');
-  if (!path) return;
+  let name = await askName('New note', 'Untitled.md', 'Create');
+  if (!name) return;
+  if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
+  if (!/\.\w+$/.test(name)) name += '.md';
+  const path = P.join(dir, name);
+  if (await P.exists(path)) { P.showError(name + ' already exists in this folder.'); return; }
   await P.writeText(path, '');
+  settings.vaultOpen[dir] = true;
   await openPaths([path]);
   refreshVault();
+}
+
+async function newVaultFolder(dir = settings.vault) {
+  const name = await askName('New folder', 'New folder', 'Create');
+  if (!name) return;
+  if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
+  const path = P.join(dir, name);
+  if (await P.exists(path)) { P.showError(name + ' already exists.'); return; }
+  try { await P.makeDir(path); } catch (e) { P.showError(String(e)); return; }
+  settings.vaultOpen[dir] = true;
+  scheduleSettings();
+  refreshVault();
+}
+
+async function renameVaultPath(path, isDir) {
+  const name = await askName(isDir ? 'Rename folder' : 'Rename file', P.baseName(path), 'Rename');
+  if (!name || name === P.baseName(path)) return;
+  if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
+  const to = P.join(P.dirName(path), name);
+  try { await P.renamePath(path, to); } catch (e) { P.showError('Could not rename.\n\n' + e); return; }
+  await O.move(path, to);
+  // Open tabs follow the rename.
+  for (const t of tabs) {
+    if (!t.path) continue;
+    if (P.samePath(t.path, path) || (isDir && P.inside(t.path, path))) {
+      t.path = to + t.path.slice(path.length);
+      t.name = P.baseName(t.path);
+      t.stat = null;
+    }
+  }
+  if (isDir && settings.vaultOpen[path]) { settings.vaultOpen[to] = true; delete settings.vaultOpen[path]; scheduleSettings(); }
+  renderTabs();
+  refreshChrome();
+  scheduleSession(0);
+  refreshVault();
+}
+
+async function deleteVaultPath(path, isDir) {
+  const what = isDir ? `the folder “${P.baseName(path)}” and everything in it` : `“${P.baseName(path)}”`;
+  if (!(await P.confirm(`Move ${what} to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}?`, 'Delete'))) return;
+  try { await P.trashPath(path); } catch (e) { P.showError('Could not delete.\n\n' + e); return; }
+  await O.remove(path);
+  if (isDir) { delete settings.vaultOpen[path]; scheduleSettings(); }
+  refreshVault();
+}
+
+/** Writes a vault file back to where it came from, after showing what will change. */
+async function saveToOriginal(path) {
+  const o = O.get(path);
+  if (!o) return;
+  const tab = tabs.find((t) => t.path && P.samePath(t.path, path));
+  const text = tab ? docText(tab) : null;
+  const [vst, ost] = await P.statFiles([path, o.source]).catch(() => [null, null]);
+  const newSize = text != null ? new TextEncoder().encode(text).length : vst?.size;
+  const vaultWhen = tab?.dirty ? 'not saved yet' : 'modified ' + fmtTime(vst?.modified);
+  let msg = `Save “${P.baseName(path)}” back to its original location?\n\n${o.source}\n\n`;
+  msg += `Vault copy: ${fmtSize(newSize)}, ${vaultWhen}\n`;
+  if (ost) {
+    const d = (newSize ?? 0) - ost.size;
+    msg += `Original: ${fmtSize(ost.size)}, modified ${fmtTime(ost.modified)}\n`;
+    msg += d === 0 ? 'Same size.' : `The vault copy is ${fmtSize(Math.abs(d))} ${d > 0 ? 'larger' : 'smaller'}.`;
+    if (vst?.modified && ost.modified > vst.modified) msg += '\n\nThe original was changed after the vault copy. Saving replaces those changes.';
+  } else {
+    msg += 'The original file is no longer there. Saving will create it again.';
+  }
+  if (!(await P.confirm(msg, 'Save to Original'))) return;
+  try {
+    if (text != null) await P.writeText(o.source, text);
+    else await P.copyFile(path, o.source);
+  } catch (e) { P.showError('Could not save to the original location.\n\n' + e); return; }
+  flash('Saved to ' + abbreviatePath(o.source, 70));
 }
 
 // ---------------------------------------------------------------- settings file
@@ -1225,10 +1447,19 @@ async function start() {
     await saveSettingsNow();
   }
   await P.makeDir(S.tempDir(settings.vault));
+  await O.load(settings.vault);
   await restoreSession();
   restoring = false;
   saveSessionNow();
 }
+
+// The webview's own right-click menu (Back, Forward, Stop, Reload) means nothing in an
+// app, so it only stays where text is edited (spelling suggestions, cut/copy/paste).
+document.addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return;
+  if (e.target.closest && e.target.closest('.cm-content, input, textarea, [contenteditable="true"]')) return;
+  e.preventDefault();
+});
 
 P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); });
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
@@ -1238,6 +1469,7 @@ onOverwriteChange((on) => {
   $('st-ovr').textContent = on ? 'OVR' : 'INS';
   $('st-ovr').classList.toggle('on', on);
   appEl.classList.toggle('overwrite', on);
+  for (const v of [view, viewB]) if (v) v.dispatch({}); // redraw block carets and classes
 });
 
 onBlockModeChange((on) => {

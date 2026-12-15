@@ -33,7 +33,7 @@ export const inside = (p, dir) => {
 // ------------------------------------------------------------ browser fake FS
 const mem = {
   get: (p) => localStorage.getItem('fs:' + p),
-  set: (p, v) => localStorage.setItem('fs:' + p, v),
+  set: (p, v) => { localStorage.setItem('fs:' + p, v); localStorage.setItem('mt:' + p, String(Date.now())); },
   del: (p) => localStorage.removeItem('fs:' + p),
   keys: () => Object.keys(localStorage).filter((k) => k.startsWith('fs:')).map((k) => k.slice(3))
 };
@@ -52,7 +52,8 @@ export async function removeFile(path) {
   return invoke('remove_file', { path });
 }
 export async function makeDir(path) {
-  return isTauri ? invoke('make_dir', { path }) : undefined;
+  if (!isTauri) { localStorage.setItem('dir:' + path, '1'); return; }
+  return invoke('make_dir', { path });
 }
 export async function exists(path) {
   if (!isTauri) return mem.get(path) != null || mem.keys().some((k) => k.startsWith(path + '/'));
@@ -91,9 +92,54 @@ export async function startupFiles() {
 }
 export async function listNotes(path) {
   if (!isTauri) {
-    return mem.keys().filter((k) => k.startsWith(path + '/') && !k.includes('/.')).map((k) => ({ name: baseName(k), path: k, dir: false, children: [] }));
+    // Build a tree from the fake FS: file keys plus folder markers ("dir:" keys).
+    const dirs = Object.keys(localStorage).filter((k) => k.startsWith('dir:')).map((k) => k.slice(4));
+    const root = { children: [] };
+    const nodes = new Map([[path, root]]);
+    const ensure = (dir) => {
+      if (nodes.has(dir)) return nodes.get(dir);
+      const parent = ensure(dirName(dir));
+      const n = { name: baseName(dir), path: dir, dir: true, children: [] };
+      parent.children.push(n);
+      nodes.set(dir, n);
+      return n;
+    };
+    for (const d of dirs) if (d.startsWith(path + '/') && !d.slice(path.length).includes('/.')) ensure(d);
+    for (const k of mem.keys()) {
+      if (!k.startsWith(path + '/') || k.slice(path.length).includes('/.')) continue;
+      ensure(dirName(k)).children.push({ name: baseName(k), path: k, dir: false, children: [] });
+    }
+    const sort = (n) => { n.children.sort((a, b) => (b.dir - a.dir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase())); n.children.forEach(sort); };
+    sort(root);
+    return root.children;
   }
   return invoke('list_notes', { path });
+}
+/** Renames or moves a file or folder; fails if the target exists. */
+export async function renamePath(from, to) {
+  if (!isTauri) {
+    if (mem.get(to) != null || localStorage.getItem('dir:' + to) != null) throw new Error(to + ' already exists');
+    if (mem.get(from) != null) { mem.set(to, mem.get(from)); mem.del(from); return; }
+    for (const k of mem.keys()) if (k.startsWith(from + '/')) { mem.set(to + k.slice(from.length), mem.get(k)); mem.del(k); }
+    for (const k of Object.keys(localStorage)) if (k === 'dir:' + from || k.startsWith('dir:' + from + '/')) { localStorage.setItem('dir:' + to + k.slice(4 + from.length), '1'); localStorage.removeItem(k); }
+    return;
+  }
+  return invoke('rename_path', { from, to });
+}
+/** Moves a file or folder to the Recycle Bin / Trash. */
+export async function trashPath(path) {
+  if (!isTauri) {
+    mem.del(path);
+    for (const k of mem.keys()) if (k.startsWith(path + '/')) mem.del(k);
+    for (const k of Object.keys(localStorage)) if (k === 'dir:' + path || k.startsWith('dir:' + path + '/')) localStorage.removeItem(k);
+    return;
+  }
+  return invoke('trash_path', { path });
+}
+/** Shows a file or folder in the system file manager. */
+export async function revealPath(path) {
+  if (!isTauri) { console.log('reveal', path); return; }
+  return invoke('reveal_path', { path });
 }
 
 // ------------------------------------------------------------ dialogs

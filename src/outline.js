@@ -4,6 +4,7 @@ import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 /** Returns [{ level, text, from }] for the state's document. */
 export function buildOutline(state, lang) {
   if (lang === 'md') return markdownHeadings(state);
+  if (isJson(lang)) return jsonKeys(state.doc);
   return codeSymbols(state.doc, lang);
 }
 
@@ -60,6 +61,53 @@ function codeSymbols(doc, lang) {
         break;
       }
     }
+  }
+  return out;
+}
+
+export const isJson = (lang) => /^x:JSON/i.test(lang || '');
+
+/**
+ * Keys of a JSON file as an outline: nested objects indent, array items are shown
+ * as [0], [1]... when they hold objects. Stops after 4 levels or 3000 entries.
+ */
+function jsonKeys(doc) {
+  const text = doc.length > 5e6 ? doc.sliceString(0, 5e6) : doc.toString();
+  const out = [];
+  const stack = []; // { type: '{' | '[', index }
+  let i = 0;
+  const n = text.length;
+  while (i < n && out.length < 3000) {
+    const c = text[i];
+    if (c === '"') {
+      const start = i;
+      i++;
+      while (i < n && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+      const end = i;
+      i++;
+      let j = i;
+      while (j < n && /\s/.test(text[j])) j++;
+      const top = stack[stack.length - 1];
+      if (text[j] === ':' && top && top.type === '{' && stack.length <= 4) {
+        let key;
+        try { key = JSON.parse(text.slice(start, end + 1)); } catch { key = text.slice(start + 1, end); }
+        out.push({ level: stack.length, text: key || '""', from: start });
+      }
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue; }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+    if (c === '{' || c === '[') {
+      const top = stack[stack.length - 1];
+      if (c === '{' && top && top.type === '[' && stack.length <= 4) out.push({ level: stack.length, text: '[' + top.index + ']', from: i });
+      stack.push({ type: c, index: 0 });
+    } else if (c === '}' || c === ']') {
+      stack.pop();
+    } else if (c === ',') {
+      const top = stack[stack.length - 1];
+      if (top && top.type === '[') top.index++;
+    }
+    i++;
   }
   return out;
 }

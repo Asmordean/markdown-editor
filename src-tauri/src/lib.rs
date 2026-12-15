@@ -51,6 +51,80 @@ fn make_dir(path: String) -> Result<(), String> {
     fs::create_dir_all(&path).map_err(err(&path))
 }
 
+/// Renames (moves) a file or folder. Refuses to overwrite something that already exists.
+#[tauri::command]
+fn rename_path(from: String, to: String) -> Result<(), String> {
+    if Path::new(&to).exists() {
+        return Err(format!("{to} already exists"));
+    }
+    ensure_parent(&to)?;
+    fs::rename(&from, &to).map_err(err(&from))
+}
+
+/// Moves a file or folder to the Recycle Bin / Trash.
+#[tauri::command]
+fn trash_path(path: String) -> Result<(), String> {
+    trash::delete(&path).map_err(err(&path))
+}
+
+fn file_url(path: &str) -> String {
+    let mut out = String::from("file://");
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Shows a file or folder in the system file manager (Explorer, Dolphin, Nautilus...).
+#[tauri::command]
+fn reveal_path(path: String) -> Result<(), String> {
+    use std::process::Command;
+    let p = Path::new(&path);
+    let is_dir = p.is_dir();
+    #[cfg(target_os = "windows")]
+    {
+        let arg = if is_dir { path.clone() } else { format!("/select,{path}") };
+        Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = Command::new("open");
+        if !is_dir { c.arg("-R"); }
+        c.arg(&path).spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // The FileManager1 D-Bus call opens the folder with the item selected in
+        // Dolphin, Nautilus, Nemo and others; fall back to opening the folder.
+        let method = if is_dir { "ShowFolders" } else { "ShowItems" };
+        let ok = Command::new("dbus-send")
+            .args([
+                "--session",
+                "--print-reply",
+                "--dest=org.freedesktop.FileManager1",
+                "--type=method_call",
+                "/org/freedesktop/FileManager1",
+                &format!("org.freedesktop.FileManager1.{method}"),
+                &format!("array:string:{}", file_url(&path)),
+                "string:",
+            ])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !ok {
+            let dir = if is_dir { p.to_path_buf() } else { p.parent().map(|d| d.to_path_buf()).unwrap_or_default() };
+            Command::new("xdg-open").arg(dir).spawn().map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
 #[tauri::command]
 fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
@@ -462,6 +536,9 @@ pub fn run() {
             remove_file,
             make_dir,
             path_exists,
+            rename_path,
+            trash_path,
+            reveal_path,
             list_dir,
             app_paths,
             gz_write,

@@ -24,7 +24,9 @@ Runs on Windows and Linux.
   more loaded on demand. Override any tab from the Language menu or the status bar.
 - **Outline panel** (`Ctrl+Shift+L`): Markdown headings, or functions and classes in
   JS, PHP and shell files. Click to jump; the current section is highlighted.
-- **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view.
+- **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
+- **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgenotes/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
+- **JSON outline**: JSON files list their keys in the side panel, nested as in the file.
 - **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
   and maximum width (480 px up to the full window), spell check for prose (code is
   skipped), default view mode, vault folder and version history.
@@ -49,6 +51,9 @@ Runs on Windows and Linux.
   too short are padded with spaces first, as in Kate.
 - **Overwrite mode**: the Insert key (or the INS/OVR button in the status bar) switches
   between inserting and overwriting. The caret becomes a block while overwriting.
+  In a block selection with width, overwrite starts at the block's left edge, types over
+  the characters inside the block on every line, and stops at the right edge. Left/Right,
+  Home/End and Backspace work inside the block.
 - **Minimap scrollbar** like Kate's: a small picture of the whole file beside the editor;
   click or drag it to move around. Turn it off under View › Minimap scrollbar.
 - **Multi-editing like Notepad++**: Ctrl+click adds a caret, Ctrl+drag adds a selection,
