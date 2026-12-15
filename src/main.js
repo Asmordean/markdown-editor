@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
-import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine } from '@codemirror/search';
+import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { unifiedMergeView } from '@codemirror/merge';
@@ -15,7 +15,7 @@ import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExte
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
-import { openColumnEditor } from './column.js';
+import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
@@ -64,13 +64,20 @@ view.contentDOM.addEventListener('focus', () => setFocusB(false));
 
 function untitledName() { return 'new ' + ++untitledCounter; }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash }) {
+/** Hex view text, with a note when only the start of a big file is shown. */
+function binaryText(o) {
+  const note = o.shown < o.size ? `Showing the first ${(o.shown / 1048576).toFixed(0)} MB of ${(o.size / 1048576).toFixed(1)} MB (read-only).\n\n` : '';
+  return note + o.hex;
+}
+
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash, binary = false }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
     dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
-    banner: null
+    banner: null, binary
   };
+  if (binary) { lang = 'hex'; langLocked = true; tab.langLocked = true; tab.dirty = false; }
   tab.lang = lang || L.detect(path ? tab.name : null);
   tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : 'source';
   const langExt = await safeLoad(tab.lang);
@@ -82,6 +89,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     spell: settings.spell,
     langId: tab.lang,
     mode: tab.mode,
+    readOnly: binary,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
     extensions: [imagePaste]
@@ -131,7 +139,7 @@ function onEditorUpdate(tab, u) {
     viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
   }
   if (u.docChanged) {
-    if (!tab.dirty) { tab.dirty = true; renderTabs(); refreshTitle(); }
+    if (!tab.dirty && !tab.binary) { tab.dirty = true; renderTabs(); refreshTitle(); }
     scheduleOutline();
     scheduleSession();
     updateStatus();
@@ -155,9 +163,11 @@ async function openPaths(paths) {
   for (const path of paths) {
     const existing = tabs.findIndex((t) => t.path && samePath(t.path, path));
     if (existing >= 0) { activate(existing); continue; }
-    let text;
-    try { text = await P.readText(path); } catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
-    const tab = await makeTab({ path, text });
+    let opened;
+    try { opened = await P.openFile(path); } catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
+    const tab = opened.kind === 'binary'
+      ? await makeTab({ path, text: binaryText(opened), lang: 'hex', binary: true })
+      : await makeTab({ path, text: opened.text });
     P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
     addRecent(path);
     if (active >= 0 && isPristine(cur())) { tabs[active] = tab; activate(active); }
@@ -193,6 +203,7 @@ function suggestedName(tab) {
 
 async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (!tab) return false;
+  if (tab.binary) { P.showInfo(`${tab.name} is a binary file shown as a read-only hex view, so it can't be saved from here.`); return false; }
   let path = tab.path;
   if (!path || as || toVault) {
     const suggested = toVault && settings.vault ? P.join(settings.vault, suggestedName(tab)) : tab.path || suggestedName(tab);
@@ -480,6 +491,10 @@ const commands = {
   'edit.paste': () => clip('paste'),
   'edit.selectAll': () => { selectAll(ev()); ev().focus(); },
   'edit.columnEditor': () => openColumnEditor(ev(), modal),
+  'edit.blockMode': () => setBlockMode(!isBlockMode()),
+  'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
+  'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
+  'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
   'search.find': () => { openSearchPanel(ev()); },
   'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
   'search.gotoLine': () => gotoLine(ev()),
@@ -539,7 +554,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
 };
 window.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -566,9 +581,12 @@ const menus = {
     ['Select All', 'edit.selectAll', 'Ctrl+A'], '-',
     ['Line operations', { sub: () => lineMenu.map((x) => (x === '-' ? x : [x[0], 'line.' + x[1], x[2] || ''])) }],
     ['Convert case', { sub: () => caseMenu.map((x) => [x[0], 'line.' + x[1], x[2] || '']) }], '-',
-    ['Column Editor…', 'edit.columnEditor', 'Alt+C'],
-    ['Column select: Alt+drag, Alt+Shift+click or Alt+Shift+arrows', () => {}, '', null, true],
-    ['Extra carets: Ctrl+click', () => {}, '', null, true]
+    ['Block selection mode', 'edit.blockMode', 'Ctrl+Shift+B', isBlockMode()],
+    ['Column Editor…', 'edit.columnEditor', 'Alt+C'], '-',
+    ['Multi-edit: add next occurrence', 'edit.addNext', 'Ctrl+Alt+D'],
+    ['Multi-edit: select all occurrences', 'edit.selectAllMatches', 'Ctrl+Alt+A'],
+    ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
+    ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
   Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
@@ -734,7 +752,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }
@@ -999,7 +1017,7 @@ async function writeSession() {
       t.tempFile = null;
     }
     records.push({
-      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol,
+      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary,
       baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp
     });
   }
@@ -1017,6 +1035,12 @@ async function restoreSession() {
   if (data?.tabs?.length) {
     untitledCounter = data.untitledCounter || 0;
     for (const r of data.tabs) {
+      if (r.binary && r.path) {
+        try {
+          const o = await P.openFile(r.path);
+          if (o.kind === 'binary') { const t = await makeTab({ ...r, text: binaryText(o), binary: true }); tabs.push(t); continue; }
+        } catch { continue; }
+      }
       let text = null, disk = null, diskOk = false;
       if (r.path) {
         try { disk = (await P.readText(r.path)).replace(/\r\n?/g, '\n'); diskOk = true; } catch { /* moved or deleted */ }
@@ -1203,6 +1227,12 @@ async function start() {
 P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); });
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
+
+onBlockModeChange((on) => {
+  $('st-block').hidden = !on;
+  appEl.classList.toggle('block-mode', on);
+  flash(on ? 'Block selection mode on: drag or Shift+arrows select a block (Ctrl+Shift+B to turn off)' : 'Block selection mode off');
+});
 
 // ---------------------------------------------------------------- doc helpers
 
@@ -1403,6 +1433,10 @@ async function checkDisk() {
       if (!t.stat) { t.stat = st; continue; }
       if (st.modified === t.stat.modified && st.size === t.stat.size) continue;
       t.stat = st;
+      if (t.binary) {
+        try { const o = await P.openFile(t.path); if (o.kind === 'binary') { replaceDoc(t, binaryText(o)); flash(`Reloaded ${t.name}`); } } catch { /* ignore */ }
+        continue;
+      }
       let disk;
       try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
       const h = S.hash(disk);

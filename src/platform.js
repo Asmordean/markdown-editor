@@ -187,3 +187,20 @@ export async function copyFile(from, to) {
   if (!isTauri) { mem.set(to, mem.get(from) || ''); return; }
   return invoke('copy_file', { from, to });
 }
+
+/** Opens a file: { kind: 'text', text } or, for binary files, { kind: 'binary', hex, size, shown }. */
+export async function openFile(path) {
+  if (isTauri) return invoke('open_file', { path });
+  const v = mem.get(path);
+  if (v == null) throw new Error('not found');
+  if (!v.includes('\u0000')) return { kind: 'text', text: v };
+  const bytes = [...v].map((c) => c.charCodeAt(0) & 0xff);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 16) {
+    const ch = bytes.slice(i, i + 16);
+    let h = '';
+    for (let j = 0; j < 16; j++) { if (j === 8) h += ' '; h += j < ch.length ? ch[j].toString(16).toUpperCase().padStart(2, '0') + ' ' : '   '; }
+    hex += i.toString(16).toUpperCase().padStart(8, '0') + '  ' + h + ' ' + ch.map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('') + '\n';
+  }
+  return { kind: 'binary', hex, size: bytes.length, shown: bytes.length };
+}

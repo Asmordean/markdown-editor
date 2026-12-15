@@ -391,6 +391,69 @@ fn copy_file(from: String, to: String) -> Result<(), String> {
     fs::copy(&from, &to).map(|_| ()).map_err(err(&from))
 }
 
+// ------------------------------------------------------------------ open any file (text or binary)
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Opened {
+    Text { text: String },
+    Binary { hex: String, size: u64, shown: u64 },
+}
+
+const HEX_MAX: usize = 4 * 1024 * 1024;
+
+fn looks_binary(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(8000)];
+    if head.contains(&0) {
+        return true;
+    }
+    if std::str::from_utf8(head).is_ok() {
+        return false;
+    }
+    // Not valid UTF-8 (maybe Latin-1 text): call it binary if many control bytes.
+    let ctrl = head.iter().filter(|&&b| b < 0x09 || (b > 0x0d && b < 0x20) || b == 0x7f).count();
+    ctrl * 10 > head.len()
+}
+
+/// XVI32-style dump without the grid: offset, 16 hex bytes (gap after 8), then text.
+fn hex_dump(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() / 16 * 80 + 80);
+    for (i, chunk) in bytes.chunks(16).enumerate() {
+        out.push_str(&format!("{:08X}  ", i * 16));
+        for j in 0..16 {
+            if j == 8 {
+                out.push(' ');
+            }
+            match chunk.get(j) {
+                Some(b) => out.push_str(&format!("{b:02X} ")),
+                None => out.push_str("   "),
+            }
+        }
+        out.push(' ');
+        for &b in chunk {
+            out.push(if (0x20..0x7f).contains(&b) { b as char } else { '.' });
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Opens a file as text, or as a read-only hex view when it is binary.
+#[tauri::command]
+async fn open_file(path: String) -> Result<Opened, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(&path).map_err(err(&path))?;
+        if looks_binary(&bytes) {
+            let shown = bytes.len().min(HEX_MAX);
+            Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
+        } else {
+            Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned() })
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -412,7 +475,8 @@ pub fn run() {
             search_files,
             stat_files,
             write_base64,
-            copy_file
+            copy_file,
+            open_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running ForgeNotes");
@@ -448,5 +512,9 @@ mod tests {
         assert_eq!(gz_read(r("v/a_1.gz")).unwrap(), "hello");
         let v = list_versions(r("v"), "a".into(), "/x/a.md".into());
         assert_eq!(v.len(), 1);
+        assert!(looks_binary(&[0x4d, 0x5a, 0x90, 0x00]));
+        assert!(!looks_binary("héllo\n".as_bytes()));
+        let d = hex_dump(b"MZ\x90\x00hello world, this!");
+        assert!(d.starts_with("00000000  4D 5A 90 00 68 65 6C 6C  6F 20 77 6F 72 6C 64 2C  MZ..hello world,\n00000010  "), "{d}");
     }
 }

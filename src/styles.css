@@ -164,6 +164,12 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .pi.empty { color: var(--mu); }
 .status .flash { color: var(--ac); }
 
+/* Drag image for dragged text */
+.drag-ghost { position: fixed; top: -2000px; left: 0; margin: 0; padding: 4px 6px; max-width: 360px; overflow: hidden; white-space: pre; font-family: var(--mono); line-height: 1.35; color: var(--tx); background: var(--pn); border: 1px solid var(--bd); border-radius: 4px; opacity: .85; }
+
+/* Block mode indicator */
+.st-block { color: var(--n); font-weight: 700; }
+
 /* Print: only the rendered document, always light. */
 .print-root { display: none; }
 @media print {

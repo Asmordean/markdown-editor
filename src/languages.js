@@ -14,7 +14,26 @@ export const core = {
   js: { name: 'JavaScript', load: () => javascript({ jsx: true }) },
   ts: { name: 'TypeScript', load: () => javascript({ typescript: true, jsx: true }) },
   php: { name: 'PHP', load: () => php() },
-  sh: { name: 'Shell', load: () => StreamLanguage.define(shell) }
+  sh: { name: 'Shell', load: () => StreamLanguage.define(shell) },
+  hex: { name: 'Binary (hex view)', load: () => StreamLanguage.define(hexMode) }
+};
+
+// Colours the hex view: offset | hex bytes | text.
+const hexMode = {
+  name: 'hex',
+  token(stream) {
+    const col = stream.column();
+    if (col === 0 && stream.match(/^[0-9A-F]{8}/)) return 'meta';
+    if (col < 60) {
+      if (stream.eatSpace()) return null;
+      if (stream.match(/^00(?=\s)/)) return 'comment';
+      if (stream.match(/^[0-9A-F]{2}/)) return 'number';
+      stream.next();
+      return null;
+    }
+    stream.skipToEnd();
+    return 'string';
+  }
 };
 
 const extMap = {

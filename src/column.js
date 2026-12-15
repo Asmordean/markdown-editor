@@ -1,78 +1,222 @@
-// Notepad++-style column (block) editing on top of CodeMirror's multiple selections.
+// Block (column) selection, Kate-style, plus Notepad++-style column tools.
 //
-//  - Alt+drag            block selection (CodeMirror's rectangularSelection)
-//  - Alt+Shift+click     block from the caret to the clicked point
-//  - Alt+Shift+arrows    grow / shrink the block from the keyboard
-//  - typing, Backspace, Delete, paste then apply on every line of the block
-//  - Column Editor (Alt+C): insert text or a number sequence down a column
-import { EditorSelection } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+//  - Block selection mode (Ctrl+Shift+B, like Kate): plain drag and Shift+arrows
+//    make rectangular selections. Outside the mode, Alt+drag / Alt+Shift+arrows do.
+//  - Alt+Shift+click: block from the caret to the clicked point.
+//  - A dashed border is drawn around a block; drag any edge or corner to resize it.
+//  - Typing, Backspace, Delete and paste apply on every line of the block.
+//  - Column Editor (Alt+C): insert text or a number sequence down a column.
+import { EditorSelection, StateField, StateEffect } from '@codemirror/state';
+import { EditorView, layer } from '@codemirror/view';
 
-// The block we last produced, so repeated Alt+Shift+arrow presses keep growing it.
-let block = null; // { aLine, aCol, hLine, hCol, sel }
+// ------------------------------------------------------------------ block mode flag
 
-function startBlock(state) {
-  const r = state.selection.main;
-  const a = state.doc.lineAt(r.anchor), h = state.doc.lineAt(r.head);
-  return { aLine: a.number, aCol: r.anchor - a.from, hLine: h.number, hCol: r.head - h.from };
+let blockMode = false;
+const modeListeners = new Set();
+export const isBlockMode = () => blockMode;
+export function setBlockMode(on) {
+  blockMode = !!on;
+  for (const fn of modeListeners) fn(blockMode);
 }
+export const onBlockModeChange = (fn) => modeListeners.add(fn);
+
+// ------------------------------------------------------------------ block state
+
+/** A block: lines top..bottom (1-based), columns left..right (may pass line ends). */
+const setBlock = StateEffect.define();
 
 function blockSelection(state, b) {
   const ranges = [];
-  const top = Math.min(b.aLine, b.hLine), bottom = Math.max(b.aLine, b.hLine);
-  for (let n = top; n <= bottom; n++) {
+  for (let n = b.top; n <= b.bottom; n++) {
     const line = state.doc.line(n);
-    const a = line.from + Math.min(b.aCol, line.length);
-    const h = line.from + Math.min(b.hCol, line.length);
+    const a = line.from + Math.min(b.anchorCol, line.length);
+    const h = line.from + Math.min(b.headCol, line.length);
     ranges.push(EditorSelection.range(a, h));
   }
-  // Keep the caret line as the main range, as Notepad++ does.
-  const main = b.hLine - top;
-  return EditorSelection.create(ranges, main);
+  const mainLine = b.headLine ?? b.bottom;
+  return EditorSelection.create(ranges, Math.max(0, Math.min(ranges.length - 1, mainLine - b.top)));
 }
 
+const sameRanges = (a, b) => a.ranges.length === b.ranges.length && a.ranges.every((r, i) => r.anchor === b.ranges[i].anchor && r.head === b.ranges[i].head);
+
+/** Works out the block from a multi-line rectangular selection, or null. */
+function deriveBlock(state) {
+  const rs = [...state.selection.ranges].sort((x, y) => x.from - y.from);
+  if (rs.length < 2) return null;
+  const doc = state.doc;
+  const first = doc.lineAt(rs[0].from).number;
+  let anchorCol = 0, headCol = 0;
+  for (let i = 0; i < rs.length; i++) {
+    const line = doc.lineAt(rs[i].from);
+    if (line.number !== first + i || rs[i].to > line.to) return null;
+    anchorCol = Math.max(anchorCol, rs[i].anchor - line.from);
+    headCol = Math.max(headCol, rs[i].head - line.from);
+  }
+  const b = { top: first, bottom: first + rs.length - 1, anchorCol, headCol };
+  b.headLine = doc.lineAt(state.selection.main.head).number;
+  return sameRanges(blockSelection(state, b), EditorSelection.create(rs)) ? b : null;
+}
+
+export const blockField = StateField.define({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setBlock)) return e.value;
+    if (tr.selection || tr.docChanged) return deriveBlock(tr.state);
+    return value;
+  }
+});
+
+function applyBlock(view, b, userEvent = 'select') {
+  const sel = blockSelection(view.state, b);
+  view.dispatch({ selection: sel, effects: setBlock.of(b), scrollIntoView: true, userEvent });
+}
+
+function currentBlock(state) {
+  const b = state.field(blockField, false);
+  if (b) return { ...b };
+  const r = state.selection.main;
+  const a = state.doc.lineAt(r.anchor), h = state.doc.lineAt(r.head);
+  // Start a block from the caret (or the main selection's ends).
+  return { top: Math.min(a.number, h.number), bottom: Math.max(a.number, h.number), anchorCol: r.anchor - a.from, headCol: r.head - h.from, headLine: h.number, anchorLine: a.number };
+}
+
+/** Grow/shrink the block by moving its "head" corner. */
 function moveBlock(dLine, dCol) {
   return (view) => {
     const st = view.state;
-    let b = block && block.sel && block.sel.eq(st.selection) ? block : startBlock(st);
-    b = { ...b };
-    b.hLine = Math.max(1, Math.min(st.doc.lines, b.hLine + dLine));
-    b.hCol = Math.max(0, b.hCol + dCol);
-    const sel = blockSelection(st, b);
-    b.sel = sel;
-    block = b;
-    view.dispatch({ selection: sel, scrollIntoView: true, userEvent: 'select' });
+    const b = currentBlock(st);
+    const anchorLine = b.anchorLine ?? (b.headLine === b.top ? b.bottom : b.top);
+    let headLine = (b.headLine ?? b.bottom) + dLine;
+    headLine = Math.max(1, Math.min(st.doc.lines, headLine));
+    const headCol = Math.max(0, b.headCol + dCol);
+    applyBlock(view, { top: Math.min(anchorLine, headLine), bottom: Math.max(anchorLine, headLine), anchorCol: b.anchorCol, headCol, headLine, anchorLine });
     return true;
   };
 }
+const whenBlockMode = (cmd) => (view) => (blockMode ? cmd(view) : false);
 
 export const columnKeys = [
   { key: 'Alt-Shift-ArrowUp', run: moveBlock(-1, 0), preventDefault: true },
   { key: 'Alt-Shift-ArrowDown', run: moveBlock(1, 0), preventDefault: true },
   { key: 'Alt-Shift-ArrowLeft', run: moveBlock(0, -1), preventDefault: true },
-  { key: 'Alt-Shift-ArrowRight', run: moveBlock(0, 1), preventDefault: true }
+  { key: 'Alt-Shift-ArrowRight', run: moveBlock(0, 1), preventDefault: true },
+  // In block selection mode, plain Shift+arrows make blocks too (as in Kate).
+  { key: 'Shift-ArrowUp', run: whenBlockMode(moveBlock(-1, 0)) },
+  { key: 'Shift-ArrowDown', run: whenBlockMode(moveBlock(1, 0)) },
+  { key: 'Shift-ArrowLeft', run: whenBlockMode(moveBlock(0, -1)) },
+  { key: 'Shift-ArrowRight', run: whenBlockMode(moveBlock(0, 1)) }
 ];
 
-/** Alt+Shift+click: block from the caret to the clicked spot. */
+// ------------------------------------------------------------------ geometry helpers
+
+function lineStartX(view) {
+  const c = view.coordsAtPos(view.lineBlockAt(view.viewport.from).from) || view.coordsAtPos(view.state.selection.main.head);
+  if (c) return c.left;
+  const r = view.contentDOM.getBoundingClientRect();
+  return r.left + parseFloat(getComputedStyle(view.contentDOM).paddingLeft || '0');
+}
+const colAtX = (view, x) => Math.max(0, Math.round((x - lineStartX(view)) / view.defaultCharacterWidth));
+const lineAtY = (view, y) => view.state.doc.lineAt(view.lineBlockAtHeight(y - view.documentTop).from).number;
+
+/** Alt+Shift+click: block from the caret to the clicked spot (past line ends too). */
 export const columnClick = EditorView.domEventHandlers({
   mousedown(e, view) {
     if (!(e.altKey && e.shiftKey) || e.button !== 0) return false;
-    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
-    if (pos == null) return false;
     const st = view.state;
-    const a = st.doc.lineAt(st.selection.main.anchor), h = st.doc.lineAt(pos);
-    // Use the visual column under the mouse even past the end of short lines.
-    const coords = view.coordsAtPos(h.from);
-    const charW = view.defaultCharacterWidth;
-    const hCol = coords ? Math.max(0, Math.round((e.clientX - coords.left) / charW)) : pos - h.from;
-    const b = { aLine: a.number, aCol: st.selection.main.anchor - a.from, hLine: h.number, hCol };
-    b.sel = blockSelection(st, b);
-    block = b;
-    view.dispatch({ selection: b.sel, userEvent: 'select.pointer' });
+    const a = st.doc.lineAt(st.selection.main.anchor);
+    const headLine = lineAtY(view, e.clientY);
+    const b = { anchorLine: a.number, headLine, top: Math.min(a.number, headLine), bottom: Math.max(a.number, headLine), anchorCol: st.selection.main.anchor - a.from, headCol: colAtX(view, e.clientX) };
+    applyBlock(view, b, 'select.pointer');
     e.preventDefault();
     return true;
   }
 });
+
+// ------------------------------------------------------------------ resizable border
+
+const DIRS = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
+
+class BlockBox {
+  constructor(view, left, top, width, height) { this.view = view; this.left = left; this.top = top; this.width = width; this.height = height; }
+  eq(o) { return o.left === this.left && o.top === this.top && o.width === this.width && o.height === this.height; }
+  draw() {
+    const d = document.createElement('div');
+    d.className = 'cm-blockBox';
+    for (const dir of DIRS) {
+      const h = document.createElement('div');
+      h.className = 'cm-bh cm-bh-' + dir;
+      h.addEventListener('mousedown', (e) => startResize(this.view, dir, e));
+      d.appendChild(h);
+    }
+    this.place(d);
+    return d;
+  }
+  update(dom) { this.place(dom); return true; }
+  place(d) {
+    d.style.left = this.left + 'px';
+    d.style.top = this.top + 'px';
+    d.style.width = Math.max(2, this.width) + 'px';
+    d.style.height = this.height + 'px';
+  }
+}
+
+function startResize(view, dir, e) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const b0 = view.state.field(blockField, false);
+  if (!b0) return;
+  let { top, bottom } = b0;
+  let left = Math.min(b0.anchorCol, b0.headCol), right = Math.max(b0.anchorCol, b0.headCol);
+  const move = (ev) => {
+    const line = lineAtY(view, ev.clientY), col = colAtX(view, ev.clientX);
+    if (dir.includes('n')) top = line;
+    if (dir.includes('s')) bottom = line;
+    if (dir.includes('w')) left = col;
+    if (dir.includes('e')) right = col;
+    const t = Math.min(top, bottom), bt = Math.max(top, bottom);
+    const l = Math.min(left, right), r = Math.max(left, right);
+    applyBlock(view, { top: t, bottom: bt, anchorCol: l, headCol: r, anchorLine: t, headLine: bt }, 'select.pointer');
+  };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); view.focus(); };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
+const blockLayer = layer({
+  above: true,
+  class: 'cm-blockLayer',
+  update: (u) => u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.some((t) => t.effects.some((x) => x.is(setBlock))),
+  markers(view) {
+    const b = view.state.field(blockField, false);
+    if (!b || view.dom.classList.contains('cm-rendered')) return [];
+    const doc = view.state.doc;
+    const rect = view.scrollDOM.getBoundingClientRect();
+    const baseLeft = rect.left - view.scrollDOM.scrollLeft * view.scaleX;
+    const baseTop = rect.top - view.scrollDOM.scrollTop * view.scaleY;
+    const x0 = lineStartX(view), cw = view.defaultCharacterWidth;
+    const l = Math.min(b.anchorCol, b.headCol), r = Math.max(b.anchorCol, b.headCol);
+    const topY = view.lineBlockAt(doc.line(b.top).from).top + view.documentTop;
+    const botY = view.lineBlockAt(doc.line(b.bottom).from).bottom + view.documentTop;
+    return [new BlockBox(view, Math.round(x0 + l * cw - baseLeft), Math.round(topY - baseTop), Math.round((r - l) * cw), Math.round(botY - topY))];
+  }
+});
+
+const blockTheme = EditorView.baseTheme({
+  '.cm-blockLayer': { pointerEvents: 'none', zIndex: '3' },
+  '.cm-blockBox': { position: 'absolute', border: '1px dashed var(--ac)', boxSizing: 'border-box', borderRadius: '2px' },
+  '.cm-bh': { position: 'absolute', pointerEvents: 'auto' },
+  '.cm-bh-n, .cm-bh-s': { left: '6px', right: '6px', height: '8px', cursor: 'ns-resize' },
+  '.cm-bh-n': { top: '-5px' }, '.cm-bh-s': { bottom: '-5px' },
+  '.cm-bh-e, .cm-bh-w': { top: '6px', bottom: '6px', width: '8px', cursor: 'ew-resize' },
+  '.cm-bh-e': { right: '-5px' }, '.cm-bh-w': { left: '-5px' },
+  '.cm-bh-nw, .cm-bh-ne, .cm-bh-sw, .cm-bh-se': { width: '9px', height: '9px', background: 'var(--ac)', borderRadius: '2px' },
+  '.cm-bh-nw': { top: '-5px', left: '-5px', cursor: 'nwse-resize' }, '.cm-bh-se': { bottom: '-5px', right: '-5px', cursor: 'nwse-resize' },
+  '.cm-bh-ne': { top: '-5px', right: '-5px', cursor: 'nesw-resize' }, '.cm-bh-sw': { bottom: '-5px', left: '-5px', cursor: 'nesw-resize' }
+});
+
+/** Everything block selection needs, for every editor. */
+export const blockSelectionSupport = [blockField, blockLayer, blockTheme];
 
 // ------------------------------------------------------------------ Column Editor
 
@@ -92,12 +236,14 @@ function formatNumber(n, base, width, pad) {
 export function columnInsert(view, opts) {
   const st = view.state;
   let targets; // [{ line, col }]
+  const b = st.field(blockField, false);
   if (st.selection.ranges.length > 1) {
+    const col = b ? Math.min(b.anchorCol, b.headCol) : null;
     targets = st.selection.ranges.map((r) => {
       const from = Math.min(r.from, r.to);
       const line = st.doc.lineAt(from);
-      return { line: line.number, col: from - line.from };
-    }).sort((a, b) => a.line - b.line);
+      return { line: line.number, col: col ?? from - line.from };
+    }).sort((a, c) => a.line - c.line);
   } else {
     const head = st.selection.main.from;
     const first = st.doc.lineAt(head);

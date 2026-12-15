@@ -14,7 +14,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
 import { spellcheck } from './spell.js';
-import { columnKeys, columnClick } from './column.js';
+import { columnKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
@@ -70,6 +70,29 @@ const highlight = HighlightStyle.define([
   { tag: t.invalid, color: 'var(--v)' }
 ]);
 
+// A small drag image when dragging selected text (WebKitGTK otherwise shows a
+// large, scaled-up copy). The ghost is half the editor's text size.
+const dragGhost = EditorView.domEventHandlers({
+  dragstart(e, view) {
+    if (!e.dataTransfer) return false;
+    const r = view.state.selection.main;
+    let text = view.state.sliceDoc(r.from, r.to);
+    if (!text) return false;
+    const lines = text.split('\n');
+    if (lines.length > 8) text = lines.slice(0, 8).join('\n') + '\n…';
+    if (text.length > 600) text = text.slice(0, 600) + '…';
+    const g = document.createElement('pre');
+    g.className = 'drag-ghost';
+    g.textContent = text;
+    const size = parseFloat(getComputedStyle(view.contentDOM).fontSize) || 14;
+    g.style.fontSize = (size / 2).toFixed(1) + 'px';
+    document.body.appendChild(g);
+    e.dataTransfer.setDragImage(g, 4, 4);
+    setTimeout(() => g.remove(), 0);
+    return false;
+  }
+});
+
 const sourceMode = [lineNumbers(), foldGutter(), highlightActiveLineGutter()];
 
 /** Extensions for the given view mode. */
@@ -95,8 +118,10 @@ export function createState(opts) {
       syntaxHighlighting(highlight),
       bracketMatching(),
       closeBrackets(),
-      rectangularSelection(),
+      rectangularSelection({ eventFilter: (e) => e.altKey || isBlockMode() }),
       crosshairCursor(),
+      blockSelectionSupport,
+      dragGhost,
       highlightActiveLine(),
       highlightSelectionMatches(),
       languageConf.of(opts.lang || []),
