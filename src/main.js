@@ -778,7 +778,7 @@ function renderTabs() {
   tabsEl.innerHTML = '';
   tabs.forEach((t, i) => {
     const b = document.createElement('div');
-    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '');
+    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '');
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', i === active ? 'true' : 'false');
     b.tabIndex = 0;
@@ -844,6 +844,7 @@ function refreshChrome() {
   $('seg-source').classList.toggle('on', t.mode !== 'rendered');
   $('seg-rendered').classList.toggle('on', t.mode === 'rendered');
   $('seg-rendered').disabled = !isMd;
+  $('seg-source').parentElement.hidden = !isMd;
   document.querySelector('[data-cmd="view.wrap"]').classList.toggle('on', settings.wrap);
   document.querySelector('[data-cmd="view.whitespace"]').classList.toggle('on', settings.whitespace);
   document.querySelector('[data-cmd="view.sidebar"]').classList.toggle('on', settings.side);
@@ -872,6 +873,19 @@ let outlineItems = [];
 let outlineTimer;
 function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(refreshOutline, 250); }
 
+let outlineEls = [];
+
+/** A stable key for an outline entry, so collapsed sections stay collapsed while typing. */
+function outlineKeys(items) {
+  const seen = new Map();
+  return items.map((o) => {
+    const k = o.level + '|' + o.text;
+    const n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    return k + '|' + n;
+  });
+}
+
 function refreshOutline() {
   const t = cur();
   if (!t) return;
@@ -880,19 +894,41 @@ function refreshOutline() {
   $('outline-label').textContent = isMd ? 'Outline' : isJson(t.lang) ? 'Keys' : 'Symbols';
   const list = $('outline-list');
   list.innerHTML = '';
+  t.outlineCollapsed ??= new Set();
+  const keys = outlineKeys(outlineItems);
   const minLvl = Math.min(...outlineItems.map((o) => o.level), 6);
-  for (const o of outlineItems) {
+  outlineEls = [];
+  let hideBelow = Infinity; // level of the collapsed entry we're inside
+  outlineItems.forEach((o, i) => {
+    if (o.level <= hideBelow) hideBelow = Infinity;
+    const hasKids = i + 1 < outlineItems.length && outlineItems[i + 1].level > o.level;
+    const collapsed = hasKids && t.outlineCollapsed.has(keys[i]);
+    if (hideBelow !== Infinity) { outlineEls.push(null); return; }
     const b = document.createElement('button');
     b.className = 'ol lvl' + (o.level - minLvl + 1);
-    b.style.paddingLeft = 8 + (o.level - minLvl) * 16 + 'px';
-    b.textContent = o.text;
+    b.style.paddingLeft = 4 + (o.level - minLvl) * 16 + 'px';
+    const tw = document.createElement('span');
+    tw.className = 'ol-tw' + (hasKids ? '' : ' none');
+    tw.textContent = hasKids ? (collapsed ? '▸' : '▾') : '';
+    tw.title = hasKids ? (collapsed ? 'Expand' : 'Collapse') : '';
+    const label = document.createElement('span');
+    label.textContent = o.text;
+    b.append(tw, label);
     b.title = o.text;
+    tw.addEventListener('click', (e) => {
+      if (!hasKids) return;
+      e.stopPropagation();
+      if (collapsed) t.outlineCollapsed.delete(keys[i]); else t.outlineCollapsed.add(keys[i]);
+      refreshOutline();
+    });
     b.addEventListener('click', () => {
       view.dispatch({ selection: { anchor: o.from }, effects: EditorView.scrollIntoView(o.from, { y: 'start', yMargin: 20 }) });
       view.focus();
     });
     list.appendChild(b);
-  }
+    outlineEls.push(b);
+    if (collapsed) hideBelow = o.level;
+  });
   const empty = $('outline-empty');
   empty.hidden = outlineItems.length > 0;
   empty.textContent = isMd ? 'No headings yet. Start a line with # to add one.'
@@ -900,12 +936,32 @@ function refreshOutline() {
   markActiveOutline();
 }
 
+/** Collapses every entry that has children, or (all = false) expands everything. */
+function collapseOutline(all) {
+  const t = cur();
+  if (!t) return;
+  const keys = outlineKeys(outlineItems);
+  t.outlineCollapsed = new Set(all ? keys.filter((_, i) => i + 1 < outlineItems.length && outlineItems[i + 1].level > outlineItems[i].level) : []);
+  refreshOutline();
+}
+$('outline-label').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  showPopup([['Collapse all', () => collapseOutline(true)], ['Expand all', () => collapseOutline(false)]], pointAt(e));
+});
+$('side-outline').addEventListener('contextmenu', (e) => {
+  if (e.defaultPrevented) return;
+  e.preventDefault();
+  showPopup([['Collapse all', () => collapseOutline(true)], ['Expand all', () => collapseOutline(false)]], pointAt(e));
+});
+
 function markActiveOutline() {
   const head = view.state.selection.main.head;
   let idx = -1;
   for (let i = 0; i < outlineItems.length; i++) if (outlineItems[i].from <= head) idx = i; else break;
-  const els = $('outline-list').children;
-  for (let i = 0; i < els.length; i++) els[i].classList.toggle('active', i === idx);
+  // Inside a collapsed section, the visible parent is marked instead.
+  while (idx >= 0 && !outlineEls[idx]) idx--;
+  outlineEls.forEach((el, i) => el && el.classList.toggle('active', i === idx));
 }
 
 // ---------------------------------------------------------------- side panel and vault
@@ -1022,6 +1078,9 @@ async function refreshVault() {
         if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault(); scheduleSettings(); }
         else openPaths([it.path]);
       });
+      b.dataset.path = it.path;
+      b.dataset.dir = it.dir ? '1' : '';
+      b.addEventListener('mousedown', (e) => startVaultDrag(e, it, b));
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1134,10 +1193,13 @@ async function renameVaultPath(path, isDir) {
   const name = await askName(isDir ? 'Rename folder' : 'Rename file', P.baseName(path), 'Rename');
   if (!name || name === P.baseName(path)) return;
   if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
-  const to = P.join(P.dirName(path), name);
-  try { await P.renamePath(path, to); } catch (e) { P.showError('Could not rename.\n\n' + e); return; }
+  await moveVaultPath(path, P.join(P.dirName(path), name), isDir, 'rename');
+}
+
+/** Renames or moves a vault file or folder; origins, open tabs and open folders follow. */
+async function moveVaultPath(path, to, isDir, verb = 'move') {
+  try { await P.renamePath(path, to); } catch (e) { P.showError(`Could not ${verb}.\n\n` + e); return false; }
   await O.move(path, to);
-  // Open tabs follow the rename.
   for (const t of tabs) {
     if (!t.path) continue;
     if (P.samePath(t.path, path) || (isDir && P.inside(t.path, path))) {
@@ -1146,11 +1208,96 @@ async function renameVaultPath(path, isDir) {
       t.stat = null;
     }
   }
-  if (isDir && settings.vaultOpen[path]) { settings.vaultOpen[to] = true; delete settings.vaultOpen[path]; scheduleSettings(); }
+  if (isDir) {
+    for (const k of Object.keys(settings.vaultOpen)) {
+      if (P.samePath(k, path) || P.inside(k, path)) { settings.vaultOpen[to + k.slice(path.length)] = settings.vaultOpen[k]; delete settings.vaultOpen[k]; }
+    }
+  }
+  scheduleSettings();
   renderTabs();
   refreshChrome();
   scheduleSession(0);
   refreshVault();
+  return true;
+}
+
+/** Drag and drop inside the vault panel: drop on a folder, or on the Vault title for the top level. */
+async function dropIntoFolder(path, isDir, destDir) {
+  if (P.samePath(P.dirName(path), destDir)) return;
+  if (isDir && (P.samePath(destDir, path) || P.inside(destDir, path))) { flash('A folder can’t go inside itself'); return; }
+  const to = P.join(destDir, P.baseName(path));
+  if (await P.exists(to)) { P.showError(`${P.baseName(path)} already exists in ${P.baseName(destDir)}.`); return; }
+  settings.vaultOpen[destDir] = true;
+  if (await moveVaultPath(path, to, isDir)) flash(`Moved ${P.baseName(path)} to ${P.samePath(destDir, settings.vault) ? 'the vault' : P.baseName(destDir)}`);
+}
+
+/** The vault folder under a point (a folder row, or the Vault title / empty space = top level). */
+function vaultDropDirAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  if (!el || !settings.vault) return null;
+  const row = el.closest('#vault-list .ol');
+  if (row) return { el: row, dir: row.dataset.dir === '1' ? row.dataset.path : P.dirName(row.dataset.path) };
+  if (el.closest('#side-vault')) return { el: $('vault-label'), dir: settings.vault };
+  return null;
+}
+
+// Pointer-based dragging (HTML5 drag and drop is taken over by the window's file drop on Windows).
+let vaultDrag = null;
+function startVaultDrag(e, it, row) {
+  if (e.button !== 0) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  let ghost = null, target = null;
+  const setTarget = (t) => {
+    if (target?.el === t?.el) return;
+    target?.el.classList.remove('drop-target');
+    target = t;
+    target?.el.classList.add('drop-target');
+  };
+  const move = (ev) => {
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+      ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: (it.dir ? '▸ ' : '') + it.name });
+      document.body.appendChild(ghost);
+      row.classList.add('dragging');
+      vaultDrag = it;
+      hideTip();
+    }
+    ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 10}px)`;
+    const t = vaultDropDirAt(ev.clientX, ev.clientY);
+    setTarget(t && !(it.dir && (P.samePath(t.dir, it.path) || P.inside(t.dir, it.path))) ? t : null);
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    if (!ghost) return;
+    ghost.remove();
+    row.classList.remove('dragging');
+    const t = target;
+    setTarget(null);
+    // Swallow the click that follows the drag.
+    window.addEventListener('click', (ev) => { ev.stopPropagation(); ev.preventDefault(); }, { capture: true, once: true });
+    setTimeout(() => { vaultDrag = null; }, 0);
+    if (t) dropIntoFolder(it.path, it.dir, t.dir);
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
+/** Files dropped from the file manager onto the vault panel are copied into that folder. */
+async function copyIntoVault(paths, destDir) {
+  let n = 0;
+  for (const src of paths) {
+    const to = P.join(destDir, P.baseName(src));
+    if (P.samePath(src, to)) continue;
+    if (await P.exists(to)) { P.showError(`${P.baseName(src)} already exists in ${P.baseName(destDir)}.`); continue; }
+    try { await P.copyFile(src, to); } catch (e) { P.showError(`Could not copy ${P.baseName(src)}.\n\n` + e); continue; }
+    if (!P.inside(src, settings.vault)) await O.set(to, src);
+    n++;
+  }
+  settings.vaultOpen[destDir] = true;
+  scheduleSettings();
+  refreshVault();
+  if (n) flash(`Copied ${n} file${n > 1 ? 's' : ''} into ${P.samePath(destDir, settings.vault) ? 'the vault' : P.baseName(destDir)}`);
 }
 
 async function deleteVaultPath(path, isDir) {
@@ -1631,6 +1778,7 @@ function renderPaneB() {
   $('pane-b-src').classList.toggle('on', modeB !== 'rendered');
   $('pane-b-rd').classList.toggle('on', modeB === 'rendered');
   $('pane-b-rd').disabled = !md;
+  $('pane-b-src').parentElement.hidden = !md;
 }
 
 $('pane-b-tab').addEventListener('change', (e) => showInB(tabs[+e.target.value]).then(() => viewB?.focus()));
@@ -1810,6 +1958,9 @@ initFindInFiles({
 if (P.isTauri) {
   getCurrentWebview().onDragDropEvent((e) => {
     if (e.payload.type !== 'drop' || !e.payload.paths?.length) return;
+    const pos = e.payload.position;
+    const over = pos && vaultDropDirAt(pos.x / devicePixelRatio, pos.y / devicePixelRatio);
+    if (over && settings.sideTab === 'vault') { copyIntoVault(e.payload.paths, over.dir); return; }
     const imgs = e.payload.paths.filter(isImagePath);
     const rest = e.payload.paths.filter((p) => !isImagePath(p));
     if (imgs.length && L.isMarkdown(etab()?.lang)) insertImageFiles(imgs);

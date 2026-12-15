@@ -55,6 +55,11 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 - **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
 - **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgepad/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
 - **JSON outline**: JSON files list their keys in the side panel, nested as in the file.
+- **Collapsible outline**: click ▾ beside an entry to fold its sub-sections; right-click the
+  outline for Collapse all / Expand all. Folding is remembered per tab while you type.
+- **Moving vault files**: drag files and folders onto a folder in the Vault panel, or onto
+  the Vault title to move them to the top level. Files dropped from your file manager onto
+  the Vault panel are copied into that folder (and remember where they came from).
 - **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
   and maximum width (480 px up to the full window), spell check for prose (code is
   skipped), default view mode, vault folder and version history.

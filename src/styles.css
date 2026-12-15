@@ -59,6 +59,8 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .ol.lvl1 { font-weight: 600; font-size: 13.5px; }
 .ol.active { background: var(--sel); color: var(--ac); }
 .ol.dir { color: var(--mu); font-weight: 600; }
+.ol-tw { display: inline-block; width: 14px; margin-right: 2px; color: var(--mu); text-align: center; font-size: 10px; cursor: pointer; }
+.ol-tw:hover { color: var(--tx); }
 .side-empty { font-size: 13px; color: var(--mu); padding: 4px 8px; line-height: 1.5; }
 .link-btn { all: unset; cursor: pointer; color: var(--ac); text-decoration: underline; margin-top: 6px; display: inline-block; }
 
@@ -66,6 +68,13 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .tabs { display: flex; background: var(--ch); border-bottom: 1px solid var(--bd); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; flex-shrink: 0; }
 .tab { all: unset; box-sizing: border-box; cursor: default; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; height: 34px; font-size: 13px; white-space: nowrap; border-right: 1px solid var(--bd); color: var(--mu); }
 .tab.active { background: var(--bg); color: var(--tx); box-shadow: inset 0 2px 0 var(--ac); }
+.tab.vault.active { box-shadow: inset 0 2px 0 #3fb950; }
+.side-tabs .seg { display: inline-flex; align-items: center; gap: 5px; }
+.side-tabs .si { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.side-tabs .vlt-i { stroke: #3fb950; }
+/* Vault drag and drop */
+.ol.drop-target, #vault-label.drop-target { background: color-mix(in srgb, #3fb950 22%, transparent); outline: 1px dashed #3fb950; outline-offset: -1px; }
+.ol.dragging { opacity: .5; }
 .tab .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--bd); }
 .tab.dirty .dot { background: var(--n); border-color: var(--n); }
 .tab .vlt { width: 13px; height: 13px; flex: none; fill: none; stroke: #3fb950; stroke-width: 2; stroke-linecap: round; }
