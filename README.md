@@ -45,6 +45,12 @@ Runs on Windows and Linux.
   plain drags and Shift+arrows make rectangular selections. The block gets a dashed border
   with eight handles; drag an edge or corner to grow or shrink it in that direction.
   `BLOCK` shows in the status bar while the mode is on.
+- Typing or pasting into a block lines the text up in the block's column: lines that are
+  too short are padded with spaces first, as in Kate.
+- **Overwrite mode**: the Insert key (or the INS/OVR button in the status bar) switches
+  between inserting and overwriting. The caret becomes a block while overwriting.
+- **Minimap scrollbar** like Kate's: a small picture of the whole file beside the editor;
+  click or drag it to move around. Turn it off under View › Minimap scrollbar.
 - **Multi-editing like Notepad++**: Ctrl+click adds a caret, Ctrl+drag adds a selection,
   `Ctrl+Alt+D` adds the next occurrence of the selected word, `Ctrl+Alt+A` selects every
   occurrence, and Esc goes back to one caret. Typing edits all of them at once.

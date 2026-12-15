@@ -167,6 +167,15 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Drag image for dragged text */
 .drag-ghost { position: fixed; top: 0; left: 0; z-index: 9999; pointer-events: none; margin: 0; padding: 4px 6px; max-width: 360px; overflow: hidden; white-space: pre; font-family: var(--mono); line-height: 1.35; color: var(--tx); background: var(--pn); border: 1px solid var(--bd); border-radius: 4px; opacity: .85; }
 
+/* Overwrite mode: a block caret, and the INS/OVR status button */
+.overwrite .cm-cursor { border-left: 0.6em solid var(--ac) !important; opacity: .45; margin-left: 0; }
+.st-ovr { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.st-ovr.on { color: var(--n); font-weight: 700; }
+
+/* Minimap scrollbar */
+.cm-minimap-gutter { background: var(--bg); border-left: 1px solid var(--bd); }
+.cm-minimap-overlay { background: color-mix(in srgb, var(--tx) 10%, transparent) !important; }
+
 /* Block mode indicator */
 .st-block { color: var(--n); font-weight: 700; }
 

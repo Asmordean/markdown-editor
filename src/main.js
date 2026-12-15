@@ -11,11 +11,11 @@ import { unifiedMergeView } from '@codemirror/merge';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
-import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf } from './editor.js';
+import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap } from './editor.js';
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
-import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange } from './column.js';
+import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
@@ -31,7 +31,7 @@ const appEl = $('app');
 
 // Saved to settings.json in the app config folder.
 const settings = {
-  theme: 'dark', wrap: false, whitespace: false, side: true, sideTab: 'outline',
+  theme: 'dark', wrap: false, whitespace: false, minimap: true, side: true, sideTab: 'outline',
   zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
@@ -86,6 +86,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     lang: [langExt, docDir.of(path ? P.dirName(path) : '')],
     wrap: settings.wrap,
     whitespace: settings.whitespace,
+    minimap: settings.minimap,
     spell: settings.spell,
     langId: tab.lang,
     mode: tab.mode,
@@ -118,6 +119,7 @@ function activate(i, { focus = true } = {}) {
     effects: [
       wrapConf.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : []),
+      minimapConf.reconfigure(minimap(settings.minimap)),
       spellConf.reconfigure(spellcheck(settings.spell, tab.lang))
     ]
   });
@@ -406,6 +408,7 @@ function setSetting(k, v) {
   settings[k] = v;
   if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
+  if (k === 'minimap') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: minimapConf.reconfigure(minimap(v)) });
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   applySettings();
   if (k === 'side' || k === 'sideTab') refreshSide();
@@ -492,6 +495,8 @@ const commands = {
   'edit.selectAll': () => { selectAll(ev()); ev().focus(); },
   'edit.columnEditor': () => openColumnEditor(ev(), modal),
   'edit.blockMode': () => setBlockMode(!isBlockMode()),
+  'edit.overwrite': () => { setOverwrite(!isOverwrite()); ev().focus(); },
+  'view.minimap': () => setSetting('minimap', !settings.minimap),
   'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
   'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
   'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
@@ -582,6 +587,7 @@ const menus = {
     ['Line operations', { sub: () => lineMenu.map((x) => (x === '-' ? x : [x[0], 'line.' + x[1], x[2] || ''])) }],
     ['Convert case', { sub: () => caseMenu.map((x) => [x[0], 'line.' + x[1], x[2] || '']) }], '-',
     ['Block selection mode', 'edit.blockMode', 'Ctrl+Shift+B', isBlockMode()],
+    ['Overwrite mode', 'edit.overwrite', 'Insert', isOverwrite()],
     ['Column Editor…', 'edit.columnEditor', 'Alt+C'], '-',
     ['Multi-edit: add next occurrence', 'edit.addNext', 'Ctrl+Alt+D'],
     ['Multi-edit: select all occurrences', 'edit.selectAllMatches', 'Ctrl+Alt+A'],
@@ -593,7 +599,7 @@ const menus = {
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.isMarkdown(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
-    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], '-',
+    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', settings.minimap], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
   ],
@@ -752,7 +758,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }
@@ -1228,6 +1234,12 @@ P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow()
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
 
+onOverwriteChange((on) => {
+  $('st-ovr').textContent = on ? 'OVR' : 'INS';
+  $('st-ovr').classList.toggle('on', on);
+  appEl.classList.toggle('overwrite', on);
+});
+
 onBlockModeChange((on) => {
   $('st-block').hidden = !on;
   $('tb-block').classList.toggle('on', on);
@@ -1274,7 +1286,7 @@ async function stateForB(tab, mode) {
   return createState({
     doc: masterState(tab).doc.toString(),
     lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : '')],
-    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, spell: settings.spell,
+    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell,
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
     extensions: [imagePaste],

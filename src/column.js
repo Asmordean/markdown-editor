@@ -6,7 +6,7 @@
 //  - A dashed border is drawn around a block; drag any edge or corner to resize it.
 //  - Typing, Backspace, Delete and paste apply on every line of the block.
 //  - Column Editor (Alt+C): insert text or a number sequence down a column.
-import { EditorSelection, StateField, StateEffect } from '@codemirror/state';
+import { EditorSelection, StateField, StateEffect, Prec } from '@codemirror/state';
 import { EditorView, layer } from '@codemirror/view';
 
 // ------------------------------------------------------------------ block mode flag
@@ -19,6 +19,16 @@ export function setBlockMode(on) {
   for (const fn of modeListeners) fn(blockMode);
 }
 export const onBlockModeChange = (fn) => modeListeners.add(fn);
+
+// Overwrite mode (Insert key), shared by every editor.
+let overwrite = false;
+const ovrListeners = new Set();
+export const isOverwrite = () => overwrite;
+export function setOverwrite(on) {
+  overwrite = !!on;
+  for (const fn of ovrListeners) fn(overwrite);
+}
+export const onOverwriteChange = (fn) => ovrListeners.add(fn);
 
 // ------------------------------------------------------------------ block state
 
@@ -215,8 +225,80 @@ const blockTheme = EditorView.baseTheme({
   '.cm-bh-ne': { top: '-5px', right: '-5px', cursor: 'nesw-resize' }, '.cm-bh-sw': { bottom: '-5px', left: '-5px', cursor: 'nesw-resize' }
 });
 
+// ------------------------------------------------------------------ typing into a block
+
+/**
+ * Puts texts[i] on line top+i of the block, at the block's left column. Lines shorter
+ * than that column are padded with spaces first, so the text lines up (Kate does this).
+ * A block with width is replaced; in overwrite mode a zero-width block overwrites.
+ */
+function typeIntoBlock(view, b, texts, userEvent) {
+  const st = view.state;
+  const l = Math.min(b.anchorCol, b.headCol), r = Math.max(b.anchorCol, b.headCol);
+  const changes = [];
+  for (let n = b.top, i = 0; n <= b.bottom; n++, i++) {
+    const line = st.doc.line(n), text = texts[i] ?? texts[0];
+    if (line.length < l) { changes.push({ from: line.to, insert: ' '.repeat(l - line.length) + text }); continue; }
+    const from = line.from + l;
+    let to = line.from + Math.min(r, line.length);
+    if (overwrite && r === l) to = Math.min(from + text.length, line.to);
+    changes.push({ from, to, insert: text });
+  }
+  const cs = st.changes(changes);
+  const ranges = [];
+  for (let n = b.top, i = 0; n <= b.bottom; n++, i++) {
+    const text = texts[i] ?? texts[0];
+    ranges.push(EditorSelection.cursor(cs.mapPos(st.doc.line(n).from, -1) + l + text.length));
+  }
+  const col = l + (texts[0] || '').length;
+  const nb = { top: b.top, bottom: b.bottom, anchorCol: col, headCol: col, anchorLine: b.anchorLine, headLine: b.headLine };
+  const mainIdx = Math.max(0, Math.min(ranges.length - 1, (b.headLine ?? b.bottom) - b.top));
+  view.dispatch({ changes: cs, selection: EditorSelection.create(ranges, mainIdx), effects: setBlock.of(nb), userEvent, scrollIntoView: true });
+  return true;
+}
+
+/** Overwrite for ordinary carets: typed characters replace the ones after the caret. */
+function overwriteInput(view, text) {
+  const st = view.state;
+  if (!st.selection.ranges.every((r) => r.empty)) return false;
+  view.dispatch(st.changeByRange((r) => {
+    const line = st.doc.lineAt(r.head);
+    const to = Math.min(r.head + text.length, line.to);
+    return { changes: { from: r.head, to, insert: text }, range: EditorSelection.cursor(r.head + text.length) };
+  }), { userEvent: 'input.type', scrollIntoView: true });
+  return true;
+}
+
+const blockInput = Prec.high([
+  EditorView.inputHandler.of((view, from, to, text) => {
+    if (view.composing || view.state.readOnly || text.includes('\n')) return false;
+    const b = view.state.field(blockField, false);
+    if (b) return typeIntoBlock(view, b, [text], 'input.type');
+    if (overwrite) return overwriteInput(view, text);
+    return false;
+  }),
+  EditorView.domEventHandlers({
+    paste(e, view) {
+      const b = view.state.field(blockField, false);
+      if (!b || view.state.readOnly) return false;
+      const text = (e.clipboardData && e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+      if (!text) return false;
+      const lines = text.replace(/\n$/, '').split('\n');
+      const height = b.bottom - b.top + 1;
+      if (lines.length === 1 || lines.length === height) {
+        e.preventDefault();
+        return typeIntoBlock(view, b, lines.length === 1 ? [lines[0]] : lines, 'input.paste');
+      }
+      return false;
+    }
+  })
+]);
+
+const toggleOverwrite = () => { setOverwrite(!overwrite); return true; };
+export const overwriteKeys = [{ key: 'Insert', run: toggleOverwrite, preventDefault: true }];
+
 /** Everything block selection needs, for every editor. */
-export const blockSelectionSupport = [blockField, blockLayer, blockTheme];
+export const blockSelectionSupport = [blockField, blockLayer, blockTheme, blockInput];
 
 // ------------------------------------------------------------------ Column Editor
 

@@ -14,7 +14,8 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
 import { spellcheck } from './spell.js';
-import { columnKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
+import { columnKeys, overwriteKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
+import { showMinimap } from '@replit/codemirror-minimap';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
@@ -23,6 +24,22 @@ export const modeConf = new Compartment();
 export const spellConf = new Compartment();
 export const diffConf = new Compartment();
 export const readOnlyConf = new Compartment();
+export const minimapConf = new Compartment();
+
+/** Kate-style minimap scrollbar: a small picture of the whole file you can click or drag. */
+export function minimap(on) {
+  if (!on) return [];
+  return showMinimap.compute(['doc'], () => ({
+    create: () => { const dom = document.createElement('div'); dom.className = 'fn-minimap'; return { dom }; },
+    displayText: 'characters',
+    showOverlay: 'always'
+  }));
+}
+
+// While any text is selected, the current-line tint is switched off so every selected
+// line looks the same (the tint stacked on the selection made one line darker).
+const selectionClass = EditorView.editorAttributes.of((view) =>
+  view.state.selection.ranges.some((r) => !r.empty) ? { class: 'cm-hasSelection' } : null);
 
 const chrome = EditorView.theme({
   '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
@@ -32,6 +49,7 @@ const chrome = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--sel) !important' },
   '.cm-activeLine': { backgroundColor: 'var(--cur)' },
+  '&.cm-hasSelection .cm-activeLine, &.cm-hasSelection .cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-gutters': { backgroundColor: 'var(--bg)', color: 'var(--mu)', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 14px 0 18px', opacity: '.8' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--cur)', color: 'var(--tx)' },
@@ -147,6 +165,8 @@ export function createState(opts) {
       blockSelectionSupport,
       dragGhost,
       highlightActiveLine(),
+      selectionClass,
+      minimapConf.of(minimap(opts.minimap)),
       highlightSelectionMatches(),
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
@@ -158,6 +178,7 @@ export function createState(opts) {
       ...(opts.extensions || []),
       keymap.of([
         ...columnKeys,
+        ...overwriteKeys,
         ...(opts.extraKeys || []),
         ...closeBracketsKeymap,
         ...defaultKeymap,
