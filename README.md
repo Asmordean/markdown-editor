@@ -1,5 +1,7 @@
 # ForgeNotes
 
+*Written by Claude (Anthropic's AI model) using Claude Code, at the direction of Asmordean.*
+
 A light, fast desktop editor for Markdown and code: Notepad++'s tabs, toolbar and
 hot exit, with Typora's outline and in-place rendered editing. Built with
 [Tauri 2](https://tauri.app) (Rust) and [CodeMirror 6](https://codemirror.net).
@@ -83,7 +85,24 @@ Runs on Windows and Linux.
 
 Every push to `main` builds installers in GitHub Actions (Actions tab → latest run →
 Artifacts): an `.msi` for Windows and an `.AppImage` for Linux. Push a
-`v*` tag to get a draft Release with the same files.
+`v*` tag (for example `v0.12.0`) to publish a Release with the same files.
+
+## Updates
+
+ForgeNotes checks for a newer version at startup (turn it off in Preferences) and from
+Help › Check for Updates. It reads `latest.json` from the latest GitHub Release, then
+downloads, verifies the signature and installs the update.
+
+- **Where updates come from:** `plugins.updater.endpoints` in `src-tauri/tauri.conf.json`.
+  Change that URL to publish releases somewhere else (it must be publicly readable).
+- **Signing:** releases are signed in CI with these repository secrets (Settings › Secrets
+  and variables › Actions): `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+  and `TAURI_UPDATER_PUBKEY`. Make the key pair with
+  `npx @tauri-apps/cli signer generate -w ~/.tauri/forgenotes.key`. Without the secrets,
+  builds still work but can't be offered as updates. Keep the private key safe: installed
+  copies only accept updates signed with it.
+- **Releasing:** bump the version in `package.json`, `src-tauri/Cargo.toml` and
+  `src-tauri/tauri.conf.json` (0.12, 0.13, …), push, then push a tag such as `v0.13.0`.
 
 ## Building it yourself
 
@@ -135,5 +154,15 @@ Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgenotes.app\` on Windows, `~/.config/ca.forgenotes.app/` on Linux.
 Temp notes and the session are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
 
-Spell check uses the system's checker: built in on Windows; on Linux install a
-dictionary (`sudo pacman -S hunspell-en_us` on CachyOS/Arch).
+Spell check uses the system's checker. Pick the spelling (English Canada, UK or US) in
+Preferences › Writing. On Linux install the Hunspell dictionaries
+(`sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us` on CachyOS/Arch). On Windows
+add the language under Settings › Time & language › Language & region.
+
+## License
+
+The anvil in the app icon is Asmordean's own forge logo; the "FN" lettering was added for ForgeNotes.
+
+MIT, see [LICENSE](LICENSE). Third-party packages and their licenses are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (regenerate with
+`python3 tools/third_party_notices.py`).

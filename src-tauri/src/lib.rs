@@ -125,6 +125,31 @@ fn reveal_path(path: String) -> Result<(), String> {
     }
 }
 
+/// Spell-check languages (Hunspell names such as en_CA). Linux only: WebKitGTK takes
+/// them from here. On Windows, WebView2 follows the languages set up in Windows.
+/// An empty list means the system default.
+#[tauri::command]
+fn set_spell_languages(window: tauri::WebviewWindow, enabled: bool, langs: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        window
+            .with_webview(move |wv| {
+                use webkit2gtk::{WebContextExt, WebViewExt};
+                if let Some(ctx) = wv.inner().context() {
+                    ctx.set_spell_checking_enabled(enabled);
+                    if !langs.is_empty() {
+                        let refs: Vec<&str> = langs.iter().map(|s| s.as_str()).collect();
+                        ctx.set_spell_checking_languages(&refs);
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, enabled, langs);
+    Ok(())
+}
+
 #[tauri::command]
 fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
@@ -530,12 +555,15 @@ async fn open_file(path: String) -> Result<Opened, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             read_text,
             write_text,
             remove_file,
             make_dir,
             path_exists,
+            set_spell_languages,
             rename_path,
             trash_path,
             reveal_path,

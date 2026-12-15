@@ -15,6 +15,7 @@ import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExte
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
+import { findUpdate } from './updater.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
@@ -36,7 +37,7 @@ const settings = {
   zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
-  spell: true, historyEnabled: false, historyKeep: 5,
+  spell: true, spellLang: '', checkUpdates: true, historyEnabled: false, historyKeep: 5,
   recent: []
 };
 let configDir = '';
@@ -413,6 +414,7 @@ function setSetting(k, v) {
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
   if (k === 'minimap') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: minimapConf.reconfigure(minimap(v)) });
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
+  if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
@@ -542,6 +544,7 @@ const commands = {
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.shortcuts': showShortcuts,
+  'help.updates': () => checkForUpdates(false),
   'help.about': () => P.showInfo('ForgeNotes ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
 };
 
@@ -620,7 +623,7 @@ const menus = {
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
     ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled]
   ],
-  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['About ForgeNotes', 'help.about', '']]
+  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgeNotes', 'help.about', '']]
 };
 
 function languageItems() {
@@ -1401,7 +1404,8 @@ async function openVersion(t, v) {
 function showPreferences() {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
     editTheme, newTheme, editMdStyle,
-    changeVault: chooseVault
+    changeVault: chooseVault,
+    checkUpdates: () => checkForUpdates(false)
   });
 }
 
@@ -1443,14 +1447,61 @@ async function start() {
   await T.loadMdStyle(configDir);
   applySettings();
   if (!settings.vault) {
-    settings.vault = await chooseVaultFirstRun(paths.default_vault);
+    const first = await chooseVaultFirstRun(paths.default_vault);
+    settings.vault = first.path;
+    settings.historyEnabled = first.history;
+    settings.historyKeep = first.keep;
     await saveSettingsNow();
   }
+  applySpellLang();
   await P.makeDir(S.tempDir(settings.vault));
   await O.load(settings.vault);
   await restoreSession();
   restoring = false;
   saveSessionNow();
+  if (settings.checkUpdates) setTimeout(() => checkForUpdates(true), 5000);
+}
+
+/** Spelling language: Linux sets WebKitGTK's dictionaries; the lang attribute helps elsewhere. */
+function applySpellLang() {
+  document.documentElement.lang = settings.spellLang ? settings.spellLang.replace('_', '-') : 'en';
+  P.setSpellLanguages(settings.spell, settings.spellLang ? [settings.spellLang] : []).catch((e) => console.warn('spell languages', e));
+}
+
+// ---------------------------------------------------------------- updates
+
+let updateShown = false;
+async function checkForUpdates(silent = false) {
+  if (!P.isTauri) { if (!silent) P.showInfo('Updates are only available in the desktop app.'); return false; }
+  let u;
+  try { u = await findUpdate(); } catch (e) {
+    console.warn('update check failed', e);
+    if (!silent) P.showError('Could not check for updates.\n\n' + e + '\n\nIf the releases are in a private GitHub repository, the app can’t reach them.');
+    return false;
+  }
+  if (!u) { if (!silent) P.showInfo(`ForgeNotes ${__APP_VERSION__} is the latest version.`); return false; }
+  if (updateShown) return false;
+  updateShown = true;
+  const el = document.createElement('div');
+  el.className = 'update-toast';
+  el.innerHTML = '<div class="ut-msg"></div><div class="ut-actions"><button class="bt" data-a="later">Later</button><button class="bt primary" data-a="go">Install and restart</button></div>';
+  el.querySelector('.ut-msg').textContent = `ForgeNotes ${u.version.replace(/\.0$/, '')} is available (you have ${__APP_VERSION__}).`;
+  document.body.appendChild(el);
+  el.querySelector('[data-a=later]').onclick = () => { el.remove(); updateShown = false; };
+  el.querySelector('[data-a=go]').onclick = async () => {
+    el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    const msg = el.querySelector('.ut-msg');
+    msg.textContent = 'Downloading the update…';
+    await saveSettingsNow();
+    await saveSessionNow();
+    try {
+      await u.install((f) => { if (f != null) msg.textContent = `Downloading the update… ${Math.round(f * 100)}%`; });
+    } catch (e) {
+      el.remove(); updateShown = false;
+      P.showError('The update could not be installed.\n\n' + e);
+    }
+  };
+  return false;
 }
 
 // The webview's own right-click menu (Back, Forward, Stop, Reload) means nothing in an

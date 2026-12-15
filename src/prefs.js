@@ -23,7 +23,7 @@ export function modal(html, { dismissable = true } = {}) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** First run: the vault must be chosen before anything else. Resolves to a path. */
+/** First run: the vault must be chosen before anything else. Resolves to { path, history, keep }. */
 export function chooseVaultFirstRun(defaultVault) {
   return new Promise((resolve) => {
     const m = modal(`
@@ -32,6 +32,9 @@ export function chooseVaultFirstRun(defaultVault) {
       <code>.temp</code> and saved versions in <code>.versionhistory</code> inside it, so nothing is lost
       if the app closes. You can change it later in Preferences.</p>
       <label class="fld"><span>Vault folder</span><input id="fr-path" value="${esc(defaultVault)}" spellcheck="false"></label>
+      <label class="chk"><input type="checkbox" id="fr-hist" checked> Keep a version history when saving</label>
+      <label class="fld"><span>Keep last</span><span class="inline"><input type="number" id="fr-keep" min="1" max="500" value="5"> versions of each file</span></label>
+      <p class="hint">Older versions are kept as small compressed files and can be reopened from File › Version history. You can change this later in Preferences.</p>
       <div class="modal-actions">
         <button class="bt" id="fr-browse">Choose another folder…</button>
         <button class="bt primary" id="fr-ok">Use this folder</button>
@@ -46,7 +49,8 @@ export function chooseVaultFirstRun(defaultVault) {
       if (!path) return;
       try { await P.makeDir(path); } catch (e) { P.showError('Could not create that folder.\n\n' + e); return; }
       m.close();
-      resolve(path);
+      const keep = Math.max(1, Math.min(500, Number(m.el.querySelector('#fr-keep').value) || 5));
+      resolve({ path, history: m.el.querySelector('#fr-hist').checked, keep });
     };
   });
 }
@@ -87,6 +91,17 @@ export function openPreferences(s, themes, apply, actions) {
       <section>
         <h3>Writing</h3>
         <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Spell check Markdown and plain text (code is skipped)</label>
+        <label class="fld"><span>Spelling</span><select data-k="spellLang">
+          ${[['', 'System default'], ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)']]
+            .map(([v, t]) => `<option value="${v}"${(s.spellLang || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <p class="hint">${P.isWindows
+          ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
+          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgeNotes.'}</p>
+      </section>
+      <section>
+        <h3>Updates</h3>
+        <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgeNotes starts</label>
+        <div class="row"><button class="bt" data-act="checkUpdates">Check now</button></div>
       </section>
       <section>
         <h3>Vault</h3>
@@ -105,7 +120,7 @@ export function openPreferences(s, themes, apply, actions) {
     b.onclick = async () => {
       const r = await actions[b.dataset.act]();
       if (b.dataset.act === 'changeVault' && r) m.el.querySelector('#vault-path').value = r;
-      if (b.dataset.act !== 'changeVault' && r !== false) m.close();
+      if (b.dataset.act !== 'changeVault' && b.dataset.act !== 'checkUpdates' && r !== false) m.close();
     };
   });
   m.el.querySelectorAll('[data-k]').forEach((inp) => {

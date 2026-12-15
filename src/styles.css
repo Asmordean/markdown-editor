@@ -71,6 +71,10 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .tab .vlt { width: 13px; height: 13px; flex: none; fill: none; stroke: #3fb950; stroke-width: 2; stroke-linecap: round; }
 .tab.dirty .vlt { stroke: var(--n); }
 
+/* Update offer */
+.update-toast { position: fixed; right: 16px; bottom: 40px; z-index: 70; display: flex; gap: 14px; align-items: center; padding: 10px 12px; border-radius: 8px; background: var(--pn); border: 1px solid var(--bd); box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 13px; color: var(--tx); }
+.update-toast .ut-actions { display: flex; gap: 8px; }
+
 /* Hover card for vault files */
 .ftip { position: fixed; z-index: 60; max-width: 520px; padding: 6px 9px; border-radius: 6px; background: var(--pn); color: var(--tx); border: 1px solid var(--bd); box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 12px; line-height: 1.45; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ftip .sub { color: var(--mu); }

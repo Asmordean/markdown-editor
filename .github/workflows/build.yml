@@ -45,14 +45,34 @@ jobs:
 
       - run: npm ci
 
+      # Update signing. With the TAURI_UPDATER_PUBKEY and TAURI_SIGNING_PRIVATE_KEY secrets
+      # set, builds are signed and tagged releases carry latest.json for the in-app updater.
+      # Without them the build still works, just without update signatures.
+      - name: Updater signing config
+        shell: bash
+        env:
+          PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          PRIVKEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$PUBKEY" ] && [ -n "$PRIVKEY" ]; then
+            node -e 'require("fs").writeFileSync("src-tauri/ci.conf.json", JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.PUBKEY}}}))'
+            echo "Update signing on."
+          else
+            echo '{}' > src-tauri/ci.conf.json
+            echo "::notice::Updater secrets are not set, so this build has no update signatures."
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --bundles ${{ matrix.bundles }}
+          args: --bundles ${{ matrix.bundles }} --config src-tauri/ci.conf.json
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ForgeNotes ${{ github.ref_name }}
-          releaseDraft: true
+          releaseDraft: false
+          includeUpdaterJson: true
 
       - uses: actions/upload-artifact@v7
         with:

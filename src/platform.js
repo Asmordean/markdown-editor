@@ -115,6 +115,11 @@ export async function listNotes(path) {
   }
   return invoke('list_notes', { path });
 }
+/** Spell-check languages (Hunspell names like en_CA); [] = system default. Linux only. */
+export async function setSpellLanguages(enabled, langs) {
+  if (!isTauri) return;
+  return invoke('set_spell_languages', { enabled, langs });
+}
 /** Renames or moves a file or folder; fails if the target exists. */
 export async function renamePath(from, to) {
   if (!isTauri) {
