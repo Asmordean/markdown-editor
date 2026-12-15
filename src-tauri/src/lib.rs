@@ -195,7 +195,6 @@ struct Entry {
     children: Vec<Entry>,
 }
 
-const NOTE_EXT: &[&str] = &["md", "markdown", "txt"];
 
 fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
     let Ok(rd) = fs::read_dir(dir) else { return vec![] };
@@ -209,8 +208,7 @@ fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
                 let children = if depth > 0 { walk(&path, depth - 1) } else { vec![] };
                 Some(Entry { name, path: path.to_string_lossy().into_owned(), dir: true, children })
             } else {
-                let ext = path.extension()?.to_string_lossy().to_lowercase();
-                NOTE_EXT.contains(&ext.as_str()).then(|| Entry {
+                Some(Entry {
                     name,
                     path: path.to_string_lossy().into_owned(),
                     dir: false,
@@ -223,7 +221,7 @@ fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
     out
 }
 
-/// Notes vault tree: folders and note files, up to 6 levels, hidden folders skipped.
+/// Vault tree: folders and every file, up to 6 levels; hidden files and folders skipped.
 #[tauri::command]
 fn list_notes(path: String) -> Vec<Entry> {
     walk(Path::new(&path), 6)

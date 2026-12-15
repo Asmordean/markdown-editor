@@ -948,7 +948,7 @@ async function refreshVault() {
     }
   };
   walk(entries, 0);
-  if (!entries.length) list.appendChild(Object.assign(document.createElement('div'), { className: 'side-empty', textContent: 'No .md or .txt files here yet.' }));
+  if (!entries.length) list.appendChild(Object.assign(document.createElement('div'), { className: 'side-empty', textContent: 'No files here yet.' }));
 }
 $('vault-label').addEventListener('contextmenu', (e) => {
   e.preventDefault();

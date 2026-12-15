@@ -24,7 +24,7 @@ Runs on Windows and Linux.
   more loaded on demand. Override any tab from the Language menu or the status bar.
 - **Outline panel** (`Ctrl+Shift+L`): Markdown headings, or functions and classes in
   JS, PHP and shell files. Click to jump; the current section is highlighted.
-- **Vault browser** in the side panel lists the vault's `.md` and `.txt` notes.
+- **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view.
 - **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
   and maximum width (480 px up to the full window), spell check for prose (code is
   skipped), default view mode, vault folder and version history.
