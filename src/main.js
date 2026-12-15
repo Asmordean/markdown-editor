@@ -1230,6 +1230,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && !re
 
 onBlockModeChange((on) => {
   $('st-block').hidden = !on;
+  $('tb-block').classList.toggle('on', on);
   appEl.classList.toggle('block-mode', on);
   flash(on ? 'Block selection mode on: drag or Shift+arrows select a block (Ctrl+Shift+B to turn off)' : 'Block selection mode off');
 });

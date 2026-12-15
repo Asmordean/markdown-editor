@@ -72,11 +72,30 @@ const highlight = HighlightStyle.define([
 
 // A small drag image when dragging selected text (WebKitGTK otherwise shows a
 // large, scaled-up copy). The ghost is half the editor's text size.
+// Drag ghost. The platform's drag image is scaled by the webview (WebKitGTK on HiDPI
+// screens draws it at 2x or more), so we hand it a transparent 1x1 image and draw our
+// own small preview that follows the pointer instead.
+const blankImg = new Image();
+blankImg.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+let ghostEl = null;
+function moveGhost(e) {
+  if (!ghostEl || (!e.clientX && !e.clientY)) return;
+  ghostEl.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 14}px)`;
+}
+function endGhost() {
+  if (ghostEl) ghostEl.remove();
+  ghostEl = null;
+  document.removeEventListener('dragover', moveGhost, true);
+  document.removeEventListener('drag', moveGhost, true);
+  document.removeEventListener('drop', endGhost, true);
+  document.removeEventListener('dragend', endGhost, true);
+}
 const dragGhost = EditorView.domEventHandlers({
   dragstart(e, view) {
     if (!e.dataTransfer) return false;
-    const r = view.state.selection.main;
-    let text = view.state.sliceDoc(r.from, r.to);
+    endGhost();
+    const parts = view.state.selection.ranges.filter((r) => !r.empty).map((r) => view.state.sliceDoc(r.from, r.to));
+    let text = parts.join('\n');
     if (!text) return false;
     const lines = text.split('\n');
     if (lines.length > 8) text = lines.slice(0, 8).join('\n') + '\n…';
@@ -85,10 +104,15 @@ const dragGhost = EditorView.domEventHandlers({
     g.className = 'drag-ghost';
     g.textContent = text;
     const size = parseFloat(getComputedStyle(view.contentDOM).fontSize) || 14;
-    g.style.fontSize = (size / 2).toFixed(1) + 'px';
+    g.style.fontSize = Math.max(6, size / 2).toFixed(1) + 'px';
     document.body.appendChild(g);
-    e.dataTransfer.setDragImage(g, 4, 4);
-    setTimeout(() => g.remove(), 0);
+    ghostEl = g;
+    moveGhost(e);
+    try { e.dataTransfer.setDragImage(blankImg, 0, 0); } catch { /* keep platform image */ }
+    document.addEventListener('dragover', moveGhost, true);
+    document.addEventListener('drag', moveGhost, true);
+    document.addEventListener('drop', endGhost, true);
+    document.addEventListener('dragend', endGhost, true);
     return false;
   }
 });

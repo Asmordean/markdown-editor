@@ -41,7 +41,7 @@ Runs on Windows and Linux.
   block selection; typing, deleting and pasting then apply to every line. Ctrl+click adds
   carets. Edit › Column Editor (`Alt+C`) inserts text or number sequences (start, step,
   repeat, leading zeros or spaces, decimal/hex/octal/binary).
-- **Block selection mode like Kate** (`Ctrl+Shift+B`, or Edit › Block selection mode):
+- **Block selection mode like Kate** (`Ctrl+Shift+B`, the toolbar button, or Edit › Block selection mode):
   plain drags and Shift+arrows make rectangular selections. The block gets a dashed border
   with eight handles; drag an edge or corner to grow or shrink it in that direction.
   `BLOCK` shows in the status bar while the mode is on.
@@ -50,7 +50,7 @@ Runs on Windows and Linux.
   occurrence, and Esc goes back to one caret. Typing edits all of them at once.
 - **Binary files** open in a read-only hex view (offset, 16 bytes, ASCII), up to the first
   4 MB. It is a viewer, not a hex editor.
-- **Drag ghost**: dragging selected text shows a small preview of it under the pointer.
+- **Drag ghost**: dragging selected text shows a small, half-size preview of it next to the pointer (drawn by ForgeNotes, so desktop scaling does not blow it up).
 - **Find in Files** (`Ctrl+Shift+F`): search the vault, the current file's folder or any
   folder, with match case, whole word and regex, optional file types; click a result to
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
