@@ -35,9 +35,7 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
       "msi",
-      "deb",
       "appimage"
     ],
     "icon": [

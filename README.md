@@ -71,7 +71,7 @@ Runs on Windows and Linux.
 ## Getting a build
 
 Every push to `main` builds installers in GitHub Actions (Actions tab → latest run →
-Artifacts): an `.exe`/`.msi` for Windows and a `.deb`/`.AppImage` for Linux. Push a
+Artifacts): an `.msi` for Windows and an `.AppImage` for Linux. Push a
 `v*` tag to get a draft Release with the same files.
 
 ## Building it yourself
