@@ -1,12 +1,13 @@
 // Where vault files came from. "Save to Vault" copies a file into the vault; this
-// remembers the original location in <vault>/.forgenotes/origins.json so the file can
+// remembers the original location in <vault>/.forgepad/origins.json so the file can
 // be saved back with "Save to Original…".
 import * as P from './platform.js';
 
 let vault = null;
 let data = {};
 
-const file = () => P.join(vault, '.forgenotes', 'origins.json');
+const file = () => P.join(vault, '.forgepad', 'origins.json');
+const oldFile = () => P.join(vault, '.forgenotes', 'origins.json'); // before the rename
 const key = (p) => {
   const r = p.slice(vault.length).replace(/^[\\/]+/, '').replace(/\\/g, '/');
   return P.isWindows ? r.toLowerCase() : r;
@@ -17,7 +18,9 @@ export async function load(v) {
   vault = v || null;
   data = {};
   if (!vault) return;
-  try { data = JSON.parse(await P.readText(file())) || {}; } catch { data = {}; }
+  try { data = JSON.parse(await P.readText(file())) || {}; } catch {
+    try { data = JSON.parse(await P.readText(oldFile())) || {}; } catch { data = {}; }
+  }
 }
 
 async function persist() {

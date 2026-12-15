@@ -1,4 +1,4 @@
-/* ForgeNotes: app chrome. Colours come from theme variables set in themes.js. */
+/* ForgePad: app chrome. Colours come from theme variables set in themes.js. */
 :root {
   --ui: Inter, "Segoe UI", system-ui, -apple-system, "Noto Sans", Ubuntu, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;

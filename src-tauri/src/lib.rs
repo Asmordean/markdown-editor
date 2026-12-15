@@ -29,7 +29,7 @@ fn read_text(path: String) -> Result<String, String> {
 #[tauri::command]
 fn write_text(path: String, contents: String) -> Result<(), String> {
     ensure_parent(&path)?;
-    let tmp = format!("{path}.forgenotes-tmp");
+    let tmp = format!("{path}.forgepad-tmp");
     fs::write(&tmp, contents.as_bytes()).map_err(err(&path))?;
     fs::rename(&tmp, &path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
@@ -193,9 +193,31 @@ struct AppPaths {
     default_vault: String,
 }
 
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else if !target.exists() {
+            fs::copy(e.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn app_paths(app: AppHandle) -> Result<AppPaths, String> {
     let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    // The app was called ForgeNotes before 0.12: bring its settings and themes across once.
+    if !config.join("settings.json").exists() {
+        if let Some(old) = config.parent().map(|p| p.join("ca.forgenotes.app")) {
+            if old.join("settings.json").exists() {
+                let _ = copy_dir(&old, &config);
+            }
+        }
+    }
     fs::create_dir_all(&config).map_err(|e| e.to_string())?;
     let docs = app
         .path()
@@ -204,7 +226,7 @@ fn app_paths(app: AppHandle) -> Result<AppPaths, String> {
         .map_err(|e| e.to_string())?;
     Ok(AppPaths {
         config: config.to_string_lossy().into_owned(),
-        default_vault: docs.join("ForgeNotes").to_string_lossy().into_owned(),
+        default_vault: docs.join("ForgePad").to_string_lossy().into_owned(),
     })
 }
 
@@ -582,7 +604,7 @@ pub fn run() {
             open_file
         ])
         .run(tauri::generate_context!())
-        .expect("error while running ForgeNotes");
+        .expect("error while running ForgePad");
 }
 
 #[cfg(test)]
@@ -590,7 +612,7 @@ mod tests {
     use super::*;
     #[test]
     fn search_and_gzip() {
-        let root = std::env::temp_dir().join("forgenotes-test");
+        let root = std::env::temp_dir().join("forgepad-test");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
         fs::create_dir_all(root.join(".hidden")).unwrap();

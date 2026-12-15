@@ -1,4 +1,4 @@
-// ForgeNotes: app controller. Tabs, files, hot exit (into the vault), recovery,
+// ForgePad: app controller. Tabs, files, hot exit (into the vault), recovery,
 // version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
@@ -545,7 +545,7 @@ const commands = {
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
-  'help.about': () => P.showInfo('ForgeNotes ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
+  'help.about': () => P.showInfo('ForgePad ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
 };
 
 function run(name) {
@@ -623,7 +623,7 @@ const menus = {
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
     ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled]
   ],
-  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgeNotes', 'help.about', '']]
+  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
 };
 
 function languageItems() {
@@ -832,7 +832,7 @@ tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); 
 function refreshTitle() {
   const t = cur();
   if (!t) return;
-  P.setTitle((t.dirty ? '● ' : '') + t.name + ' — ForgeNotes');
+  P.setTitle((t.dirty ? '● ' : '') + t.name + ' — ForgePad');
   $('title-hint').textContent = t.path || t.name + ' · not saved yet';
 }
 
@@ -1254,7 +1254,7 @@ async function writeSession() {
   }
   await P.writeText(P.join(dir, S.SESSION_FILE), JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1));
   for (const f of await P.listDir(dir)) {
-    if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
+    if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgepad-tmp') && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
   }
 }
 
@@ -1479,13 +1479,13 @@ async function checkForUpdates(silent = false) {
     if (!silent) P.showError('Could not check for updates.\n\n' + e + '\n\nIf the releases are in a private GitHub repository, the app can’t reach them.');
     return false;
   }
-  if (!u) { if (!silent) P.showInfo(`ForgeNotes ${__APP_VERSION__} is the latest version.`); return false; }
+  if (!u) { if (!silent) P.showInfo(`ForgePad ${__APP_VERSION__} is the latest version.`); return false; }
   if (updateShown) return false;
   updateShown = true;
   const el = document.createElement('div');
   el.className = 'update-toast';
   el.innerHTML = '<div class="ut-msg"></div><div class="ut-actions"><button class="bt" data-a="later">Later</button><button class="bt primary" data-a="go">Install and restart</button></div>';
-  el.querySelector('.ut-msg').textContent = `ForgeNotes ${u.version.replace(/\.0$/, '')} is available (you have ${__APP_VERSION__}).`;
+  el.querySelector('.ut-msg').textContent = `ForgePad ${u.version.replace(/\.0$/, '')} is available (you have ${__APP_VERSION__}).`;
   document.body.appendChild(el);
   el.querySelector('[data-a=later]').onclick = () => { el.remove(); updateShown = false; };
   el.querySelector('[data-a=go]').onclick = async () => {
@@ -1818,7 +1818,7 @@ if (P.isTauri) {
   }).catch(() => {});
 }
 
-start().catch((e) => { console.error(e); P.showError('ForgeNotes could not start.\n\n' + (e?.message || e)); });
+start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev() };
+window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev() };

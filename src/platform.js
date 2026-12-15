@@ -169,7 +169,7 @@ export async function askSaveChanges(name) {
     return window.confirm('Discard changes?') ? 'discard' : 'cancel';
   }
   const r = await dialog.message(`Save changes to “${name}” before closing?`, {
-    title: 'ForgeNotes', kind: 'warning',
+    title: 'ForgePad', kind: 'warning',
     buttons: { yes: 'Save', no: "Don't save", cancel: 'Cancel' }
   });
   if (r === 'Yes' || r === 'Save') return 'save';
@@ -178,15 +178,15 @@ export async function askSaveChanges(name) {
 }
 export async function confirm(msg, okLabel = 'OK') {
   if (!isTauri) return window.confirm(msg);
-  return dialog.ask(msg, { title: 'ForgeNotes', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
+  return dialog.ask(msg, { title: 'ForgePad', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
 }
 export async function showError(msg) {
   if (!isTauri) { window.alert(msg); return; }
-  await dialog.message(String(msg), { title: 'ForgeNotes', kind: 'error' });
+  await dialog.message(String(msg), { title: 'ForgePad', kind: 'error' });
 }
 export async function showInfo(msg) {
   if (!isTauri) { window.alert(msg); return; }
-  await dialog.message(String(msg), { title: 'ForgeNotes', kind: 'info' });
+  await dialog.message(String(msg), { title: 'ForgePad', kind: 'info' });
 }
 
 // ------------------------------------------------------------ window

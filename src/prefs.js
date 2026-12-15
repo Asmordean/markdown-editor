@@ -27,8 +27,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export function chooseVaultFirstRun(defaultVault) {
   return new Promise((resolve) => {
     const m = modal(`
-      <h2>Welcome to ForgeNotes</h2>
-      <p>Pick a folder for your <b>notes vault</b>. ForgeNotes keeps your unsaved notes in
+      <h2>Welcome to ForgePad</h2>
+      <p>Pick a folder for your <b>notes vault</b>. ForgePad keeps your unsaved notes in
       <code>.temp</code> and saved versions in <code>.versionhistory</code> inside it, so nothing is lost
       if the app closes. You can change it later in Preferences.</p>
       <label class="fld"><span>Vault folder</span><input id="fr-path" value="${esc(defaultVault)}" spellcheck="false"></label>
@@ -96,11 +96,11 @@ export function openPreferences(s, themes, apply, actions) {
             .map(([v, t]) => `<option value="${v}"${(s.spellLang || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <p class="hint">${P.isWindows
           ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
-          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgeNotes.'}</p>
+          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>
       </section>
       <section>
         <h3>Updates</h3>
-        <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgeNotes starts</label>
+        <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgePad starts</label>
         <div class="row"><button class="bt" data-act="checkUpdates">Check now</button></div>
       </section>
       <section>

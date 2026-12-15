@@ -1,9 +1,9 @@
 # Third-party notices
 
-ForgeNotes is MIT licensed (see `LICENSE`). It is built on the open-source packages below,
+ForgePad is MIT licensed (see `LICENSE`). It is built on the open-source packages below,
 each under its own license; their license texts ship with each package (npm) or crate
 (crates.io). All of them allow use in an MIT-licensed program. Where a package offers a
-choice of licenses (for example "MIT OR Apache-2.0"), ForgeNotes uses it under MIT.
+choice of licenses (for example "MIT OR Apache-2.0"), ForgePad uses it under MIT.
 
 A few crates are under MPL-2.0 (a file-level license): they are used unmodified, and their
 source is available from crates.io. The Linux AppImage also bundles system libraries such as

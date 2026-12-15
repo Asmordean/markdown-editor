@@ -1,4 +1,4 @@
-# ForgeNotes
+# ForgePad
 
 *Written by Claude (Anthropic's AI model) using Claude Code, at the direction of Asmordean.*
 
@@ -27,7 +27,7 @@ Runs on Windows and Linux.
 - **Outline panel** (`Ctrl+Shift+L`): Markdown headings, or functions and classes in
   JS, PHP and shell files. Click to jump; the current section is highlighted.
 - **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
-- **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgenotes/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
+- **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgepad/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
 - **JSON outline**: JSON files list their keys in the side panel, nested as in the file.
 - **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
   and maximum width (480 px up to the full window), spell check for prose (code is
@@ -63,7 +63,7 @@ Runs on Windows and Linux.
   occurrence, and Esc goes back to one caret. Typing edits all of them at once.
 - **Binary files** open in a read-only hex view (offset, 16 bytes, ASCII), up to the first
   4 MB. It is a viewer, not a hex editor.
-- **Drag ghost**: dragging selected text shows a small, half-size preview of it next to the pointer (drawn by ForgeNotes, so desktop scaling does not blow it up).
+- **Drag ghost**: dragging selected text shows a small, half-size preview of it next to the pointer (drawn by ForgePad, so desktop scaling does not blow it up).
 - **Find in Files** (`Ctrl+Shift+F`): search the vault, the current file's folder or any
   folder, with match case, whole word and regex, optional file types; click a result to
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
@@ -75,7 +75,7 @@ Runs on Windows and Linux.
 - **Line tools** (Edit › Line operations, Convert case): sort, reverse, remove duplicate
   or empty lines, trim, tabs/spaces, join (`Ctrl+J`), duplicate (`Ctrl+D`), upper/lower
   case (`Ctrl+Shift+U` / `Ctrl+U`), title and sentence case.
-- **Watches for outside changes**: if another program edits an open file, ForgeNotes
+- **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
@@ -89,7 +89,7 @@ Artifacts): an `.msi` for Windows and an `.AppImage` for Linux. Push a
 
 ## Updates
 
-ForgeNotes checks for a newer version at startup (turn it off in Preferences) and from
+ForgePad checks for a newer version at startup (turn it off in Preferences) and from
 Help › Check for Updates. It reads `latest.json` from the latest GitHub Release, then
 downloads, verifies the signature and installs the update.
 
@@ -151,7 +151,7 @@ the session lives in localStorage).
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 
 Settings, themes and `markdown-style.json` live in the settings folder:
-`%APPDATA%\ca.forgenotes.app\` on Windows, `~/.config/ca.forgenotes.app/` on Linux.
+`%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).
 Temp notes and the session are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
 
 Spell check uses the system's checker. Pick the spelling (English Canada, UK or US) in
@@ -161,7 +161,7 @@ add the language under Settings › Time & language › Language & region.
 
 ## License
 
-The anvil in the app icon is Asmordean's own forge logo; the "FN" lettering was added for ForgeNotes.
+The anvil in the app icon is Asmordean's own forge logo; the "FP" lettering was added for ForgePad.
 
 MIT, see [LICENSE](LICENSE). Third-party packages and their licenses are listed in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (regenerate with

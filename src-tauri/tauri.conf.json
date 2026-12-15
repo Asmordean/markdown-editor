@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ForgeNotes",
+  "productName": "ForgePad",
   "version": "0.12.0",
-  "identifier": "ca.forgenotes.app",
+  "identifier": "ca.forgepad.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "ForgeNotes",
+        "title": "ForgePad",
         "width": 1280,
         "height": 820,
         "minWidth": 640,
