@@ -1630,7 +1630,9 @@ async function checkForUpdates(silent = false) {
   let u;
   try { u = await findUpdate(); } catch (e) {
     console.warn('update check failed', e);
-    if (!silent) P.showError('Could not check for updates.\n\n' + e + '\n\nIf the releases are in a private GitHub repository, the app can’t reach them.');
+    if (!silent) P.showError(/valid release JSON/i.test(String(e))
+      ? 'Could not check for updates.\n\nThe newest release has no update file yet. Right after a release is published it takes about 15 minutes to build, so try again shortly.'
+      : 'Could not check for updates.\n\n' + e + '\n\nCheck your internet connection and try again.');
     return false;
   }
   if (!u) { if (!silent) P.showInfo(`ForgePad ${__APP_VERSION__} is the latest version.`); return false; }
