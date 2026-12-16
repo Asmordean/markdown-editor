@@ -1,3 +1,4 @@
+mod backup;
 use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
@@ -601,7 +602,12 @@ pub fn run() {
             stat_files,
             write_base64,
             copy_file,
-            open_file
+            open_file,
+            backup::backup_test,
+            backup::backup_run,
+            backup::backup_save_passphrase,
+            backup::backup_forget_passphrase,
+            backup::backup_has_passphrase
         ])
         .run(tauri::generate_context!())
         .expect("error while running ForgePad");

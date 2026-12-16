@@ -3,6 +3,7 @@
 // fake file system stands in, so every feature can be clicked through.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
 import * as dialog from '@tauri-apps/plugin-dialog';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -254,4 +255,35 @@ export async function openFile(path) {
     hex += i.toString(16).toUpperCase().padStart(8, '0') + '  ' + h + ' ' + ch.map((b) => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('') + '\n';
   }
   return { kind: 'binary', hex, size: bytes.length, shown: bytes.length };
+}
+
+// ------------------------------------------------------------ vault backup (SFTP)
+const needApp = () => { throw new Error('Backup works only in the desktop app.'); };
+export async function pickKeyFile(defaultPath) {
+  if (!isTauri) return window.prompt('Key file', defaultPath || '~/.ssh/id_ed25519');
+  return dialog.open({ multiple: false, directory: false, defaultPath });
+}
+export async function backupTest(config, passphrase) {
+  if (!isTauri) needApp();
+  return invoke('backup_test', { config, passphrase: passphrase || null });
+}
+export async function backupRun(config, vault, stateDir, passphrase, full = false) {
+  if (!isTauri) needApp();
+  return invoke('backup_run', { config, vault, stateDir, passphrase: passphrase || null, full });
+}
+export async function savePassphrase(config, passphrase) {
+  if (!isTauri) needApp();
+  return invoke('backup_save_passphrase', { config, passphrase });
+}
+export async function forgetPassphrase(config) {
+  if (!isTauri) return;
+  return invoke('backup_forget_passphrase', { config });
+}
+export async function hasPassphrase(config) {
+  return isTauri ? invoke('backup_has_passphrase', { config }) : false;
+}
+/** cb({ done, total, file }) while a backup runs. */
+export function onBackupProgress(cb) {
+  if (!isTauri) return;
+  listen('backup-progress', (e) => cb(e.payload));
 }

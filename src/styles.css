@@ -207,3 +207,17 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
   .print-root { display: block; color: #1f2328; font-family: var(--prose); }
   .print-root.code pre { white-space: pre-wrap; font-family: var(--mono); font-size: 10pt; line-height: 1.45; }
 }
+
+/* vault backup */
+.st-backup { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.st-backup.ok::before, .st-backup.bad::before, .st-backup.busy::before { content: '●'; margin-right: 5px; font-size: 9px; vertical-align: 1px; }
+.st-backup.ok::before { color: #3fb950; }
+.st-backup.bad { color: #f85149; }
+.st-backup.busy::before { color: var(--ac); animation: bk-pulse 1s ease-in-out infinite alternate; }
+@keyframes bk-pulse { from { opacity: .25; } }
+.row2 { display: flex; gap: 10px; }
+.row2 .grow { flex: 1; }
+.row2 .port input { width: 90px; }
+.fld .inline input.grow { flex: 1; width: auto; }
+.fld textarea { padding: 7px 9px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: 12px/1.5 var(--mono); resize: vertical; }
+button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor: pointer; font: inherit; text-decoration: underline; }

@@ -16,6 +16,7 @@ import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
 import { findUpdate } from './updater.js';
+import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
@@ -233,6 +234,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     S.saveVersion(settings.vault, path, text, settings.historyKeep).catch((e) => console.warn('version save failed', e));
   }
   afterConfigSave(path);
+  noteSaved(path);
   if (renamed && !tab.langLocked) await setLanguage(tab, L.detect(tab.name), false);
   if (renamed) reconfigureDocDir(tab);
   renderTabs();
@@ -485,6 +487,8 @@ const commands = {
   'file.exportPdf': cmdPrint,
   'file.exportHtml': cmdExportHtml,
   'file.history': showVersionHistory,
+  'file.backup': () => backupNow(),
+  'file.backupSettings': openBackupSettings,
   'file.compare': compareWithSaved,
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
   'settings.prefs': showPreferences,
@@ -584,6 +588,7 @@ const menus = {
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
+    ['Back up vault now', 'file.backup', ''], ['Backup settings…', 'file.backupSettings', ''], '-',
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
@@ -1552,7 +1557,8 @@ function showPreferences() {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
     editTheme, newTheme, editMdStyle,
     changeVault: chooseVault,
-    checkUpdates: () => checkForUpdates(false)
+    checkUpdates: () => checkForUpdates(false),
+    backupSettings: openBackupSettings
   });
 }
 
@@ -1590,6 +1596,7 @@ async function start() {
   const paths = await P.appPaths();
   configDir = paths.config;
   await loadSettings();
+  initBackup({ settings, configDir: () => configDir, saveSettings: scheduleSettings, flash });
   await T.loadThemes(configDir);
   await T.loadMdStyle(configDir);
   applySettings();
@@ -1659,7 +1666,7 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
-P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); });
+P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); await backupOnExit(); await saveSettingsNow(); });
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
 

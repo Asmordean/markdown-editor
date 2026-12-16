@@ -26,6 +26,8 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 - **Block selection you can resize with the mouse.** Kate-style block mode with a border you
   drag on any edge or corner. Short lines are padded so typed text lines up. In overwrite
   mode the block works like a fixed-width field: typing stops at its right edge.
+- **Backs up your vault to your own server.** Over SFTP with an SSH key, only sending
+  what changed, on a schedule or when you close the app. No cloud account involved.
 - **A read-only hex view for binary files.** Open an executable or an image by mistake and
   you get an XVI32-style dump instead of garbage.
 - **Everything else in one small app:** Find in Files with regex, split view, a command
@@ -112,6 +114,30 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
+## Vault backup (SFTP)
+
+File › Backup settings (or Preferences › Backup) copies the vault to a folder on your own
+server over SSH. Any machine running OpenSSH works: a Linux box, a NAS, a VPS.
+
+- **Login:** an OpenSSH private key (ed25519, ECDSA or RSA). Put its `.pub` half in
+  `~/.ssh/authorized_keys` on the server. Password logins aren't used.
+- **Passphrase:** if the key has one, ForgePad asks once per session, or remembers it in
+  Windows Credential Manager / the Linux Secret Service keyring (GNOME Keyring, KWallet)
+  if you tick the box. It is never written to the settings file.
+- **Server identity:** the first connection shows the server's key fingerprint to trust.
+  If it changes later, the backup stops and warns you.
+- **When:** a minute after you save a file in the vault, every 15 minutes, hourly, daily
+  or only by hand (File › Back up vault now), plus optionally when ForgePad closes.
+- **What:** everything in the vault, minus files over a size limit, patterns you leave out
+  (`.git`, `node_modules`, `*.iso`…), and optionally `.temp` and `.versionhistory`.
+  Only new or changed files are sent; a manifest in the settings folder remembers what's
+  on the server. Files are uploaded under a temporary name and renamed, so a dropped
+  connection never leaves a half-written copy.
+- **Deletes:** by default nothing is ever removed on the server. Turn on mirroring to
+  delete the server copy when a file leaves the vault.
+
+The status bar shows when the last backup ran, or that it failed (click it for details).
+
 ## Getting a build
 
 Every push to `main` builds installers in GitHub Actions (Actions tab → latest run →
@@ -179,7 +205,9 @@ the session lives in localStorage).
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
+| `src/backup.js` | Backup settings dialog, schedule and status |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
+| `src-tauri/src/backup.rs` | SFTP backup (russh), keychain passphrase |
 
 Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).
