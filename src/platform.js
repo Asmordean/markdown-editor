@@ -351,3 +351,9 @@ export async function backupRestore(config, passphrase, dest, rels, trashed = fa
   return invoke('backup_restore', { config, passphrase: passphrase || null, dest, rels, trashed, all });
 }
 export async function deviceName() { return isTauri ? invoke('device_name') : 'this browser'; }
+/** Opens an http(s) link in the default browser. */
+export async function openUrl(url) {
+  if (!/^https?:\/\//i.test(url)) throw new Error('Only web links (http/https) can be opened.');
+  if (!isTauri) { window.open(url, '_blank', 'noopener'); return; }
+  return invoke('open_url', { url });
+}

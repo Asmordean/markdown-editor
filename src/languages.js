@@ -15,7 +15,9 @@ export const core = {
   ts: { name: 'TypeScript', load: () => javascript({ typescript: true, jsx: true }) },
   php: { name: 'PHP', load: () => php() },
   sh: { name: 'Shell', load: () => StreamLanguage.define(shell) },
-  hex: { name: 'Binary (hex view)', load: () => StreamLanguage.define(hexMode) }
+  hex: { name: 'Binary (hex view)', load: () => StreamLanguage.define(hexMode) },
+  // JSON Canvas board; its Source mode is the JSON.
+  canvas: { name: 'Canvas', load: () => LanguageDescription.matchFilename(extraLanguages, 'x.json')?.load() ?? [] }
 };
 
 // Colours the hex view: offset | hex bytes | text.
@@ -42,7 +44,8 @@ const extMap = {
   js: 'js', mjs: 'js', cjs: 'js', jsx: 'js',
   ts: 'ts', tsx: 'ts', mts: 'ts',
   php: 'php', phtml: 'php', php3: 'php', php4: 'php', php5: 'php',
-  sh: 'sh', bash: 'sh', zsh: 'sh', ksh: 'sh'
+  sh: 'sh', bash: 'sh', zsh: 'sh', ksh: 'sh',
+  canvas: 'canvas'
 };
 
 /** Language id for a file name. Untitled tabs default to Markdown. */
@@ -78,3 +81,6 @@ export async function load(id) {
 export const menuExtras = ['CSS', 'HTML', 'JSON', 'Python', 'Rust', 'SQL', 'XML', 'YAML', 'TOML', 'C++', 'Java', 'Go', 'PowerShell', 'Dockerfile'];
 
 export const isMarkdown = (id) => id === 'md';
+export const isCanvas = (id) => id === 'canvas';
+/** Languages with a Rendered mode (Markdown, and the Canvas board). */
+export const hasRendered = (id) => id === 'md' || id === 'canvas';

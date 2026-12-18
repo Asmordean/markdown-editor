@@ -1,0 +1,642 @@
+// Canvas: a free-form board for .canvas files (the open JSON Canvas 1.0 format,
+// https://jsoncanvas.org, the same files Obsidian uses). The file's JSON stays the
+// tab's document, so saving, undo, hot exit, sync and secure folders work as for
+// any other file; this view just draws it and writes changes back as JSON.
+import MarkdownIt from 'markdown-it';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import * as P from './platform.js';
+
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+
+/** Spec colours "1"–"6", with names (shown in the menu, so colour isn't the only cue). */
+export const COLORS = [
+  { id: '1', name: 'Red', hex: '#e5534b' },
+  { id: '2', name: 'Orange', hex: '#e0823d' },
+  { id: '3', name: 'Yellow', hex: '#d4b63a' },
+  { id: '4', name: 'Green', hex: '#57ab5a' },
+  { id: '5', name: 'Cyan', hex: '#39c5cf' },
+  { id: '6', name: 'Purple', hex: '#a371f7' }
+];
+const colorHex = (c) => (!c ? '' : /^#/.test(c) ? c : COLORS.find((x) => x.id === c)?.hex || '');
+const colorName = (c) => (!c ? 'No colour' : /^#/.test(c) ? c : COLORS.find((x) => x.id === c)?.name || c);
+const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+const SIDES = ['top', 'right', 'bottom', 'left'];
+
+/** Outline entries for a canvas: groups, with the cards inside them indented. */
+export function canvasOutline(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { return []; }
+  const nodes = Array.isArray(d?.nodes) ? d.nodes : [];
+  const title = (n) => n.type === 'group' ? (n.label || 'Group')
+    : n.type === 'file' ? (n.file || '').split('/').pop()
+    : n.type === 'link' ? n.url
+    : ((n.text || '').split('\n').find((l) => l.trim()) || 'Empty card').replace(/^[>\-\s]+/, '').replace(/[*_`#]/g, '').trim().slice(0, 80) || 'Card';
+  const inside = (n, g) => n.x >= g.x && n.y >= g.y && n.x + n.width <= g.x + g.width && n.y + n.height <= g.y + g.height;
+  const groups = nodes.filter((n) => n.type === 'group').sort((a, b) => a.y - b.y || a.x - b.x);
+  const cards = nodes.filter((n) => n.type !== 'group').sort((a, b) => a.y - b.y || a.x - b.x);
+  const out = [];
+  const used = new Set();
+  for (const g of groups) {
+    out.push({ id: g.id, text: title(g), level: 1 });
+    for (const c of cards) if (!used.has(c.id) && inside(c, g)) { used.add(c.id); out.push({ id: c.id, text: title(c), level: 2 }); }
+  }
+  for (const c of cards) if (!used.has(c.id)) out.push({ id: c.id, text: title(c), level: 1 });
+  return out;
+}
+
+export const EMPTY_CANVAS = '{\n  "nodes": [],\n  "edges": []\n}\n';
+
+export class CanvasView {
+  /**
+   * host: element to draw in. api: { getText(), setText(json), undo(), redo(),
+   * vault(), openPath(abs), flash(msg) }
+   */
+  constructor(host, api) {
+    this.api = api;
+    this.el = document.createElement('div');
+    this.el.className = 'cv';
+    this.el.tabIndex = 0;
+    this.el.hidden = true;
+    this.el.innerHTML = `
+      <div class="cv-tools">
+        <button class="bt sm" data-a="text" title="New card (or double-click the board)">+ Card</button>
+        <button class="bt sm" data-a="file" title="A card showing a vault file or image">+ File…</button>
+        <button class="bt sm" data-a="link" title="A card for a web link">+ Link…</button>
+        <button class="bt sm" data-a="group" title="A labelled box around cards">+ Group</button>
+        <span class="cv-sep"></span>
+        <button class="bt sm" data-a="color" title="Colour of the selected cards or arrows">Colour ▾</button>
+        <button class="bt sm" data-a="delete" title="Delete the selection (Del)">Delete</button>
+        <span class="cv-sep"></span>
+        <button class="bt sm" data-a="fit" title="Show everything (Shift+1)">Fit</button>
+        <button class="bt sm" data-a="zoomout" title="Zoom out (Ctrl+−)">−</button>
+        <span class="cv-zoom">100%</span>
+        <button class="bt sm" data-a="zoomin" title="Zoom in (Ctrl+=)">+</button>
+      </div>
+      <div class="cv-board"><div class="cv-world"><svg class="cv-edges"><defs class="cv-defs"></defs><g class="cv-eg"></g></svg><div class="cv-nodes"></div></div></div>
+      <div class="cv-error" hidden></div>
+      <div class="cv-hint">Double-click to add a card · drag the board to move around · Ctrl+wheel to zoom · drag a card’s side dot to another card for an arrow</div>`;
+    host.appendChild(this.el);
+    this.board = this.el.querySelector('.cv-board');
+    this.world = this.el.querySelector('.cv-world');
+    this.nodesEl = this.el.querySelector('.cv-nodes');
+    this.edgesG = this.el.querySelector('.cv-eg');
+    this.defs = this.el.querySelector('.cv-defs');
+    this.markers = new Set();
+    this.data = { nodes: [], edges: [] };
+    this.sel = new Set();
+    this.vp = { x: 0, y: 0, z: 1 };
+    this.lastText = null;
+    this.bind();
+  }
+
+  // ------------------------------------------------------------ show / load / save
+
+  show(tab) {
+    this.tab = tab;
+    this.el.hidden = false;
+    if (tab.canvasVp) this.vp = { ...tab.canvasVp };
+    this.load(true);
+    if (!tab.canvasVp) this.fit();
+    this.el.focus();
+  }
+  hide() {
+    if (this.tab) this.tab.canvasVp = { ...this.vp };
+    this.el.hidden = true;
+    this.tab = null;
+    this.endEdit();
+  }
+  get visible() { return !this.el.hidden; }
+
+  /** Re-reads the tab's JSON (after undo, a Source-mode edit or a reload). */
+  load(force = false) {
+    const text = this.api.getText();
+    if (!force && text === this.lastText) return;
+    this.lastText = text;
+    const err = this.el.querySelector('.cv-error');
+    try {
+      const d = text.trim() ? JSON.parse(text) : { nodes: [], edges: [] };
+      this.data = { ...d, nodes: Array.isArray(d.nodes) ? d.nodes : [], edges: Array.isArray(d.edges) ? d.edges : [] };
+      err.hidden = true;
+    } catch (e) {
+      err.hidden = false;
+      err.textContent = 'This canvas file has a JSON error, so it can’t be drawn. Switch to Source mode to fix it.\n\n' + e.message;
+      this.data = { nodes: [], edges: [] };
+    }
+    for (const id of [...this.sel]) if (!this.byId(id) && !this.edgeById(id)) this.sel.delete(id);
+    this.render();
+  }
+
+  /** Writes the board back to the tab as JSON (one undo step per change). */
+  commit() {
+    const out = { ...this.data, nodes: this.data.nodes, edges: this.data.edges };
+    const text = JSON.stringify(out, null, '\t') + '\n';
+    this.lastText = text;
+    this.api.setText(text);
+  }
+
+  byId(id) { return this.data.nodes.find((n) => n.id === id); }
+  edgeById(id) { return this.data.edges.find((e) => e.id === id); }
+
+  // ------------------------------------------------------------ drawing
+
+  applyVp() {
+    this.world.style.transform = `translate(${this.vp.x}px, ${this.vp.y}px) scale(${this.vp.z})`;
+    this.el.querySelector('.cv-zoom').textContent = Math.round(this.vp.z * 100) + '%';
+    this.board.style.backgroundSize = `${24 * this.vp.z}px ${24 * this.vp.z}px`;
+    this.board.style.backgroundPosition = `${this.vp.x}px ${this.vp.y}px`;
+  }
+
+  render() {
+    this.applyVp();
+    this.nodesEl.innerHTML = '';
+    // Groups first so cards sit on top of them.
+    const order = [...this.data.nodes].sort((a, b) => (a.type === 'group' ? 0 : 1) - (b.type === 'group' ? 0 : 1));
+    for (const n of order) this.nodesEl.appendChild(this.nodeEl(n));
+    this.renderEdges();
+  }
+
+  nodeEl(n) {
+    const el = document.createElement('div');
+    el.className = `cv-node cv-${n.type}` + (this.sel.has(n.id) ? ' sel' : '');
+    el.dataset.id = n.id;
+    Object.assign(el.style, { left: n.x + 'px', top: n.y + 'px', width: n.width + 'px', height: n.height + 'px' });
+    const c = colorHex(n.color);
+    if (c) el.style.setProperty('--cc', c);
+    if (c) el.classList.add('colored');
+    el.title = n.color ? colorName(n.color) : '';
+    const body = document.createElement('div');
+    body.className = 'cv-body';
+    if (n.type === 'text') body.innerHTML = md.render(n.text || '') || '<p class="cv-empty">Empty card</p>';
+    else if (n.type === 'group') {
+      const lab = document.createElement('div');
+      lab.className = 'cv-glabel';
+      lab.textContent = n.label || 'Group';
+      el.appendChild(lab);
+    } else if (n.type === 'link') {
+      let host = n.url;
+      try { host = new URL(n.url).host; } catch { /* keep url */ }
+      body.innerHTML = `<div class="cv-ftitle">🔗 ${esc(host)}</div><div class="cv-url">${esc(n.url)}</div><p class="cv-hintline">Double-click to open in your browser</p>`;
+    } else if (n.type === 'file') this.fileBody(n, body);
+    if (n.type !== 'group') el.appendChild(body);
+    const grip = document.createElement('div');
+    grip.className = 'cv-resize';
+    el.appendChild(grip);
+    if (n.type !== 'group') for (const s of SIDES) {
+      const h = document.createElement('div');
+      h.className = 'cv-handle ' + s;
+      h.dataset.side = s;
+      el.appendChild(h);
+    }
+    return el;
+  }
+
+  fileBody(n, body) {
+    const vault = this.api.vault();
+    const abs = vault ? P.join(vault, n.file || '') : n.file;
+    const name = (n.file || '').split('/').pop();
+    if (IMG.test(n.file || '')) {
+      const img = document.createElement('img');
+      img.alt = name;
+      img.src = P.isTauri ? convertFileSrc(abs) : n.file;
+      img.onerror = () => { body.innerHTML = `<div class="cv-ftitle">🖼 ${esc(name)}</div><p class="cv-hintline">Image not found</p>`; };
+      body.classList.add('cv-img');
+      body.appendChild(img);
+      return;
+    }
+    body.innerHTML = `<div class="cv-ftitle">📄 ${esc(name)}</div><div class="cv-fbody">…</div>`;
+    P.readText(abs).then((t) => {
+      const box = body.querySelector('.cv-fbody');
+      if (!box) return;
+      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(t.slice(0, 20000));
+      else { box.textContent = t.slice(0, 4000); box.classList.add('mono'); }
+    }).catch((e) => {
+      const box = body.querySelector('.cv-fbody');
+      if (box) box.textContent = String(e).includes('SECURE_LOCKED') ? '🔒 In a locked secure folder' : 'File not found';
+    });
+  }
+
+  anchor(n, side) {
+    const cx = n.x + n.width / 2, cy = n.y + n.height / 2;
+    return { top: [cx, n.y], bottom: [cx, n.y + n.height], left: [n.x, cy], right: [n.x + n.width, cy] }[side] || [cx, cy];
+  }
+  /** Side of `a` facing `b`, when the file doesn't say. */
+  facing(a, b) {
+    const dx = (b.x + b.width / 2) - (a.x + a.width / 2), dy = (b.y + b.height / 2) - (a.y + a.height / 2);
+    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+  }
+  path(p1, s1, p2, s2) {
+    const d = Math.max(40, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3);
+    const off = { top: [0, -d], bottom: [0, d], left: [-d, 0], right: [d, 0] };
+    const c1 = off[s1] || [0, 0], c2 = off[s2] || [0, 0];
+    return `M${p1[0]},${p1[1]} C${p1[0] + c1[0]},${p1[1] + c1[1]} ${p2[0] + c2[0]},${p2[1] + c2[1]} ${p2[0]},${p2[1]}`;
+  }
+
+  /** An arrowhead marker in this colour ('' = the theme's muted colour). */
+  marker(col) {
+    const id = 'cv-arrow-' + (col ? col.replace('#', '') : 'base');
+    if (!this.markers.has(id)) {
+      this.markers.add(id);
+      this.defs.insertAdjacentHTML('beforeend', `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="cv-ahead" style="${col ? 'fill:' + col : ''}"/></marker>`);
+    }
+    return id;
+  }
+
+  renderEdges() {
+    const g = this.edgesG;
+    g.innerHTML = '';
+    for (const e of this.data.edges) {
+      const a = this.byId(e.fromNode), b = this.byId(e.toNode);
+      if (!a || !b) continue;
+      const s1 = e.fromSide || this.facing(a, b), s2 = e.toSide || this.facing(b, a);
+      const p1 = this.anchor(a, s1), p2 = this.anchor(b, s2);
+      const d = this.path(p1, s1, p2, s2);
+      const col = colorHex(e.color) || '';
+      const mk = this.marker(col);
+      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      hit.setAttribute('d', d);
+      hit.setAttribute('class', 'cv-ehit');
+      hit.dataset.edge = e.id;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      line.setAttribute('d', d);
+      line.setAttribute('class', 'cv-edge' + (this.sel.has(e.id) ? ' sel' : ''));
+      if (col) line.style.stroke = col;
+      if ((e.toEnd || 'arrow') === 'arrow') line.setAttribute('marker-end', `url(#${mk})`);
+      if (e.fromEnd === 'arrow') line.setAttribute('marker-start', `url(#${mk})`);
+      g.appendChild(line);
+      g.appendChild(hit);
+      if (e.label) {
+        const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        t.setAttribute('x', (p1[0] + p2[0]) / 2);
+        t.setAttribute('y', (p1[1] + p2[1]) / 2 - 6);
+        t.setAttribute('class', 'cv-elabel');
+        t.textContent = e.label;
+        g.appendChild(t);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ geometry helpers
+
+  toWorld(cx, cy) {
+    const r = this.board.getBoundingClientRect();
+    return { x: (cx - r.left - this.vp.x) / this.vp.z, y: (cy - r.top - this.vp.y) / this.vp.z };
+  }
+  zoomAt(z, cx, cy) {
+    const r = this.board.getBoundingClientRect();
+    const nz = Math.min(3, Math.max(0.1, z));
+    const px = cx ?? r.left + r.width / 2, py = cy ?? r.top + r.height / 2;
+    const w = this.toWorld(px, py);
+    this.vp.z = nz;
+    this.vp.x = px - r.left - w.x * nz;
+    this.vp.y = py - r.top - w.y * nz;
+    this.applyVp();
+  }
+  fit() {
+    const ns = this.data.nodes;
+    const r = this.board.getBoundingClientRect();
+    if (!ns.length || !r.width) { this.vp = { x: r.width / 2 || 200, y: r.height / 2 || 150, z: 1 }; this.applyVp(); return; }
+    const x1 = Math.min(...ns.map((n) => n.x)), y1 = Math.min(...ns.map((n) => n.y));
+    const x2 = Math.max(...ns.map((n) => n.x + n.width)), y2 = Math.max(...ns.map((n) => n.y + n.height));
+    const z = Math.min(1.2, Math.max(0.1, Math.min((r.width - 80) / (x2 - x1 || 1), (r.height - 80) / (y2 - y1 || 1))));
+    this.vp = { z, x: (r.width - (x2 - x1) * z) / 2 - x1 * z, y: (r.height - (y2 - y1) * z) / 2 - y1 * z };
+    this.applyVp();
+  }
+  center() {
+    const r = this.board.getBoundingClientRect();
+    return this.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  /** Centres a card and selects it (from the outline). */
+  focusNode(id) {
+    const n = this.byId(id);
+    if (!n) return;
+    const r = this.board.getBoundingClientRect();
+    this.vp.x = r.width / 2 - (n.x + n.width / 2) * this.vp.z;
+    this.vp.y = r.height / 2 - (n.y + n.height / 2) * this.vp.z;
+    this.sel = new Set([id]);
+    this.render();
+    this.el.focus();
+  }
+
+  // ------------------------------------------------------------ editing actions
+
+  addNode(n) {
+    n.id = newId();
+    n.x = Math.round(n.x); n.y = Math.round(n.y);
+    this.data.nodes.push(n);
+    this.sel = new Set([n.id]);
+    this.commit();
+    this.render();
+    return n;
+  }
+  addText(at = this.center(), edit = true) {
+    const n = this.addNode({ type: 'text', text: '', x: at.x - 130, y: at.y - 40, width: 260, height: 120 });
+    if (edit) this.startEdit(n.id);
+  }
+  async addFile() {
+    const vault = this.api.vault();
+    const picked = await P.pickFiles();
+    if (!picked.length) return;
+    let at = this.center();
+    for (const abs of picked) {
+      if (!vault || !P.inside(abs, vault)) { P.showInfo(`${P.baseName(abs)} isn’t in your vault. Canvas cards can show files from the vault; drag it into the vault first.`); continue; }
+      const rel = abs.slice(vault.length).replace(/^[\\/]+/, '').replace(/\\/g, '/');
+      const img = IMG.test(rel);
+      this.addNode({ type: 'file', file: rel, x: at.x - 160, y: at.y - 110, width: img ? 320 : 400, height: img ? 240 : 300 });
+      at = { x: at.x + 40, y: at.y + 40 };
+    }
+  }
+  async addLink() {
+    const url = await this.api.ask('Web link', 'https://');
+    if (!url || !/^https?:\/\/./i.test(url)) return;
+    const at = this.center();
+    this.addNode({ type: 'link', url, x: at.x - 160, y: at.y - 60, width: 320, height: 120 });
+  }
+  async addGroup() {
+    const label = await this.api.ask('Group name', 'Group');
+    if (label == null) return;
+    const picked = this.data.nodes.filter((n) => this.sel.has(n.id) && n.type !== 'group');
+    let g;
+    if (picked.length) {
+      const x1 = Math.min(...picked.map((n) => n.x)) - 30, y1 = Math.min(...picked.map((n) => n.y)) - 50;
+      const x2 = Math.max(...picked.map((n) => n.x + n.width)) + 30, y2 = Math.max(...picked.map((n) => n.y + n.height)) + 30;
+      g = { type: 'group', label, x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+    } else {
+      const at = this.center();
+      g = { type: 'group', label, x: at.x - 250, y: at.y - 180, width: 500, height: 360 };
+    }
+    this.addNode(g);
+  }
+  deleteSel() {
+    if (!this.sel.size) return;
+    const ids = this.sel;
+    this.data.nodes = this.data.nodes.filter((n) => !ids.has(n.id));
+    this.data.edges = this.data.edges.filter((e) => !ids.has(e.id) && !ids.has(e.fromNode) && !ids.has(e.toNode));
+    this.sel = new Set();
+    this.commit();
+    this.render();
+  }
+  setColor(c) {
+    for (const id of this.sel) {
+      const o = this.byId(id) || this.edgeById(id);
+      if (!o) continue;
+      if (c) o.color = c; else delete o.color;
+    }
+    this.commit();
+    this.render();
+  }
+  colorMenu(anchor) {
+    if (!this.sel.size) { this.api.flash('Select a card or an arrow first'); return; }
+    document.querySelector('.cv-menu')?.remove();
+    const m = document.createElement('div');
+    m.className = 'cv-menu popup';
+    const items = [{ id: '', name: 'No colour', hex: '' }, ...COLORS];
+    m.innerHTML = items.map((c) => `<button class="mi" data-c="${c.id}"><span class="sw" style="${c.hex ? 'background:' + c.hex : ''}"></span>${c.name}</button>`).join('') +
+      '<button class="mi" data-c="custom"><span class="sw">#</span>Custom colour…</button>';
+    const r = anchor.getBoundingClientRect();
+    Object.assign(m.style, { position: 'fixed', left: r.left + 'px', top: r.bottom + 4 + 'px' });
+    document.body.appendChild(m);
+    const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); };
+    const out = (e) => { if (!m.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('mousedown', out, true), 0);
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-c]');
+      if (!b) return;
+      close();
+      if (b.dataset.c === 'custom') {
+        const v = await this.api.ask('Colour (hex, like #3a7bd5)', '#');
+        if (v && /^#[0-9a-f]{6}$/i.test(v.trim())) this.setColor(v.trim());
+      } else this.setColor(b.dataset.c);
+    });
+  }
+
+  startEdit(id) {
+    const n = this.byId(id);
+    if (!n) return;
+    if (n.type === 'group') {
+      this.api.ask('Group name', n.label || '').then((v) => { if (v != null) { n.label = v; this.commit(); this.render(); } });
+      return;
+    }
+    if (n.type === 'link') {
+      this.api.ask('Web link', n.url).then((v) => { if (v && /^https?:\/\/./i.test(v)) { n.url = v; this.commit(); this.render(); } });
+      return;
+    }
+    if (n.type === 'file') { this.api.openPath(P.join(this.api.vault(), n.file)); return; }
+    this.endEdit();
+    const el = this.nodesEl.querySelector(`[data-id="${n.id}"]`);
+    if (!el) return;
+    const ta = document.createElement('textarea');
+    ta.className = 'cv-edit';
+    ta.value = n.text || '';
+    ta.spellcheck = true;
+    el.querySelector('.cv-body').replaceWith(ta);
+    el.classList.add('editing');
+    this.editing = { id, ta };
+    ta.focus();
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); this.endEdit(); this.el.focus(); }
+    });
+    ta.addEventListener('blur', () => this.endEdit());
+  }
+  endEdit() {
+    const ed = this.editing;
+    if (!ed) return;
+    this.editing = null;
+    const n = this.byId(ed.id);
+    if (n && n.text !== ed.ta.value) { n.text = ed.ta.value; this.commit(); }
+    this.render();
+  }
+
+  // ------------------------------------------------------------ mouse and keys
+
+  bind() {
+    this.el.querySelector('.cv-tools').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.dataset.a;
+      if (a === 'text') this.addText();
+      else if (a === 'file') this.addFile();
+      else if (a === 'link') this.addLink();
+      else if (a === 'group') this.addGroup();
+      else if (a === 'color') this.colorMenu(b);
+      else if (a === 'delete') this.deleteSel();
+      else if (a === 'fit') this.fit();
+      else if (a === 'zoomin') this.zoomAt(this.vp.z * 1.2);
+      else if (a === 'zoomout') this.zoomAt(this.vp.z / 1.2);
+    });
+
+    this.board.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) this.zoomAt(this.vp.z * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+      else { this.vp.x -= e.shiftKey ? e.deltaY : e.deltaX; this.vp.y -= e.shiftKey ? 0 : e.deltaY; this.applyVp(); }
+    }, { passive: false });
+
+    this.board.addEventListener('dblclick', (e) => {
+      const node = e.target.closest('.cv-node');
+      const nn = node && this.byId(node.dataset.id);
+      if (nn?.type === 'link') { P.openUrl(nn.url).catch((err) => P.showError(String(err))); return; }
+      if (node) { this.startEdit(node.dataset.id); return; }
+      const hit = e.target.closest('.cv-ehit');
+      if (hit) {
+        const ed = this.edgeById(hit.dataset.edge);
+        this.api.ask('Arrow label', ed.label || '').then((v) => { if (v != null) { if (v) ed.label = v; else delete ed.label; this.commit(); this.render(); } });
+        return;
+      }
+      this.addText(this.toWorld(e.clientX, e.clientY));
+    });
+
+    this.board.addEventListener('pointerdown', (e) => this.onDown(e));
+    this.el.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  onDown(e) {
+    if (this.editing && e.target.closest('.cv-edit')) return;
+    if (e.button === 1 || (e.button === 0 && !e.target.closest('.cv-node, .cv-ehit'))) {
+      // Pan the board; a plain click on empty space clears the selection.
+      e.preventDefault();
+      this.endEdit();
+      const sx = e.clientX, sy = e.clientY, ox = this.vp.x, oy = this.vp.y;
+      let moved = false;
+      const mv = (ev) => { moved = true; this.vp.x = ox + ev.clientX - sx; this.vp.y = oy + ev.clientY - sy; this.applyVp(); };
+      const up = () => {
+        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+        if (!moved && e.button === 0) { this.sel = new Set(); this.render(); }
+      };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+      this.el.focus();
+      return;
+    }
+    if (e.button !== 0) return;
+    const hit = e.target.closest('.cv-ehit');
+    if (hit) {
+      const id = hit.dataset.edge;
+      this.sel = e.shiftKey ? new Set([...this.sel, id]) : new Set([id]);
+      this.render();
+      this.el.focus();
+      return;
+    }
+    const nodeEl = e.target.closest('.cv-node');
+    const n = this.byId(nodeEl.dataset.id);
+    if (!n) return;
+    this.endEdit();
+    e.preventDefault();
+    this.el.focus();
+    if (e.target.classList.contains('cv-handle')) return this.dragEdge(e, n, e.target.dataset.side);
+    if (e.target.classList.contains('cv-resize')) return this.dragResize(e, n);
+    if (e.shiftKey) { if (this.sel.has(n.id)) this.sel.delete(n.id); else this.sel.add(n.id); }
+    else if (!this.sel.has(n.id)) this.sel = new Set([n.id]);
+    this.dragMove(e);
+  }
+
+  dragMove(e) {
+    // Moving a group carries the cards inside it.
+    const moving = new Set([...this.sel].filter((id) => this.byId(id)));
+    for (const id of [...moving]) {
+      const g = this.byId(id);
+      if (g.type !== 'group') continue;
+      for (const n of this.data.nodes) {
+        if (n.x >= g.x && n.y >= g.y && n.x + n.width <= g.x + g.width && n.y + n.height <= g.y + g.height) moving.add(n.id);
+      }
+    }
+    const start = this.toWorld(e.clientX, e.clientY);
+    const orig = new Map([...moving].map((id) => { const n = this.byId(id); return [id, { x: n.x, y: n.y }]; }));
+    let moved = false;
+    this.render();
+    const mv = (ev) => {
+      const p = this.toWorld(ev.clientX, ev.clientY);
+      const dx = Math.round(p.x - start.x), dy = Math.round(p.y - start.y);
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      moved = true;
+      for (const [id, o] of orig) {
+        const n = this.byId(id);
+        n.x = o.x + dx; n.y = o.y + dy;
+        const el = this.nodesEl.querySelector(`[data-id="${id}"]`);
+        if (el) { el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; }
+      }
+      this.renderEdges();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      if (moved) this.commit();
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
+
+  dragResize(e, n) {
+    const start = this.toWorld(e.clientX, e.clientY);
+    const w0 = n.width, h0 = n.height;
+    const el = this.nodesEl.querySelector(`[data-id="${n.id}"]`);
+    const mv = (ev) => {
+      const p = this.toWorld(ev.clientX, ev.clientY);
+      n.width = Math.max(80, Math.round(w0 + p.x - start.x));
+      n.height = Math.max(40, Math.round(h0 + p.y - start.y));
+      el.style.width = n.width + 'px'; el.style.height = n.height + 'px';
+      this.renderEdges();
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.commit(); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
+
+  dragEdge(e, from, side) {
+    const p1 = this.anchor(from, side);
+    const temp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    temp.setAttribute('class', 'cv-edge temp');
+    temp.setAttribute('marker-end', `url(#${this.marker('')})`);
+    this.edgesG.appendChild(temp);
+    const targetAt = (ev) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cv-node');
+      const t = el && this.byId(el.dataset.id);
+      return t && t.id !== from.id && t.type !== 'group' ? t : null;
+    };
+    const mv = (ev) => {
+      const p = this.toWorld(ev.clientX, ev.clientY);
+      temp.setAttribute('d', this.path(p1, side, [p.x, p.y], null));
+      this.nodesEl.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      const t = targetAt(ev);
+      if (t) this.nodesEl.querySelector(`[data-id="${t.id}"]`)?.classList.add('drop');
+    };
+    const up = (ev) => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      temp.remove();
+      this.nodesEl.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      const t = targetAt(ev);
+      if (!t) return;
+      this.data.edges.push({ id: newId(), fromNode: from.id, fromSide: side, toNode: t.id, toSide: this.facing(t, from), toEnd: 'arrow' });
+      this.commit();
+      this.render();
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
+
+  onKey(e) {
+    if (this.editing) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSel(); }
+    else if (e.key === 'Escape') { this.sel = new Set(); this.render(); }
+    else if (ctrl && e.key.toLowerCase() === 'a') { e.preventDefault(); this.sel = new Set(this.data.nodes.map((n) => n.id)); this.render(); }
+    else if (ctrl && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); this.api.undo(); this.load(); }
+    else if (ctrl && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); this.api.redo(); this.load(); }
+    else if (ctrl && (e.key === '=' || e.key === '+')) { e.preventDefault(); this.zoomAt(this.vp.z * 1.2); }
+    else if (ctrl && e.key === '-') { e.preventDefault(); this.zoomAt(this.vp.z / 1.2); }
+    else if (e.shiftKey && e.key === '!') this.fit();
+    else if (e.key === 'Enter' && this.sel.size === 1) { e.preventDefault(); this.startEdit([...this.sel][0]); }
+    else if (ctrl && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      const copies = this.data.nodes.filter((n) => this.sel.has(n.id)).map((n) => ({ ...n, id: newId(), x: n.x + 30, y: n.y + 30 }));
+      this.data.nodes.push(...copies);
+      this.sel = new Set(copies.map((n) => n.id));
+      this.commit();
+      this.render();
+    } else if (e.key.startsWith('Arrow') && this.sel.size) {
+      e.preventDefault();
+      const d = e.shiftKey ? 50 : 10;
+      const [dx, dy] = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+      for (const id of this.sel) { const n = this.byId(id); if (n) { n.x += dx; n.y += dy; } }
+      this.commit();
+      this.render();
+    }
+  }
+}

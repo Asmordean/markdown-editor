@@ -142,6 +142,20 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 - Unsaved drafts (`.temp`) and each computer's `.forgepad/origins.json` never sync. Files over
   the size limit and patterns you leave out (`.git`, `node_modules`…) are skipped.
 
+## Canvas
+
+`.canvas` files are free-form boards in the open [JSON Canvas](https://jsoncanvas.org) format,
+so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (or File › New Canvas).
+
+- Cards hold Markdown text, a vault file (Markdown shows rendered, images show the picture)
+  or a web link. Groups are labelled boxes; moving a group moves the cards inside it.
+- Double-click the board to add a card, double-click a card to edit it (Esc to finish).
+  Drag a card's side dot onto another card for an arrow; double-click an arrow to label it.
+- Card and arrow colours use the six standard canvas colours, listed by name, or any hex colour.
+- Drag the board or use the wheel to move around, Ctrl+wheel to zoom, **Fit** to see everything.
+- Source mode shows the JSON. Undo, saving, version history, sync and secure folders work
+  as for any file. The Outline lists the cards; click one to jump to it.
+
 ## Secure folders
 
 Right-click in the Vault › **New Secure Folder…** (or **Make Folder Secure…** on an existing
@@ -227,6 +241,7 @@ the session lives in localStorage).
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
+| `src/canvas.js` | Canvas board (JSON Canvas) |
 | `src/backup.js` | Sync settings, schedule, status, Browse server, Restore |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |

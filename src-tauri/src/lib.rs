@@ -136,6 +136,30 @@ fn reveal_path(path: String) -> Result<(), String> {
     }
 }
 
+/// Opens a web link in the default browser (http/https only).
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let ok = (url.starts_with("http://") || url.starts_with("https://")) && !url.chars().any(|c| c.is_control() || c == '"');
+    if !ok {
+        return Err("Only web links can be opened.".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // FileProtocolHandler hands the URL to the default browser without a shell.
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Spell-check languages (Hunspell names such as en_CA). Linux only: WebKitGTK takes
 /// them from here. On Windows, WebView2 follows the languages set up in Windows.
 /// An empty list means the system default.
@@ -625,6 +649,7 @@ pub fn run() {
             sync::backup_fetch,
             sync::backup_restore,
             sync::device_name,
+            open_url,
             backup::backup_save_passphrase,
             backup::backup_forget_passphrase,
             backup::backup_has_passphrase,

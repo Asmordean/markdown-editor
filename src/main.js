@@ -10,6 +10,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { unifiedMergeView } from '@codemirror/merge';
 import { diffGutters } from './diffgutter.js';
 import * as SEC from './secure.js';
+import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
@@ -85,7 +86,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
   };
   if (binary) { lang = 'hex'; langLocked = true; tab.langLocked = true; tab.dirty = false; }
   tab.lang = lang || L.detect(path ? tab.name : null);
-  tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : 'source';
+  tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : L.isCanvas(tab.lang) ? (mode || 'rendered') : 'source';
   const langExt = await safeLoad(tab.lang);
   tab.state = createState({
     doc: text.replace(/\r\n?/g, '\n'),
@@ -95,7 +96,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     minimap: settings.minimap,
     spell: settings.spell,
     langId: tab.lang,
-    mode: tab.mode,
+    mode: L.isMarkdown(tab.lang) ? tab.mode : 'source',
     readOnly: binary,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
@@ -147,6 +148,7 @@ function onEditorUpdate(tab, u) {
     viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
   }
   if (u.docChanged) {
+    if (canvasView?.visible) canvasView.load();
     if (!tab.dirty && !tab.binary) { tab.dirty = true; renderTabs(); refreshTitle(); }
     scheduleOutline();
     scheduleSession();
@@ -294,7 +296,10 @@ async function setLanguage(tab, id, lock = true) {
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
-  if (!L.isMarkdown(id) && tab.mode === 'rendered') { tab.mode = 'source'; spec.effects.push(modeConf.reconfigure(modeExtensions('source'))); }
+  if (!L.isMarkdown(id) && tab.mode === 'rendered') {
+    if (!L.isCanvas(id)) tab.mode = 'source';
+    spec.effects.push(modeConf.reconfigure(modeExtensions('source')));
+  }
   if (tab === cur()) view.dispatch(spec); else tab.state = tab.state.update(spec).state;
   if (tab === cur()) { refreshChrome(); refreshOutline(); }
   scheduleSession();
@@ -307,8 +312,9 @@ function reconfigureDocDir(tab) {
 
 function setMode(mode) {
   const tab = cur();
-  if (!tab || !L.isMarkdown(tab.lang) || tab.mode === mode) return;
+  if (!tab || !L.hasRendered(tab.lang) || tab.mode === mode) return;
   tab.mode = mode;
+  if (L.isCanvas(tab.lang)) { refreshChrome(); scheduleSession(); if (mode === 'source') view.focus(); return; }
   view.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)), scrollIntoView: true });
   view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) });
   refreshChrome();
@@ -499,6 +505,7 @@ const commands = {
   'file.history': showVersionHistory,
   'file.backup': () => backupNow(),
   'file.lockSecure': () => lockSecure(),
+  'file.newCanvas': () => newCanvas(),
   'file.backupSettings': openBackupSettings,
   'file.browseServer': () => (settings.backup?.host ? browseServer() : openBackupSettings()),
   'file.compare': compareWithSaved,
@@ -595,7 +602,7 @@ window.addEventListener('keydown', (e) => {
 
 const menus = {
   File: () => [
-    ['New', 'file.new', 'Ctrl+N'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
+    ['New', 'file.new', 'Ctrl+N'], ['New Canvas…', 'file.newCanvas', ''], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
@@ -621,7 +628,7 @@ const menus = {
   Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
-    ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.isMarkdown(cur()?.lang)], '-',
+    ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.hasRendered(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
     ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', settings.minimap], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
@@ -854,20 +861,60 @@ function refreshTitle() {
   $('title-hint').textContent = t.path || t.name + ' · not saved yet';
 }
 
+// ---------------------------------------------------------------- canvas board (.canvas)
+
+let canvasView = null;
+/** Shows the board over the editor when the current tab is a canvas in Rendered mode. */
+function syncCanvas() {
+  const t = cur();
+  const want = !!t && L.isCanvas(t.lang) && t.mode === 'rendered';
+  if (want && !canvasView) {
+    canvasView = new CanvasView(host, {
+      getText: () => view.state.doc.toString(),
+      setText: (text) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }),
+      undo: () => undo(view),
+      redo: () => redo(view),
+      vault: () => settings.vault,
+      openPath: (p) => openPaths([p]),
+      flash,
+      ask: (title, value) => askName(title, value, 'OK')
+    });
+  }
+  if (!canvasView) return;
+  if (want && canvasView.tab !== t) { if (canvasView.visible) canvasView.hide(); canvasView.show(t); }
+  else if (!want && canvasView.visible) canvasView.hide();
+}
+
+async function newCanvas(dir = settings.vault) {
+  if (!settings.vault) return;
+  let name = await askName('New canvas', 'Untitled.canvas', 'Create');
+  if (!name) return;
+  if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
+  if (!/\.canvas$/i.test(name)) name += '.canvas';
+  const path = P.join(dir, name);
+  if (await P.exists(path)) { P.showError(name + ' already exists in this folder.'); return; }
+  try { await SEC.withUnlock(() => P.writeText(path, EMPTY_CANVAS)); } catch (e) { P.showError(String(e)); return; }
+  settings.vaultOpen[dir] = true;
+  await openPaths([path]);
+  refreshVault();
+}
+
 function refreshChrome() {
   const t = cur();
   if (!t) return;
   const isMd = L.isMarkdown(t.lang);
+  const hasR = L.hasRendered(t.lang);
   $('md-tools').hidden = !isMd;
   $('seg-source').classList.toggle('on', t.mode !== 'rendered');
   $('seg-rendered').classList.toggle('on', t.mode === 'rendered');
-  $('seg-rendered').disabled = !isMd;
-  $('seg-source').parentElement.hidden = !isMd;
+  $('seg-rendered').disabled = !hasR;
+  $('seg-source').parentElement.hidden = !hasR;
+  syncCanvas();
   document.querySelector('[data-cmd="view.wrap"]').classList.toggle('on', settings.wrap);
   document.querySelector('[data-cmd="view.whitespace"]').classList.toggle('on', settings.whitespace);
   document.querySelector('[data-cmd="view.sidebar"]').classList.toggle('on', settings.side);
   $('st-lang').textContent = L.displayName(t.lang);
-  $('st-mode').textContent = isMd ? (t.mode === 'rendered' ? 'Rendered · editing' : 'Source mode') : 'Source';
+  $('st-mode').textContent = isMd ? (t.mode === 'rendered' ? 'Rendered · editing' : 'Source mode') : L.isCanvas(t.lang) ? (t.mode === 'rendered' ? 'Canvas' : 'Canvas JSON') : 'Source';
   $('st-eol').textContent = t.eol;
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
@@ -907,6 +954,7 @@ function outlineKeys(items) {
 function refreshOutline() {
   const t = cur();
   if (!t) return;
+  if (L.isCanvas(t.lang)) return refreshCanvasOutline(t);
   outlineItems = buildOutline(view.state, t.lang);
   const isMd = L.isMarkdown(t.lang);
   $('outline-label').textContent = isMd ? 'Outline' : isJson(t.lang) ? 'Keys' : 'Symbols';
@@ -952,6 +1000,30 @@ function refreshOutline() {
   empty.textContent = isMd ? 'No headings yet. Start a line with # to add one.'
     : t.lang === 'txt' ? 'Plain text has no headings. Save as .md to get an outline.' : isJson(t.lang) ? 'No keys found.' : 'No functions found.';
   markActiveOutline();
+}
+
+function refreshCanvasOutline(t) {
+  outlineItems = [];
+  outlineEls = [];
+  $('outline-label').textContent = 'Cards';
+  const list = $('outline-list');
+  list.innerHTML = '';
+  const items = canvasOutline(view.state.doc.toString());
+  for (const o of items) {
+    const b = document.createElement('button');
+    b.className = 'ol lvl' + o.level;
+    b.style.paddingLeft = 4 + (o.level - 1) * 16 + 'px';
+    b.textContent = o.text;
+    b.title = o.text;
+    b.addEventListener('click', () => {
+      if (t.mode !== 'rendered') setMode('rendered');
+      canvasView?.focusNode(o.id);
+    });
+    list.appendChild(b);
+  }
+  const empty = $('outline-empty');
+  empty.hidden = items.length > 0;
+  empty.textContent = 'No cards yet. Double-click the board to add one.';
 }
 
 /** Collapses every entry that has children, or (all = false) expands everything. */
@@ -1126,6 +1198,7 @@ function folderMenu(dir) {
   const isRoot = P.samePath(dir, settings.vault);
   return [
     ['New Note…', () => newVaultNote(dir)],
+    ['New Canvas…', () => newCanvas(dir)],
     ['New Folder…', () => newVaultFolder(dir)],
     ['New Secure Folder…', () => newVaultFolder(dir, true)],
     ...(isRoot ? [] : [['Make Folder Secure…', () => makeFolderSecure(dir)]]),
@@ -1150,6 +1223,7 @@ function vaultFileMenu(path) {
     ['Delete…', () => deleteVaultPath(path, false)],
     '-',
     ['New Note…', () => newVaultNote(dir)],
+    ['New Canvas…', () => newCanvas(dir)],
     ['New Folder…', () => newVaultFolder(dir)],
     '-',
     [P.isWindows ? 'Show in Explorer' : 'Show in file manager', () => P.revealPath(path).catch((e) => P.showError(String(e)))],
