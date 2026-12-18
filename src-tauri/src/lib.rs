@@ -27,11 +27,17 @@ fn read_text(path: String) -> Result<String, String> {
 }
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
+/// The data is flushed to the disk before the rename, so a power cut can't leave
+/// an empty file in its place.
 #[tauri::command]
 fn write_text(path: String, contents: String) -> Result<(), String> {
     ensure_parent(&path)?;
     let tmp = format!("{path}.forgepad-tmp");
-    fs::write(&tmp, contents.as_bytes()).map_err(err(&path))?;
+    {
+        let mut f = fs::File::create(&tmp).map_err(err(&path))?;
+        f.write_all(contents.as_bytes()).map_err(err(&path))?;
+        f.sync_all().map_err(err(&path))?;
+    }
     fs::rename(&tmp, &path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("{path}: {e}")

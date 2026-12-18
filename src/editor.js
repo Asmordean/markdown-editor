@@ -43,7 +43,7 @@ const selectionClass = EditorView.editorAttributes.of((view) =>
 
 const chrome = EditorView.theme({
   '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
+  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: 'var(--ed-lh, 1.6)' },
   '.cm-content': { caretColor: 'var(--ac)', padding: '10px 0' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ac)', borderLeftWidth: '2px' },
   '&.cm-focused': { outline: 'none' },

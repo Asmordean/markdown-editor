@@ -81,6 +81,11 @@ function renderStatus() {
   const el = document.getElementById('st-backup');
   if (!el || !ctx) return;
   const b = cfg();
+  const vb = document.getElementById('side-vault-btn');
+  if (vb) {
+    vb.classList.toggle('remote-on', b.enabled && configured());
+    vb.title = b.enabled && configured() ? `Vault (backed up to ${b.host})` : 'Vault';
+  }
   el.hidden = !b.enabled;
   el.classList.remove('ok', 'bad', 'busy');
   if (!b.enabled) return;

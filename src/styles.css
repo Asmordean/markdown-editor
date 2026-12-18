@@ -54,7 +54,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .side-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 8px; }
 .side-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mu); padding: 2px 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .outline-list { display: flex; flex-direction: column; gap: 1px; }
-.ol { all: unset; box-sizing: border-box; cursor: default; display: block; padding: 5px 8px; border-radius: 5px; font-size: 13px; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ol { all: unset; box-sizing: border-box; cursor: default; display: block; padding: var(--side-pad, 3px) 8px; border-radius: 5px; font-size: 13px; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ol:hover { background: var(--sel); }
 .ol.lvl1 { font-weight: 600; font-size: 13.5px; }
 .ol.active { background: var(--sel); color: var(--ac); }
@@ -72,6 +72,8 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .side-tabs .seg { display: inline-flex; align-items: center; gap: 5px; }
 .side-tabs .si { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .side-tabs .vlt-i { stroke: #3fb950; }
+.side-tabs .vlt-i.remote, .side-tabs .remote-on .vlt-i.local { display: none; }
+.side-tabs .remote-on .vlt-i.remote { display: block; }
 /* Vault drag and drop */
 .ol.drop-target, #vault-label.drop-target { background: color-mix(in srgb, #3fb950 22%, transparent); outline: 1px dashed #3fb950; outline-offset: -1px; }
 .ol.dragging { opacity: .5; }
@@ -127,7 +129,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .cm-diffOld .cm-gutterElement { padding: 0 8px 0 14px; color: var(--mu); opacity: .8; text-align: right; }
 .cm-diffSign .cm-gutterElement { padding: 0 6px 0 2px; font-weight: 700; color: var(--tx); text-align: center; min-width: 1ch; }
 
-.cm-diffStack > div { line-height: 1.6; }
+.cm-diffStack > div { line-height: var(--ed-lh, 1.6); }
 .cm-chunkButtons button { font: 12px var(--ui); border-radius: 4px; border: 1px solid var(--bd); background: var(--ch); color: var(--tx); padding: 1px 8px; margin-right: 4px; }
 
 /* Dialogs */

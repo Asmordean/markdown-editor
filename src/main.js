@@ -40,6 +40,7 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', checkUpdates: true, historyEnabled: false, historyKeep: 5,
+  lineSpacing: 1.6, sideSpacing: 3,
   recent: []
 };
 let configDir = '';
@@ -400,6 +401,9 @@ const fontStack = (name, fallback) => (name ? `"${name.replace(/["\\;{}]/g, '')}
 function applySettings() {
   T.applyTheme(settings.theme);
   const root = document.documentElement.style;
+  root.setProperty('--ed-lh', String(settings.lineSpacing));
+  root.setProperty('--rd-lh', String(+(settings.lineSpacing + 0.1).toFixed(2)));
+  root.setProperty('--side-pad', settings.sideSpacing + 'px');
   root.setProperty('--ed-size', (14 * settings.zoom / 100).toFixed(2) + 'px');
   root.setProperty('--rd-size', (settings.rdSize * settings.zoom / 100).toFixed(2) + 'px');
   root.setProperty('--rd-width', settings.rdFill ? '100%' : settings.rdWidth + 'px');
@@ -419,6 +423,7 @@ function setSetting(k, v) {
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
+  if (k === 'lineSpacing') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
 }

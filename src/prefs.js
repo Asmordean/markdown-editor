@@ -77,6 +77,14 @@ export function openPreferences(s, themes, apply, actions) {
         <p class="hint">Any font installed on your system works. Type its exact name.</p>
       </section>
       <section>
+        <h3>Spacing</h3>
+        <label class="fld"><span>Text line spacing: <b id="ls-val">${s.lineSpacing}</b></span>
+          <input type="range" min="1" max="2.4" step="0.05" data-k="lineSpacing" value="${s.lineSpacing}"></label>
+        <p class="hint">Rendered Markdown uses a little more (this value + 0.1).</p>
+        <label class="fld"><span>Outline and Vault list spacing: <b id="ss-val">${s.sideSpacing} px</b></span>
+          <input type="range" min="0" max="8" step="1" data-k="sideSpacing" value="${s.sideSpacing}"></label>
+      </section>
+      <section>
         <h3>Rendered Markdown</h3>
         <label class="fld"><span>Text font</span><input data-k="proseFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.proseFont)}"></label>
         <label class="fld"><span>Text size (px)</span><input type="number" min="10" max="40" step="0.5" data-k="rdSize" value="${s.rdSize}"></label>
@@ -135,6 +143,8 @@ export function openPreferences(s, themes, apply, actions) {
       let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || inp.type === 'range' ? Number(inp.value) : inp.value;
       if (inp.type === 'number' && (!isFinite(v) || v <= 0)) return;
       apply(k, v);
+      if (k === 'lineSpacing') m.el.querySelector('#ls-val').textContent = v;
+      if (k === 'sideSpacing') m.el.querySelector('#ss-val').textContent = v + ' px';
       if (k === 'rdWidth' || k === 'rdFill') {
         const range = m.el.querySelector('[data-k=rdWidth]');
         range.disabled = s.rdFill;
