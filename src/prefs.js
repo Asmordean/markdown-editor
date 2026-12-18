@@ -112,9 +112,9 @@ export function openPreferences(s, themes, apply, actions) {
         <div class="row"><button class="bt" data-act="checkUpdates">Check now</button></div>
       </section>
       <section>
-        <h3>Backup</h3>
-        <p class="hint">${s.backup?.enabled ? `Backing up the vault to <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Copy your vault to your own server over SSH (SFTP).'}</p>
-        <div class="row"><button class="bt" data-act="backupSettings">Backup settings…</button></div>
+        <h3>Sync</h3>
+        <p class="hint">${s.backup?.enabled ? `Syncing the vault with <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Keep your vault in step with your own server over SSH (SFTP), for every computer you use.'}</p>
+        <div class="row"><button class="bt" data-act="backupSettings">Sync settings…</button></div>
       </section>
       <section>
         <h3>Vault</h3>

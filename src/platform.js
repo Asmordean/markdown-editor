@@ -291,9 +291,9 @@ export async function backupTest(config, passphrase) {
   if (!isTauri) needApp();
   return invoke('backup_test', { config, passphrase: passphrase || null });
 }
-export async function backupRun(config, vault, stateDir, passphrase, full = false) {
+export async function backupRun(config, vault, stateDir, passphrase, full = false, device, closing = false) {
   if (!isTauri) needApp();
-  return invoke('backup_run', { config, vault, stateDir, passphrase: passphrase || null, full });
+  return invoke('backup_run', { config, vault, stateDir, passphrase: passphrase || null, full, device, closing });
 }
 export async function savePassphrase(config, passphrase) {
   if (!isTauri) needApp();
@@ -338,3 +338,16 @@ export async function makeSecureDir(path) {
 }
 export async function secureFix(path) { return isTauri ? invoke('secure_fix', { path }) : 0; }
 export async function isSecure(path) { return isTauri ? invoke('is_secure', { path }) : fakeSecure(path); }
+export async function backupListRemote(config, passphrase) {
+  if (!isTauri) needApp();
+  return invoke('backup_list_remote', { config, passphrase: passphrase || null });
+}
+export async function backupFetch(config, passphrase, rel, trashed = false) {
+  if (!isTauri) needApp();
+  return invoke('backup_fetch', { config, passphrase: passphrase || null, rel, trashed });
+}
+export async function backupRestore(config, passphrase, dest, rels, trashed = false, all = false) {
+  if (!isTauri) needApp();
+  return invoke('backup_restore', { config, passphrase: passphrase || null, dest, rels, trashed, all });
+}
+export async function deviceName() { return isTauri ? invoke('device_name') : 'this browser'; }

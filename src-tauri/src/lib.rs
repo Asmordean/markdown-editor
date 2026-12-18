@@ -1,5 +1,6 @@
 mod backup;
 mod secure;
+mod sync;
 use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
@@ -619,7 +620,11 @@ pub fn run() {
             copy_file,
             open_file,
             backup::backup_test,
-            backup::backup_run,
+            sync::backup_run,
+            sync::backup_list_remote,
+            sync::backup_fetch,
+            sync::backup_restore,
+            sync::device_name,
             backup::backup_save_passphrase,
             backup::backup_forget_passphrase,
             backup::backup_has_passphrase,

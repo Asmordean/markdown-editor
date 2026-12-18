@@ -1,7 +1,8 @@
-// Vault backup to the user's own server over SFTP (SSH key login).
-// The Rust side (src-tauri/src/backup.rs) does the transfer and keeps a manifest
-// so only changed files are sent. This file holds the settings dialog, the
-// schedule, the status-bar indicator and the passphrase / host key prompts.
+// Vault sync with the user's own server over SFTP (SSH key login).
+// The Rust side (src-tauri/src/sync.rs) compares this computer, the server and
+// what they last agreed on, then uploads, downloads or keeps both copies of a
+// file changed in two places. This file holds the settings dialog, the schedule,
+// the status bar, Browse server / Restore, and the passphrase / host key prompts.
 import * as P from './platform.js';
 import { modal } from './prefs.js';
 
@@ -16,11 +17,13 @@ export const BACKUP_DEFAULTS = {
   exclude: ['.git', 'node_modules', '*.tmp', '~$*'],
   mirrorDeletes: false,
   savePass: false,        // passphrase kept in the OS keychain
-  last: null              // { time, ok, msg }
+  last: null,             // { time, ok, msg }
+  deviceId: '',           // random id for this computer
+  others: []              // other computers seen on the server: { name, lastSync, open }
 };
 
 const SCHEDULES = [
-  ['save', 'A minute after you save a file in the vault'],
+  ['save', 'A minute after you save, and when ForgePad gets focus'],
   ['15', 'Every 15 minutes'],
   ['60', 'Every hour'],
   ['1440', 'Once a day'],
@@ -29,7 +32,8 @@ const SCHEDULES = [
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let ctx;               // { settings, configDir(), saveSettings(), flash(msg) }
+let ctx;               // { settings, configDir(), saveSettings(), flash(msg), afterSync(paths), setVault(dir) }
+let deviceName = 'this computer';
 let sessionPass = '';  // passphrase typed this session (not saved unless asked)
 let running = null;    // promise of the backup in progress
 let saveTimer = null;
@@ -42,13 +46,25 @@ const configured = () => { const b = cfg(); return !!(b.host && b.user && b.keyP
 const wire = (b = cfg()) => ({
   host: b.host.trim(), port: Number(b.port) || 22, user: b.user.trim(), keyPath: b.keyPath.trim(),
   remoteDir: b.remoteDir.trim(), hostKey: b.hostKey, maxFileMb: Number(b.maxFileMb) || 0,
-  includeTemp: b.includeTemp, includeHistory: b.includeHistory,
-  exclude: b.exclude.map((s) => s.trim()).filter(Boolean), mirrorDeletes: b.mirrorDeletes
+  includeTemp: false, includeHistory: b.includeHistory,
+  exclude: b.exclude.map((s) => s.trim()).filter(Boolean), mirrorDeletes: false
 });
+const two = (n) => String(n).padStart(2, '0');
+const stampNow = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
+const device = () => ({ id: cfg().deviceId, name: deviceName, stamp: stampNow() });
 
 export function initBackup(c) {
   ctx = c;
   ctx.settings.backup = { ...BACKUP_DEFAULTS, ...(ctx.settings.backup || {}) };
+  if (!cfg().deviceId) { cfg().deviceId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); ctx.saveSettings(); }
+  P.deviceName().then((n) => { deviceName = n; }).catch(() => {});
+  // Pick up changes made on another computer: shortly after start, and when the window
+  // comes back into focus after a while away.
+  setTimeout(() => { if (cfg().enabled && configured()) backupNow({ quiet: true }); }, 8000);
+  window.addEventListener('focus', () => {
+    const b = cfg();
+    if (b.enabled && configured() && b.schedule !== 'manual' && Date.now() - lastRunAt > 2 * 60 * 1000) backupNow({ quiet: true });
+  });
   P.onBackupProgress((p) => {
     progressText = p.total && p.done < p.total ? `Backing up ${p.done + 1}/${p.total}` : '';
     renderStatus();
@@ -84,7 +100,7 @@ function renderStatus() {
   const vb = document.getElementById('side-vault-btn');
   if (vb) {
     vb.classList.toggle('remote-on', b.enabled && configured());
-    vb.title = b.enabled && configured() ? `Vault (backed up to ${b.host})` : 'Vault';
+    vb.title = b.enabled && configured() ? `Vault (synced with ${b.host})` : 'Vault';
   }
   el.hidden = !b.enabled;
   el.classList.remove('ok', 'bad', 'busy');
@@ -96,15 +112,18 @@ function renderStatus() {
     return;
   }
   const l = b.last;
-  if (!l) { el.textContent = 'Not backed up yet'; el.title = 'Click to back up now'; return; }
+  const other = (b.others || []).find((o) => o.open && Date.now() / 1000 - o.lastSync < 30 * 60);
+  if (!l) { el.textContent = 'Not synced yet'; el.title = 'Click for sync settings'; return; }
   const when = new Date(l.time);
   const today = new Date().toDateString() === when.toDateString();
   const t = when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const d = today ? t : when.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + t;
   el.classList.add(l.ok ? 'ok' : 'bad');
-  el.textContent = l.ok ? `Backed up ${d}` : 'Backup failed';
-  el.title = (l.ok ? `Last backup ${when.toLocaleString()} to ${b.host}` : `Backup failed ${when.toLocaleString()}`) +
-    (l.msg ? '\n' + l.msg : '') + '\n\nClick for backup settings.';
+  el.textContent = (l.ok ? `Synced ${d}` : 'Sync failed') + (other ? ` · also open on ${other.name}` : '');
+  el.title = (l.ok ? `Last sync ${when.toLocaleString()} with ${b.host}` : `Sync failed ${when.toLocaleString()}`) +
+    (l.msg ? '\n' + l.msg : '') +
+    (other ? `\n\nForgePad is also open on ${other.name} (synced ${new Date(other.lastSync * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}). Both stay in step; a file changed on both gets a second copy instead of being overwritten.` : '') +
+    '\n\nClick for sync settings.';
 }
 
 function record(ok, msg) {
@@ -115,11 +134,15 @@ function record(ok, msg) {
 
 // ---------------------------------------------------------------- running
 
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function summary(r) {
   const parts = [];
-  if (r.uploaded) parts.push(`${r.uploaded} file${r.uploaded === 1 ? '' : 's'} sent (${fmtBytes(r.bytes)})`);
-  else parts.push('No changes to send');
-  if (r.deleted) parts.push(`${r.deleted} removed from the server`);
+  if (r.uploaded) parts.push(`${plural(r.uploaded, 'file')} sent`);
+  if (r.downloaded) parts.push(`${plural(r.downloaded, 'file')} received`);
+  if (!r.uploaded && !r.downloaded && !r.deletedHere && !r.deletedThere) parts.push('Everything was already in step');
+  if (r.deletedThere) parts.push(`${r.deletedThere} moved to the server’s trash`);
+  if (r.deletedHere) parts.push(`${r.deletedHere} deleted on another computer (moved to this computer’s ${P.isWindows ? 'Recycle Bin' : 'Trash'})`);
+  if (r.conflicts.length) parts.push(`${plural(r.conflicts.length, 'file')} changed on two computers, so both copies were kept: ${r.conflicts.slice(0, 3).join(', ')}`);
   if (r.tooBig.length) parts.push(`${r.tooBig.length} skipped for size: ${r.tooBig.slice(0, 5).join(', ')}${r.tooBig.length > 5 ? '…' : ''}`);
   if (r.errors.length) parts.push(`${r.errors.length} failed: ${r.errors.slice(0, 3).join('; ')}`);
   return parts.join('. ') + '.';
@@ -142,16 +165,28 @@ export function backupNow({ full = false, quiet = false, exiting = false } = {})
   running = (async () => {
     renderStatus();
     try {
-      const r = await withPrompts(quiet, (pass) => P.backupRun(wire(), ctx.settings.vault, ctx.configDir(), pass, full));
+      const r = await withPrompts(quiet, (pass) => P.backupRun(wire(), ctx.settings.vault, ctx.configDir(), pass, full, device(), exiting));
       if (!r) return false;
       if (r.hostKey && !b.hostKey) b.hostKey = r.hostKey;
+      b.others = r.others || [];
       record(!r.errors.length, summary(r));
-      if (!quiet) P.showInfo('Backup finished.\n\n' + summary(r));
-      else if (!exiting && (r.uploaded || r.errors.length)) ctx.flash(r.errors.length ? 'Backup finished with errors' : `Backed up ${r.uploaded} file${r.uploaded === 1 ? '' : 's'}`);
+      if (r.changedHere.length) ctx.afterSync?.(r.changedHere);
+      if (!quiet) P.showInfo('Sync finished.\n\n' + summary(r));
+      else if (r.conflicts.length && !exiting) P.showInfo(summary(r));
+      else if (!exiting && (r.uploaded || r.downloaded || r.errors.length)) {
+        ctx.flash(r.errors.length ? 'Sync finished with errors' : [r.uploaded && `sent ${r.uploaded}`, r.downloaded && `received ${r.downloaded}`].filter(Boolean).join(', ').replace(/^./, (c) => 'Synced: ' + c));
+      }
       return true;
     } catch (e) {
-      record(false, String(e));
-      if (!quiet) P.showError('The backup did not finish.\n\n' + friendly(String(e)));
+      const msg = String(e);
+      if (msg.startsWith('BUSY:')) {
+        // Another computer is syncing right now; try again shortly.
+        if (!exiting) setTimeout(() => backupNow({ quiet: true }), 45 * 1000);
+        if (!quiet) P.showInfo(`${msg.slice(5)} is syncing with the server right now. ForgePad will try again in a minute.`);
+        return false;
+      }
+      record(false, msg);
+      if (!quiet) P.showError('The sync did not finish.\n\n' + friendly(msg));
       return false;
     } finally {
       running = null;
@@ -166,7 +201,7 @@ export function backupNow({ full = false, quiet = false, exiting = false } = {})
 function friendly(e) {
   if (e.startsWith('HOSTKEY_CHANGED:')) return 'The server’s identity has changed (' + e.slice(16) + '). See Backup settings.';
   if (e.startsWith('HOSTKEY_UNKNOWN:')) return 'The server has not been trusted yet. Open Backup settings and press Test connection.';
-  if (e === 'PASSPHRASE_NEEDED') return 'The key needs its passphrase. Back up from File › Back up vault now to type it.';
+  if (e === 'PASSPHRASE_NEEDED') return 'The key needs its passphrase. Choose File › Sync vault now to type it.';
   if (e.startsWith('PASSPHRASE_WRONG')) return 'The passphrase for the key was not accepted.';
   return e;
 }
@@ -241,7 +276,7 @@ export async function backupOnExit(seconds = 30) {
   if (!b?.enabled || !b.onExit || !configured()) return;
   const veil = document.createElement('div');
   veil.className = 'modal-wrap';
-  veil.innerHTML = '<div class="modal backup-exit"><h2>Backing up your vault…</h2><p class="bx-msg">Sending changes to the server before ForgePad closes.</p><div class="modal-actions"><button class="bt">Skip</button></div></div>';
+  veil.innerHTML = '<div class="modal backup-exit"><h2>Syncing your vault…</h2><p class="bx-msg">Sending changes to the server before ForgePad closes.</p><div class="modal-actions"><button class="bt">Skip</button></div></div>';
   let skip;
   const skipped = new Promise((r) => { skip = r; });
   veil.querySelector('button').onclick = () => skip();
@@ -260,10 +295,10 @@ export function openBackupSettings() {
   const keyHint = P.isWindows ? 'C:\\Users\\you\\.ssh\\id_ed25519' : '~/.ssh/id_ed25519';
   const store = P.isWindows ? 'Windows Credential Manager' : 'the system keyring (Secret Service)';
   const m = modal(`
-    <h2>Vault backup (SFTP)</h2>
-    <p class="hint">Copies your vault to a folder on your own server over SSH. Only files that changed since the last backup are sent.</p>
+    <h2>Vault sync (SFTP)</h2>
+    <p class="hint">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>
     <div class="prefs">
-      <label class="chk"><input type="checkbox" data-b="enabled"${b.enabled ? ' checked' : ''}> Back up the vault automatically</label>
+      <label class="chk"><input type="checkbox" data-b="enabled"${b.enabled ? ' checked' : ''}> Sync the vault automatically</label>
       <section>
         <h3>Server</h3>
         <div class="row2">
@@ -282,30 +317,31 @@ export function openBackupSettings() {
       <section>
         <h3>When</h3>
         <label class="fld"><span>Back up</span><select data-b="schedule">${sched}</select></label>
-        <label class="chk"><input type="checkbox" data-b="onExit"${b.onExit ? ' checked' : ''}> Also back up when ForgePad closes (up to 30 seconds)</label>
+        <label class="chk"><input type="checkbox" data-b="onExit"${b.onExit ? ' checked' : ''}> Also sync when ForgePad closes (up to 30 seconds)</label>
       </section>
       <section>
         <h3>What</h3>
         <label class="fld"><span>Skip files larger than</span><span class="inline"><input type="number" min="0" step="1" data-b="maxFileMb" value="${esc(b.maxFileMb)}"> MB (0 = no limit)</span></label>
-        <label class="chk"><input type="checkbox" data-b="includeTemp"${b.includeTemp ? ' checked' : ''}> <span>Include unsaved notes (<code>.temp</code>)</span></label>
         <label class="chk"><input type="checkbox" data-b="includeHistory"${b.includeHistory ? ' checked' : ''}> <span>Include version history (<code>.versionhistory</code>)</span></label>
+        <p class="hint">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
         <label class="fld"><span>Leave out (one per line; * and ? work, a name matches files and folders anywhere)</span><textarea data-b="exclude" rows="4" spellcheck="false">${esc(b.exclude.join('\n'))}</textarea></label>
-        <label class="chk"><input type="checkbox" data-b="mirrorDeletes"${b.mirrorDeletes ? ' checked' : ''}> When a file is deleted from the vault, delete the server copy too</label>
-        <p class="hint">Off keeps everything ever backed up on the server, which is safer if a file is deleted by mistake.</p>
+        <p class="hint">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Browse server.</p>
       </section>
       <p class="hint" id="bk-last"></p>
     </div>
     <div class="modal-actions">
       <button class="bt" id="bk-test">Test connection</button>
-      <button class="bt" id="bk-full" title="Send every file again, even unchanged ones">Full re-upload</button>
-      <button class="bt" id="bk-now">Back up now</button>
+      <button class="bt" id="bk-browse-srv">Browse server…</button>
+      <button class="bt" id="bk-restore">Restore vault…</button>
+      <button class="bt" id="bk-full" title="Compare every file by content, not just the ones that look changed">Check all files</button>
+      <button class="bt" id="bk-now">Sync now</button>
       <button class="bt primary" id="bk-done">Done</button>
     </div>`);
   const $ = (s) => m.el.querySelector(s);
   const busy = (on) => m.el.querySelectorAll('.modal-actions .bt').forEach((x) => { x.disabled = on; });
   const showLast = () => {
     const l = cfg().last;
-    $('#bk-last').textContent = l ? `Last backup ${new Date(l.time).toLocaleString()}: ${l.ok ? '' : 'failed. '}${friendly(l.msg || '')}` : '';
+    $('#bk-last').textContent = l ? `Last sync ${new Date(l.time).toLocaleString()}: ${l.ok ? '' : 'failed. '}${friendly(l.msg || '')}` : '';
   };
   showLast();
   const showFp = () => {
@@ -366,7 +402,7 @@ export function openBackupSettings() {
     $('#bk-test').textContent = 'Connecting…';
     try {
       const fp = await withPrompts(false, (pass) => P.backupTest(wire(), pass));
-      if (fp) { showFp(); P.showInfo(`Connected to ${b.host} and the folder “${b.remoteDir || 'ForgePad-vault'}” is ready.`); }
+      if (fp) { showFp(); P.showInfo(`Connected to ${b.host} and the folder “${b.remoteDir || 'ForgePad-vault'}” is ready.\n\nThis computer is “${deviceName}”.`); }
     } catch (err) { P.showError('Could not connect.\n\n' + friendly(String(err))); }
     $('#bk-test').textContent = 'Test connection';
     busy(false);
@@ -379,7 +415,78 @@ export function openBackupSettings() {
     busy(false);
   };
   $('#bk-now').onclick = () => go(false);
+  $('#bk-browse-srv').onclick = () => { if (configured()) browseServer(); else P.showInfo('Fill in the server, user name and key file first.'); };
+  $('#bk-restore').onclick = () => { if (configured()) restoreAll(); else P.showInfo('Fill in the server, user name and key file first.'); };
   $('#bk-full').onclick = () => go(true);
   $('#bk-done').onclick = m.close;
   if (configured()) P.hasPassphrase(wire()).then((has) => { b.savePass = has; $('#bk-savepass').checked = has; ctx.saveSettings(); }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- browse server / restore
+
+/** Lists what's on the server (and in its trash); open a read-only copy or restore files. */
+export async function browseServer() {
+  let list;
+  try { list = await withPrompts(false, (pass) => P.backupListRemote(wire(), pass)); }
+  catch (e) { P.showError('Could not read the server.\n\n' + friendly(String(e))); return; }
+  if (!list) return;
+  const m = modal(`
+    <h2>Files on ${esc(cfg().host)}</h2>
+    <div class="srv-bar"><input id="srv-q" placeholder="Filter…" spellcheck="false">
+      <label class="chk"><input type="checkbox" id="srv-trash"> <span>Show deleted files (server trash)</span></label></div>
+    <div class="srv-list" id="srv-list"></div>
+    <div class="modal-actions"><span class="hint" id="srv-count"></span><button class="bt" id="srv-done">Close</button></div>`);
+  m.el.querySelector('.modal').classList.add('wide');
+  const $ = (q) => m.el.querySelector(q);
+  const fmtWhen = (t) => (t ? new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
+  const render = () => {
+    const q = $('#srv-q').value.toLowerCase();
+    const trash = $('#srv-trash').checked;
+    const rows = list.filter((f) => f.trashed === trash && f.rel.toLowerCase().includes(q)).sort((a, b) => a.rel.localeCompare(b.rel));
+    $('#srv-count').textContent = `${rows.length} file${rows.length === 1 ? '' : 's'}`;
+    const box = $('#srv-list');
+    box.innerHTML = '';
+    for (const f of rows.slice(0, 2000)) {
+      const row = box.appendChild(document.createElement('div'));
+      row.className = 'srv-row';
+      row.innerHTML = '<span class="srv-name"></span><span class="srv-meta"></span><button class="bt sm" data-a="open">Open copy</button><button class="bt sm" data-a="restore">Restore</button>';
+      row.querySelector('.srv-name').textContent = f.rel;
+      row.querySelector('.srv-meta').textContent = [fmtBytes(f.size), fmtWhen(f.time), f.by].filter(Boolean).join(' · ');
+      row.querySelector('[data-a=open]').onclick = async () => {
+        try {
+          const text = await withPrompts(false, (pass) => P.backupFetch(wire(), pass, f.rel, f.trashed));
+          if (text != null) ctx.openText(f.rel.split('/').pop() + ' (server copy)', text);
+        } catch (e) {
+          if (String(e).includes('SECURE_LOCKED')) P.showInfo('That file is in a secure folder. Unlock secure folders first (open any file in one), then try again.');
+          else P.showError(String(e));
+        }
+      };
+      row.querySelector('[data-a=restore]').onclick = async () => {
+        const where = f.rel;
+        if (!(await P.confirm(`Restore “${where}” from the server into your vault?\n\nIf the vault has a file by that name, it goes to the ${P.isWindows ? 'Recycle Bin' : 'Trash'} first.`, 'Restore'))) return;
+        try {
+          const done = await withPrompts(false, (pass) => P.backupRestore(wire(), pass, ctx.settings.vault, [f.rel], f.trashed));
+          if (done) { ctx.afterSync?.(done); ctx.flash(`Restored ${where}`); }
+        } catch (e) { P.showError('Could not restore.\n\n' + e); }
+      };
+    }
+  };
+  $('#srv-q').addEventListener('input', render);
+  $('#srv-trash').addEventListener('change', render);
+  $('#srv-done').onclick = m.close;
+  render();
+}
+
+/** Downloads the whole vault from the server into a folder, then offers to use it. */
+export async function restoreAll() {
+  const dir = await P.pickFolder();
+  if (!dir) return;
+  if (!(await P.confirm(`Download every file from ${cfg().host} into\n${dir}?\n\nFiles already in that folder with the same names are replaced.`, 'Restore'))) return;
+  ctx.flash('Restoring from the server…');
+  let done;
+  try { done = await withPrompts(false, (pass) => P.backupRestore(wire(), pass, dir, [], false, true)); }
+  catch (e) { P.showError('The restore did not finish.\n\n' + friendly(String(e))); return; }
+  if (!done) return;
+  if (P.samePath(dir, ctx.settings.vault)) { ctx.afterSync?.(done); P.showInfo(`Restored ${plural(done.length, 'file')} into the vault.`); return; }
+  if (await P.confirm(`Restored ${plural(done.length, 'file')}.\n\nUse ${dir} as your vault now?`, 'Use as vault')) ctx.setVault(dir);
 }

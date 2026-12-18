@@ -240,3 +240,15 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 /* secure folders */
 .lock-i { width: 11px; height: 11px; fill: none; stroke: #e3b341; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; margin-left: 5px; vertical-align: -1px; }
 .tab .lock-i { margin: 0 2px 0 4px; }
+
+/* browse server */
+.modal.wide { width: 820px; }
+.srv-bar { display: flex; gap: 12px; align-items: center; }
+.srv-bar input#srv-q { flex: 1; padding: 7px 9px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: inherit; }
+.srv-list { margin-top: 10px; max-height: 55vh; overflow: auto; border: 1px solid var(--bd); border-radius: 8px; }
+.srv-row { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--bd); }
+.srv-row:last-child { border-bottom: 0; }
+.srv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+.srv-meta { color: var(--mu); font-size: 12px; white-space: nowrap; }
+.bt.sm { padding: 3px 8px; font-size: 12px; }
+.modal-actions .hint { margin-right: auto; align-self: center; }

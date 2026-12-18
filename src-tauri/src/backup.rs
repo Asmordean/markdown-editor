@@ -6,7 +6,7 @@
 // The server's host key is checked against the fingerprint the user trusted on first use.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -15,14 +15,12 @@ use std::time::{Duration, UNIX_EPOCH};
 use russh::client;
 use russh::keys::{load_secret_key, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
-use russh_sftp::protocol::OpenFlags;
-use tauri::{AppHandle, Emitter};
-use tokio::io::AsyncWriteExt;
 
 const KEYRING_SERVICE: &str = "ForgePad backup";
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // includeTemp / mirrorDeletes are from the one-way backup; old settings may still have them
 pub struct BackupConfig {
     pub host: String,
     #[serde(default = "default_port")]
@@ -55,33 +53,19 @@ fn yes() -> bool {
     true
 }
 
-#[derive(Serialize, Default, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupResult {
-    pub uploaded: usize,
-    pub unchanged: usize,
-    pub deleted: usize,
-    pub bytes: u64,
-    pub too_big: Vec<String>,
-    pub errors: Vec<String>,
-    pub host_key: String,
-}
-
 #[derive(Serialize, Clone)]
-struct Progress {
-    done: usize,
-    total: usize,
-    file: String,
+pub(crate) struct Progress {
+    pub(crate) done: usize,
+    pub(crate) total: usize,
+    pub(crate) file: String,
 }
 
-/// What was last uploaded: relative path -> (size, modified ms).
-type Manifest = BTreeMap<String, (u64, u64)>;
 
 impl BackupConfig {
     fn account(&self) -> String {
         format!("{}@{}:{} {}", self.user, self.host, self.port, self.key_path)
     }
-    fn remote_root(&self) -> String {
+    pub(crate) fn remote_root(&self) -> String {
         // SFTP paths without a leading / are relative to the home folder, so "~/x" means "x".
         let d = self.remote_dir.trim().trim_end_matches('/');
         match d {
@@ -166,7 +150,7 @@ fn expand_home(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-async fn connect(cfg: &BackupConfig, passphrase: Option<String>) -> Result<(SftpSession, String), String> {
+pub(crate) async fn connect(cfg: &BackupConfig, passphrase: Option<String>) -> Result<(SftpSession, String), String> {
     if cfg.host.trim().is_empty() || cfg.user.trim().is_empty() || cfg.key_path.trim().is_empty() {
         return Err("Fill in the server, user name and key file first.".into());
     }
@@ -225,7 +209,7 @@ async fn connect(cfg: &BackupConfig, passphrase: Option<String>) -> Result<(Sftp
     Ok((sftp, fp))
 }
 
-async fn ensure_dir(sftp: &SftpSession, dir: &str, made: &mut HashSet<String>) -> Result<(), String> {
+pub(crate) async fn ensure_dir(sftp: &SftpSession, dir: &str, made: &mut HashSet<String>) -> Result<(), String> {
     if dir.is_empty() || made.contains(dir) {
         return Ok(());
     }
@@ -265,7 +249,7 @@ pub async fn backup_test(config: BackupConfig, passphrase: Option<String>) -> Re
 
 // ------------------------------------------------------------------ choosing files
 
-fn glob_to_regex(p: &str) -> Option<regex::Regex> {
+pub(crate) fn glob_to_regex(p: &str) -> Option<regex::Regex> {
     let mut r = String::from("^");
     for c in p.chars() {
         match c {
@@ -278,14 +262,14 @@ fn glob_to_regex(p: &str) -> Option<regex::Regex> {
     regex::RegexBuilder::new(&r).case_insensitive(true).build().ok()
 }
 
-struct Rules {
-    pats: Vec<regex::Regex>,
-    include_temp: bool,
-    include_history: bool,
+pub(crate) struct Rules {
+    pub(crate) pats: Vec<regex::Regex>,
+    pub(crate) include_temp: bool,
+    pub(crate) include_history: bool,
 }
 
 impl Rules {
-    fn skip(&self, name: &str, is_dir: bool, depth: usize) -> bool {
+    pub(crate) fn skip(&self, name: &str, is_dir: bool, depth: usize) -> bool {
         if name.ends_with(".forgepad-tmp") || name.ends_with(".forgenotes-tmp") {
             return true;
         }
@@ -301,12 +285,12 @@ impl Rules {
     }
 }
 
-fn mtime_ms(m: &fs::Metadata) -> u64 {
+pub(crate) fn mtime_ms(m: &fs::Metadata) -> u64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// (relative path with '/', absolute path, size, modified ms)
-fn collect(root: &Path, dir: &Path, rel: &str, rules: &Rules, depth: usize, out: &mut Vec<(String, PathBuf, u64, u64)>) {
+pub(crate) fn collect(root: &Path, dir: &Path, rel: &str, rules: &Rules, depth: usize, out: &mut Vec<(String, PathBuf, u64, u64)>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.filter_map(|e| e.ok()) {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -326,23 +310,8 @@ fn collect(root: &Path, dir: &Path, rel: &str, rules: &Rules, depth: usize, out:
     }
 }
 
-fn load_manifest(path: &Path) -> Manifest {
-    fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
-}
-fn save_manifest(path: &Path, m: &Manifest) {
-    if let Some(d) = path.parent() {
-        let _ = fs::create_dir_all(d);
-    }
-    if let Ok(s) = serde_json::to_string(m) {
-        let tmp = path.with_extension("tmp");
-        if fs::write(&tmp, s).is_ok() {
-            let _ = fs::rename(&tmp, path);
-        }
-    }
-}
-
 /// One manifest per vault + server + folder, so switching targets starts afresh.
-fn manifest_path(state_dir: &str, vault: &str, cfg: &BackupConfig) -> PathBuf {
+pub(crate) fn manifest_path(state_dir: &str, vault: &str, cfg: &BackupConfig) -> PathBuf {
     let id = format!("{vault}|{}|{}|{}|{}", cfg.host, cfg.port, cfg.user, cfg.remote_root());
     let mut h: u64 = 0xcbf29ce484222325;
     for b in id.bytes() {
@@ -352,148 +321,6 @@ fn manifest_path(state_dir: &str, vault: &str, cfg: &BackupConfig) -> PathBuf {
     Path::new(state_dir).join("backup").join(format!("{h:016x}.json"))
 }
 
-async fn upload(sftp: &SftpSession, local: &Path, remote: &str) -> Result<(), String> {
-    let data = tokio::task::spawn_blocking({
-        let p = local.to_path_buf();
-        move || fs::read(p)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{}: {e}", local.display()))?;
-    let tmp = format!("{remote}.forgepad-upload");
-    let mut f = sftp
-        .open_with_flags(tmp.clone(), OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE)
-        .await
-        .map_err(|e| format!("{remote}: {e}"))?;
-    for chunk in data.chunks(32 * 1024) {
-        f.write_all(chunk).await.map_err(|e| format!("{remote}: {e}"))?;
-    }
-    f.shutdown().await.map_err(|e| format!("{remote}: {e}"))?;
-    drop(f);
-    // SFTP v3 rename won't replace an existing file, so remove the old copy first.
-    if sftp.try_exists(remote.to_string()).await.unwrap_or(false) {
-        let _ = sftp.remove_file(remote.to_string()).await;
-    }
-    sftp.rename(tmp, remote.to_string()).await.map_err(|e| format!("{remote}: {e}"))
-}
-
-/// Backs up the vault. `state_dir` is the app's config folder (holds the manifest).
-#[tauri::command]
-pub async fn backup_run(
-    app: AppHandle,
-    config: BackupConfig,
-    vault: String,
-    state_dir: String,
-    passphrase: Option<String>,
-    full: Option<bool>,
-) -> Result<BackupResult, String> {
-    run(config, vault, state_dir, passphrase, full.unwrap_or(false), |p| {
-        let _ = app.emit("backup-progress", p);
-    })
-    .await
-}
-
-async fn run(
-    config: BackupConfig,
-    vault: String,
-    state_dir: String,
-    passphrase: Option<String>,
-    full: bool,
-    progress: impl Fn(Progress),
-) -> Result<BackupResult, String> {
-    let rules = Rules {
-        pats: config.exclude.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).filter_map(glob_to_regex).collect(),
-        include_temp: config.include_temp,
-        include_history: config.include_history,
-    };
-    let root = PathBuf::from(&vault);
-    if !root.is_dir() {
-        return Err(format!("The vault folder {vault} is missing."));
-    }
-    let files = tokio::task::spawn_blocking({
-        let root = root.clone();
-        move || {
-            let mut out = Vec::new();
-            collect(&root, &root, "", &rules, 0, &mut out);
-            out
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let mpath = manifest_path(&state_dir, &vault, &config);
-    let mut manifest = if full { Manifest::new() } else { load_manifest(&mpath) };
-    let limit = if config.max_file_mb > 0.0 { (config.max_file_mb * 1024.0 * 1024.0) as u64 } else { u64::MAX };
-
-    let mut res = BackupResult::default();
-    let mut todo = Vec::new();
-    for (rel, abs, size, mt) in &files {
-        if *size > limit {
-            res.too_big.push(rel.clone());
-        } else if manifest.get(rel) == Some(&(*size, *mt)) {
-            res.unchanged += 1;
-        } else {
-            todo.push((rel.clone(), abs.clone(), *size, *mt));
-        }
-    }
-    let present: HashSet<&str> = files.iter().map(|f| f.0.as_str()).collect();
-    let gone: Vec<String> = manifest.keys().filter(|k| !present.contains(k.as_str())).cloned().collect();
-    if todo.is_empty() && (gone.is_empty() || !config.mirror_deletes) {
-        for k in &gone {
-            manifest.remove(k);
-        }
-        save_manifest(&mpath, &manifest);
-        res.host_key = config.host_key.clone();
-        return Ok(res);
-    }
-
-    let (sftp, fp) = connect(&config, passphrase).await?;
-    res.host_key = fp;
-    let base = config.remote_root();
-    let mut made = HashSet::new();
-    ensure_dir(&sftp, &base, &mut made).await?;
-    let total = todo.len();
-    for (i, (rel, abs, size, mt)) in todo.into_iter().enumerate() {
-        progress(Progress { done: i, total, file: rel.clone() });
-        let remote = format!("{base}/{rel}");
-        if let Some(d) = remote.rsplit_once('/').map(|(d, _)| d.to_string()) {
-            if let Err(e) = ensure_dir(&sftp, &d, &mut made).await {
-                res.errors.push(e);
-                continue;
-            }
-        }
-        match upload(&sftp, &abs, &remote).await {
-            Ok(()) => {
-                res.uploaded += 1;
-                res.bytes += size;
-                manifest.insert(rel, (size, mt));
-                if res.uploaded % 25 == 0 {
-                    save_manifest(&mpath, &manifest);
-                }
-            }
-            Err(e) => res.errors.push(e),
-        }
-    }
-    for k in gone {
-        if config.mirror_deletes {
-            match sftp.remove_file(format!("{base}/{k}")).await {
-                Ok(()) => res.deleted += 1,
-                Err(e) => {
-                    // Already gone on the server is fine.
-                    if sftp.try_exists(format!("{base}/{k}")).await.unwrap_or(true) {
-                        res.errors.push(format!("{k}: {e}"));
-                        continue;
-                    }
-                }
-            }
-        }
-        manifest.remove(&k);
-    }
-    save_manifest(&mpath, &manifest);
-    progress(Progress { done: total, total, file: String::new() });
-    let _ = sftp.close().await;
-    Ok(res)
-}
 
 #[cfg(test)]
 mod tests {
@@ -522,80 +349,5 @@ mod tests {
         c.remote_dir = "other".into();
         assert_ne!(a, manifest_path("/cfg", "/v", &c));
         assert_eq!(c.port, 22);
-    }
-
-    /// End-to-end run against a real SSH server. Set FP_SSH_PORT, FP_SSH_USER, FP_SSH_KEY
-    /// (and FP_SSH_PASS for an encrypted key), then: cargo test sftp_e2e -- --ignored
-    #[test]
-    #[ignore]
-    fn sftp_e2e() {
-        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-        let tmp = std::env::temp_dir().join(format!("fp-e2e-{}", std::process::id()));
-        let vault = tmp.join("vault");
-        let state = tmp.join("state");
-        let remote = tmp.join("remote");
-        fs::create_dir_all(vault.join("notes/deep")).unwrap();
-        fs::create_dir_all(vault.join(".versionhistory")).unwrap();
-        fs::create_dir_all(vault.join("node_modules")).unwrap();
-        fs::write(vault.join("a.md"), "hello").unwrap();
-        fs::write(vault.join("notes/deep/b.md"), "deep").unwrap();
-        fs::write(vault.join("big.bin"), vec![7u8; 1_200_000]).unwrap();
-        fs::write(vault.join(".versionhistory/a_1.gz"), "gz").unwrap();
-        fs::write(vault.join("node_modules/x.js"), "x").unwrap();
-        fs::write(vault.join("a.md.forgepad-tmp"), "t").unwrap();
-        let mut cfg = BackupConfig {
-            host: "127.0.0.1".into(),
-            port: std::env::var("FP_SSH_PORT").unwrap().parse().unwrap(),
-            user: std::env::var("FP_SSH_USER").unwrap(),
-            key_path: std::env::var("FP_SSH_KEY").unwrap(),
-            remote_dir: remote.to_string_lossy().into(),
-            host_key: String::new(),
-            max_file_mb: 1.0,
-            include_temp: true,
-            include_history: false,
-            exclude: vec!["node_modules".into()],
-            mirror_deletes: true,
-        };
-        let pass = std::env::var("FP_SSH_PASS").ok();
-        let v = vault.to_string_lossy().to_string();
-        let st = state.to_string_lossy().to_string();
-        let go = |cfg: &BackupConfig, pass: Option<String>| {
-            rt.block_on(run(cfg.clone(), v.clone(), st.clone(), pass, false, |_| {}))
-        };
-        // Unknown server key is reported with its fingerprint.
-        let e = rt.block_on(backup_test(cfg.clone(), pass.clone())).unwrap_err();
-        assert!(e.starts_with(HOSTKEY_UNKNOWN), "{e}");
-        let fp = e[HOSTKEY_UNKNOWN.len()..].to_string();
-        // A different stored key is refused.
-        cfg.host_key = "SHA256:not-the-key".into();
-        let e = rt.block_on(backup_test(cfg.clone(), pass.clone())).unwrap_err();
-        assert!(e.starts_with(HOSTKEY_CHANGED), "{e}");
-        cfg.host_key = fp.clone();
-        if pass.is_some() {
-            let e = go(&cfg, None).unwrap_err();
-            assert_eq!(e, PASSPHRASE_NEEDED);
-            let e = go(&cfg, Some("wrong".into())).unwrap_err();
-            assert!(e.starts_with(PASSPHRASE_WRONG), "{e}");
-        }
-        let r = go(&cfg, pass.clone()).unwrap();
-        assert_eq!(r.uploaded, 2, "{r:?}");
-        assert_eq!(r.too_big, vec!["big.bin".to_string()]);
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(fs::read_to_string(remote.join("notes/deep/b.md")).unwrap(), "deep");
-        assert!(!remote.join(".versionhistory").exists());
-        assert!(!remote.join("node_modules").exists());
-        assert!(!remote.join("a.md.forgepad-tmp").exists());
-        // Nothing changed: no upload.
-        let r = go(&cfg, pass.clone()).unwrap();
-        assert_eq!((r.uploaded, r.unchanged), (0, 2));
-        // Change one file, delete another.
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        fs::write(vault.join("a.md"), "hello again").unwrap();
-        fs::remove_file(vault.join("notes/deep/b.md")).unwrap();
-        let r = go(&cfg, pass.clone()).unwrap();
-        assert_eq!((r.uploaded, r.deleted), (1, 1), "{r:?}");
-        assert_eq!(fs::read_to_string(remote.join("a.md")).unwrap(), "hello again");
-        assert!(!remote.join("notes/deep/b.md").exists());
-        let _ = fs::remove_dir_all(&tmp);
     }
 }

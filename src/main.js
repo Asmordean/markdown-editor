@@ -18,7 +18,7 @@ import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
 import { findUpdate } from './updater.js';
-import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit } from './backup.js';
+import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
@@ -500,6 +500,7 @@ const commands = {
   'file.backup': () => backupNow(),
   'file.lockSecure': () => lockSecure(),
   'file.backupSettings': openBackupSettings,
+  'file.browseServer': () => (settings.backup?.host ? browseServer() : openBackupSettings()),
   'file.compare': compareWithSaved,
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
   'settings.prefs': showPreferences,
@@ -600,7 +601,7 @@ const menus = {
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
-    ['Back up vault now', 'file.backup', ''], ['Backup settings…', 'file.backupSettings', ''], '-',
+    ['Sync vault now', 'file.backup', ''], ['Browse server…', 'file.browseServer', ''], ['Sync settings…', 'file.backupSettings', ''], '-',
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
@@ -996,6 +997,10 @@ function refreshSide() {
 async function chooseVault() {
   const dir = await P.pickFolder(settings.vault || undefined);
   if (!dir) return null;
+  return switchVault(dir);
+}
+
+async function switchVault(dir) {
   settings.vault = dir;
   await O.load(dir);
   await SEC.lock();
@@ -1665,7 +1670,12 @@ async function start() {
   const paths = await P.appPaths();
   configDir = paths.config;
   await loadSettings();
-  initBackup({ settings, configDir: () => configDir, saveSettings: scheduleSettings, flash });
+  initBackup({
+    settings, configDir: () => configDir, saveSettings: scheduleSettings, flash,
+    afterSync: () => { if (settings.sideTab === 'vault') refreshVault(); checkDisk(); },
+    openText: (name, text) => newTab({ name, text, lang: L.detect(name) }),
+    setVault: (dir) => switchVault(dir)
+  });
   await T.loadThemes(configDir);
   await T.loadMdStyle(configDir);
   applySettings();

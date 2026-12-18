@@ -26,8 +26,8 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 - **Block selection you can resize with the mouse.** Kate-style block mode with a border you
   drag on any edge or corner. Short lines are padded so typed text lines up. In overwrite
   mode the block works like a fixed-width field: typing stops at its right edge.
-- **Backs up your vault to your own server.** Over SFTP with an SSH key, only sending
-  what changed, on a schedule or when you close the app. No cloud account involved.
+- **Syncs your vault through your own server.** Over SFTP with an SSH key, between any
+  number of computers, keeping both copies when a file changed in two places. No cloud account.
 - **A read-only hex view for binary files.** Open an executable or an image by mistake and
   you get an XVI32-style dump instead of garbage.
 - **Everything else in one small app:** Find in Files with regex, split view, a command
@@ -114,29 +114,33 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
-## Vault backup (SFTP)
+## Vault sync (SFTP)
 
-File › Backup settings (or Preferences › Backup) copies the vault to a folder on your own
-server over SSH. Any machine running OpenSSH works: a Linux box, a NAS, a VPS.
+File › Sync settings (or Preferences › Sync) keeps the vault in step with a folder on your
+own server over SSH, so every computer you use sees the same files. Any machine running
+OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 
 - **Login:** an OpenSSH private key (ed25519, ECDSA or RSA). Put its `.pub` half in
-  `~/.ssh/authorized_keys` on the server. Password logins aren't used.
-- **Passphrase:** if the key has one, ForgePad asks once per session, or remembers it in
-  Windows Credential Manager / the Linux Secret Service keyring (GNOME Keyring, KWallet)
-  if you tick the box. It is never written to the settings file.
+  `~/.ssh/authorized_keys` on the server. If the key has a passphrase, ForgePad asks once per
+  session or keeps it in Windows Credential Manager / the Secret Service keyring.
 - **Server identity:** the first connection shows the server's key fingerprint to trust.
-  If it changes later, the backup stops and warns you.
-- **When:** a minute after you save a file in the vault, every 15 minutes, hourly, daily
-  or only by hand (File › Back up vault now), plus optionally when ForgePad closes.
-- **What:** everything in the vault, minus files over a size limit, patterns you leave out
-  (`.git`, `node_modules`, `*.iso`…), and optionally `.temp` and `.versionhistory`.
-  Only new or changed files are sent; a manifest in the settings folder remembers what's
-  on the server. Files are uploaded under a temporary name and renamed, so a dropped
-  connection never leaves a half-written copy.
-- **Deletes:** by default nothing is ever removed on the server. Turn on mirroring to
-  delete the server copy when a file leaves the vault.
-
-The status bar shows when the last backup ran, or that it failed (click it for details).
+  If it changes later, ForgePad stops and warns you.
+- **When:** a minute after you save, when ForgePad starts or regains focus, every 15 minutes,
+  hourly, daily or only by hand (File › Sync vault now), plus when ForgePad closes.
+- **How:** each computer remembers what it last agreed with the server. A file changed only
+  here is sent; changed only on the server, it's downloaded (open tabs reload, or show the
+  changes banner if you have unsaved edits); changed on both, **both copies are kept**, the
+  server's as `name (from LAPTOP, 2026-12-17 21-40).md`. Nothing is overwritten.
+- **Deletes** go to the server's trash (`.forgepad-sync/trash`) and to the other computers'
+  Recycle Bin / Trash. File › Browse server shows the server's files and its trash, opens a
+  read-only copy, or restores a file.
+- **Two computers open at once** is fine: a short lock stops them syncing at the same moment
+  (it expires by itself if a computer dies mid-sync), and the status bar says
+  "also open on DESKTOP" when another computer has ForgePad open.
+- **Restore vault…** in Sync settings downloads everything into a folder you pick (for a new
+  computer, or after a disk failure) and offers to use it as the vault.
+- Unsaved drafts (`.temp`) and each computer's `.forgepad/origins.json` never sync. Files over
+  the size limit and patterns you leave out (`.git`, `node_modules`…) are skipped.
 
 ## Secure folders
 
@@ -223,9 +227,9 @@ the session lives in localStorage).
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
-| `src/backup.js` | Backup settings dialog, schedule and status |
+| `src/backup.js` | Sync settings, schedule, status, Browse server, Restore |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
-| `src-tauri/src/backup.rs` | SFTP backup (russh), keychain passphrase |
+| `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |
 | `src-tauri/src/secure.rs`, `src/secure.js` | Secure folders (age encryption) |
 
 Settings, themes and `markdown-style.json` live in the settings folder:
