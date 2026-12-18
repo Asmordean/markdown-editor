@@ -8,6 +8,7 @@ import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNex
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { unifiedMergeView } from '@codemirror/merge';
+import { diffGutters } from './diffgutter.js';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
@@ -1458,7 +1459,7 @@ async function restoreSession() {
 const bannerEl = $('banner');
 
 function setDiff(tab, original) {
-  const ext = original == null ? [] : unifiedMergeView({ original, mergeControls: true, highlightChanges: true, gutter: true, syntaxHighlightDeletions: true });
+  const ext = original == null ? [] : [unifiedMergeView({ original, mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters];
   tab.diffOn = original != null;
   if (tab.diffOn && tab.mode === 'rendered') {
     tab.mode = 'source';
@@ -1494,7 +1495,7 @@ function renderBanner() {
     ? `${t.name} has unsaved changes from your last session.` + (b.changedOnDisk ? ' The file on disk has also changed since then.' : '')
     : b.kind === 'external' ? `${t.name} was changed by another program, and you have unsaved changes here.`
     : `Comparing your unsaved changes to ${t.name} with the saved file.`;
-  msg.textContent = what + (t.diffOn ? ' Green is yours, red is the saved file. Use the buttons on each change to keep or undo it.' : '');
+  msg.textContent = what + (t.diffOn ? ' Lines marked − (faded) are the saved file, lines marked + (bold) are yours. Use the buttons on each change to keep or undo it.' : '');
   bannerEl.append(
     btn(t.diffOn ? 'Hide changes' : 'Show changes', () => { setDiff(t, t.diffOn ? null : b.disk); renderBanner(); }),
     btn(b.kind === 'compare' ? 'Done' : 'Keep my changes', () => { setDiff(t, null); t.banner = null; renderBanner(); view.focus(); }, true),

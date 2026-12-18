@@ -121,6 +121,13 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .cm-deletedChunk { background: color-mix(in srgb, var(--v) 12%, transparent) !important; }
 .cm-insertedLine, .cm-changedText { background: color-mix(in srgb, var(--s) 22%, transparent) !important; }
 .cm-deletedLine, .cm-deletedText, .cm-deletedChunk del { background: color-mix(in srgb, var(--v) 24%, transparent) !important; text-decoration: none; }
+/* Readable without red/green: removed text faded, added text bold, − / + in the gutter. */
+.cm-deletedChunk .cm-deletedLine > del { opacity: .75; }
+.cm-changedLine, .cm-changedLine * { font-weight: 700; }
+.cm-diffOld .cm-gutterElement { padding: 0 8px 0 14px; color: var(--mu); opacity: .8; text-align: right; }
+.cm-diffSign .cm-gutterElement { padding: 0 6px 0 2px; font-weight: 700; color: var(--tx); text-align: center; min-width: 1ch; }
+
+.cm-diffStack > div { line-height: 1.6; }
 .cm-chunkButtons button { font: 12px var(--ui); border-radius: 4px; border: 1px solid var(--bd); background: var(--ch); color: var(--tx); padding: 1px 8px; margin-right: 4px; }
 
 /* Dialogs */
