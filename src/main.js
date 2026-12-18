@@ -9,6 +9,7 @@ import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { unifiedMergeView } from '@codemirror/merge';
 import { diffGutters } from './diffgutter.js';
+import * as SEC from './secure.js';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
@@ -171,10 +172,12 @@ async function openPaths(paths) {
     const existing = tabs.findIndex((t) => t.path && samePath(t.path, path));
     if (existing >= 0) { activate(existing); continue; }
     let opened;
-    try { opened = await P.openFile(path); } catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
+    try { opened = await SEC.withUnlock(() => P.openFile(path), `${P.baseName(path)} is in a secure folder.`); }
+    catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
     const tab = opened.kind === 'binary'
       ? await makeTab({ path, text: binaryText(opened), lang: 'hex', binary: true })
       : await makeTab({ path, text: opened.text });
+    tab.secure = !!opened.secure;
     P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
     addRecent(path);
     if (active >= 0 && isPristine(cur())) { tabs[active] = tab; activate(active); }
@@ -220,8 +223,9 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   }
   const text = docText(tab);
   try {
-    await P.writeText(path, text);
+    await SEC.withUnlock(() => P.writeText(path, text), `${P.baseName(path)} is in a secure folder.`);
   } catch (e) { await P.showError('Could not save.\n\n' + e); return false; }
+  tab.secure = await P.isSecure(path).catch(() => false);
   const renamed = path !== tab.path;
   tab.path = path;
   tab.name = P.baseName(path);
@@ -233,7 +237,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (renamed && cameFrom && P.inside(path, settings.vault) && !P.inside(cameFrom, settings.vault)) await O.set(path, cameFrom);
   if (renamed && settings.sideTab === 'vault' && P.inside(path, settings.vault)) refreshVault();
   if (settings.historyEnabled && settings.vault && !P.inside(path, S.historyDir(settings.vault))) {
-    S.saveVersion(settings.vault, path, text, settings.historyKeep).catch((e) => console.warn('version save failed', e));
+    S.saveVersion(settings.vault, path, text, settings.historyKeep, tab.secure).catch((e) => console.warn('version save failed', e));
   }
   afterConfigSave(path);
   noteSaved(path);
@@ -494,6 +498,7 @@ const commands = {
   'file.exportHtml': cmdExportHtml,
   'file.history': showVersionHistory,
   'file.backup': () => backupNow(),
+  'file.lockSecure': () => lockSecure(),
   'file.backupSettings': openBackupSettings,
   'file.compare': compareWithSaved,
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
@@ -594,6 +599,7 @@ const menus = {
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
+    ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
     ['Back up vault now', 'file.backup', ''], ['Backup settings…', 'file.backupSettings', ''], '-',
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
@@ -797,7 +803,7 @@ function renderTabs() {
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
     else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
     b.draggable = true;
-    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span><button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
@@ -992,6 +998,8 @@ async function chooseVault() {
   if (!dir) return null;
   settings.vault = dir;
   await O.load(dir);
+  await SEC.lock();
+  await SEC.initSecure(dir);
   await saveSettingsNow();
   await saveSessionNow();
   refreshSide();
@@ -1083,6 +1091,7 @@ async function refreshVault() {
       b.style.paddingLeft = 8 + depth * 16 + 'px';
       const open = !!settings.vaultOpen[it.path];
       b.textContent = it.dir ? (open ? '▾ ' : '▸ ') + it.name : it.name.replace(/\.(md|markdown)$/i, '');
+      if (it.secure) { b.insertAdjacentHTML('beforeend', SEC.LOCK_ICON); b.classList.add('secure'); }
       if (it.dir) b.title = it.path;
       else attachFileTip(b, it.path);
       b.addEventListener('click', () => {
@@ -1113,12 +1122,15 @@ function folderMenu(dir) {
   return [
     ['New Note…', () => newVaultNote(dir)],
     ['New Folder…', () => newVaultFolder(dir)],
+    ['New Secure Folder…', () => newVaultFolder(dir, true)],
+    ...(isRoot ? [] : [['Make Folder Secure…', () => makeFolderSecure(dir)]]),
     ['Rename Folder…', () => renameVaultPath(dir, true), '', null, isRoot],
     ['Delete Folder…', () => deleteVaultPath(dir, true), '', null, isRoot],
     '-',
     [P.isWindows ? 'Show in Explorer' : 'Show in file manager', () => P.revealPath(dir).catch((e) => P.showError(String(e)))],
     ['Copy folder path', () => navigator.clipboard.writeText(dir).catch(() => {})],
     ['Refresh', refreshVault],
+    ...(SEC.isUnlocked() ? [['Lock Secure Folders', lockSecure]] : []),
     ...(isRoot ? ['-', ['Change vault folder…', chooseVault]] : [])
   ];
 }
@@ -1174,6 +1186,29 @@ function askName(title, value = '', okLabel = 'OK') {
 }
 const badName = (n) => /[\\/:*?"<>|]/.test(n) || n === '.' || n === '..';
 
+async function makeFolderSecure(dir) {
+  if (!(await SEC.ensureUnlocked())) return;
+  if (!(await P.confirm(`Make “${P.baseName(dir)}” a secure folder?\n\nEvery file in it, and anything added later, will be encrypted. Other programs won’t be able to open them; ForgePad opens them while secure folders are unlocked.`, 'Encrypt folder'))) return;
+  try { const n = await P.makeSecureDir(dir); flash(`Encrypted ${n} file${n === 1 ? '' : 's'} in ${P.baseName(dir)}`); }
+  catch (e) { P.showError('Could not make the folder secure.\n\n' + e); }
+  for (const t of tabs) if (t.path && P.inside(t.path, dir)) t.secure = true;
+  renderTabs();
+  refreshVault();
+}
+
+/** Closes secure tabs (asking about unsaved changes) and forgets the key. */
+async function lockSecure() {
+  for (let i = tabs.length - 1; i >= 0; i--) {
+    if (!tabs[i]?.secure) continue;
+    const before = tabs.length;
+    await closeTab(i);
+    if (tabs.length === before) return; // cancelled
+  }
+  await saveSessionNow();
+  await SEC.lock();
+  flash('Secure folders locked');
+}
+
 async function newVaultNote(dir = settings.vault) {
   if (!settings.vault) return;
   let name = await askName('New note', 'Untitled.md', 'Create');
@@ -1188,13 +1223,14 @@ async function newVaultNote(dir = settings.vault) {
   refreshVault();
 }
 
-async function newVaultFolder(dir = settings.vault) {
-  const name = await askName('New folder', 'New folder', 'Create');
+async function newVaultFolder(dir = settings.vault, secure = false) {
+  if (secure && !(await SEC.ensureUnlocked())) return;
+  const name = await askName(secure ? 'New secure folder' : 'New folder', secure ? 'Private' : 'New folder', 'Create');
   if (!name) return;
   if (badName(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
   const path = P.join(dir, name);
   if (await P.exists(path)) { P.showError(name + ' already exists.'); return; }
-  try { await P.makeDir(path); } catch (e) { P.showError(String(e)); return; }
+  try { await (secure ? P.makeSecureDir(path) : P.makeDir(path)); } catch (e) { P.showError(String(e)); return; }
   settings.vaultOpen[dir] = true;
   scheduleSettings();
   refreshVault();
@@ -1211,12 +1247,16 @@ async function renameVaultPath(path, isDir) {
 async function moveVaultPath(path, to, isDir, verb = 'move') {
   try { await P.renamePath(path, to); } catch (e) { P.showError(`Could not ${verb}.\n\n` + e); return false; }
   await O.move(path, to);
+  // Moving into or out of a secure folder encrypts or decrypts the files.
+  try { await SEC.withUnlock(() => P.secureFix(to), 'Moving files into or out of a secure folder needs it unlocked.'); }
+  catch (e) { P.showError('The move worked, but the files could not be encrypted or decrypted to match the folder.\n\n' + e); }
   for (const t of tabs) {
     if (!t.path) continue;
     if (P.samePath(t.path, path) || (isDir && P.inside(t.path, path))) {
       t.path = to + t.path.slice(path.length);
       t.name = P.baseName(t.path);
       t.stat = null;
+      P.isSecure(t.path).then((sec) => { t.secure = sec; renderTabs(); }).catch(() => {});
     }
   }
   if (isDir) {
@@ -1302,6 +1342,8 @@ async function copyIntoVault(paths, destDir) {
     if (P.samePath(src, to)) continue;
     if (await P.exists(to)) { P.showError(`${P.baseName(src)} already exists in ${P.baseName(destDir)}.`); continue; }
     try { await P.copyFile(src, to); } catch (e) { P.showError(`Could not copy ${P.baseName(src)}.\n\n` + e); continue; }
+    try { await SEC.withUnlock(() => P.secureFix(to), 'Copying into a secure folder needs it unlocked.'); }
+    catch (e) { P.showError(`${P.baseName(src)} was copied but not encrypted.\n\n` + e); }
     if (!P.inside(src, settings.vault)) await O.set(to, src);
     n++;
   }
@@ -1342,7 +1384,7 @@ async function saveToOriginal(path) {
   if (!(await P.confirm(msg, 'Save to Original'))) return;
   try {
     if (text != null) await P.writeText(o.source, text);
-    else await P.copyFile(path, o.source);
+    else await P.writeText(o.source, await SEC.withUnlock(() => P.readText(path)));
   } catch (e) { P.showError('Could not save to the original location.\n\n' + e); return; }
   flash('Saved to ' + abbreviatePath(o.source, 70));
 }
@@ -1397,7 +1439,7 @@ async function writeSession() {
       temp = S.tempName(t);
       keep.add(temp);
       if (t.tempDoc !== t.state.doc || t.tempFile !== temp) {
-        await P.writeText(P.join(dir, temp), t.state.doc.toString());
+        await P.writeText(P.join(dir, temp), t.state.doc.toString(), !!t.secure);
         t.tempDoc = t.state.doc;
         t.tempFile = temp;
       }
@@ -1407,13 +1449,56 @@ async function writeSession() {
     }
     records.push({
       uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary,
-      baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp
+      baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp, secure: !!t.secure
     });
   }
+  // Secure tabs that couldn't be reopened because the folders stayed locked: keep them.
+  for (const r of heldRecords) { records.push(r); if (r.temp) keep.add(r.temp); }
   await P.writeText(P.join(dir, S.SESSION_FILE), JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1));
   for (const f of await P.listDir(dir)) {
     if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgepad-tmp') && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
   }
+}
+
+let heldRecords = [];
+
+/** Reopens one tab from session.json (with its unsaved text from .temp). */
+async function restoreRecord(r) {
+  if (r.binary && r.path) {
+    try {
+      const o = await P.openFile(r.path);
+      if (o.kind === 'binary') return makeTab({ ...r, text: binaryText(o), binary: true });
+    } catch { return null; }
+  }
+  let text = null, disk = null, diskOk = false;
+  if (r.path) {
+    try { disk = (await P.readText(r.path)).replace(/\r\n?/g, '\n'); diskOk = true; } catch { /* moved or deleted */ }
+  }
+  if (r.temp) {
+    try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
+  }
+  if (text == null) text = disk;
+  if (text == null) return null;
+  const tab = await makeTab({ ...r, text });
+  tab.secure = !!r.secure;
+  tab.scrollTop = r.scrollTop;
+  tab.tempDoc = r.temp ? tab.state.doc : null;
+  tab.tempFile = r.temp;
+  // An existing file with unsaved edits from last time: offer restore / revert.
+  if (r.path && r.dirty && r.temp) {
+    if (!diskOk) tab.banner = { kind: 'missing' };
+    else if (disk === tab.state.doc.toString()) tab.dirty = false;
+    else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
+  }
+  return tab;
+}
+
+/** After unlocking: reopen secure tabs that were left closed at startup. */
+async function reopenHeld() {
+  const held = heldRecords;
+  heldRecords = [];
+  for (const r of held) { const t = await restoreRecord(r); if (t) { tabs.push(t); } }
+  if (held.length) { renderTabs(); scheduleSession(0); }
 }
 
 async function restoreSession() {
@@ -1423,33 +1508,11 @@ async function restoreSession() {
   }
   if (data?.tabs?.length) {
     untitledCounter = data.untitledCounter || 0;
+    if (data.tabs.some((r) => r.secure) && !SEC.isUnlocked()) await SEC.ensureUnlocked('Some of last session’s tabs are in secure folders.');
     for (const r of data.tabs) {
-      if (r.binary && r.path) {
-        try {
-          const o = await P.openFile(r.path);
-          if (o.kind === 'binary') { const t = await makeTab({ ...r, text: binaryText(o), binary: true }); tabs.push(t); continue; }
-        } catch { continue; }
-      }
-      let text = null, disk = null, diskOk = false;
-      if (r.path) {
-        try { disk = (await P.readText(r.path)).replace(/\r\n?/g, '\n'); diskOk = true; } catch { /* moved or deleted */ }
-      }
-      if (r.temp) {
-        try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
-      }
-      if (text == null) text = disk;
-      if (text == null) continue;
-      const tab = await makeTab({ ...r, text });
-      tab.scrollTop = r.scrollTop;
-      tab.tempDoc = r.temp ? tab.state.doc : null;
-      tab.tempFile = r.temp;
-      // An existing file with unsaved edits from last time: offer restore / revert.
-      if (r.path && r.dirty && r.temp) {
-        if (!diskOk) tab.banner = { kind: 'missing' };
-        else if (disk === tab.state.doc.toString()) tab.dirty = false;
-        else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
-      }
-      tabs.push(tab);
+      if (r.secure && !SEC.isUnlocked()) { heldRecords.push(r); continue; }
+      const tab = await restoreRecord(r);
+      if (tab) tabs.push(tab);
     }
   }
   const files = await P.startupFiles();
@@ -1616,6 +1679,10 @@ async function start() {
   applySpellLang();
   await P.makeDir(S.tempDir(settings.vault));
   await O.load(settings.vault);
+  await SEC.initSecure(settings.vault, (st) => {
+    if (settings.sideTab === 'vault') refreshVault();
+    if (st.unlocked && heldRecords.length && !restoring) reopenHeld();
+  });
   await restoreSession();
   restoring = false;
   saveSessionNow();

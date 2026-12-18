@@ -35,12 +35,12 @@ const stemOf = (path) => safe(P.baseName(path).replace(/\.[^.]+$/, '') || P.base
  * Saves a gzip copy of `text` as $vault/.versionhistory/<name>_<timestamp>.gz and
  * deletes the oldest copies of that same file beyond `keep`.
  */
-export async function saveVersion(vault, path, text, keep) {
+export async function saveVersion(vault, path, text, keep, secure = false) {
   const dir = historyDir(vault);
   const stem = stemOf(path);
   let file = P.join(dir, `${stem}_${stamp()}.gz`);
   for (let i = 2; await P.exists(file); i++) file = P.join(dir, `${stem}_${stamp()}-${i}.gz`);
-  await P.gzWrite(file, text, path);
+  await P.gzWrite(file, text, path, secure);
   const all = await P.listVersions(dir, stem, path);
   const extra = all.length - Math.max(1, keep);
   for (let i = 0; i < extra; i++) await P.removeFile(all[i].path);

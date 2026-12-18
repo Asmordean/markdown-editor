@@ -1,4 +1,5 @@
 mod backup;
+mod secure;
 use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
@@ -22,20 +23,22 @@ fn ensure_parent(path: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
-    let bytes = fs::read(&path).map_err(err(&path))?;
+    let bytes = secure::open_bytes(fs::read(&path).map_err(err(&path))?)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
 /// The data is flushed to the disk before the rename, so a power cut can't leave
 /// an empty file in its place.
+/// Files in a secure folder (or with `secure` set, for their temp copies) are encrypted.
 #[tauri::command]
-fn write_text(path: String, contents: String) -> Result<(), String> {
+fn write_text(path: String, contents: String, secure: Option<bool>) -> Result<(), String> {
     ensure_parent(&path)?;
+    let data = secure::for_disk(Path::new(&path), contents.as_bytes(), secure.unwrap_or(false))?;
     let tmp = format!("{path}.forgepad-tmp");
     {
         let mut f = fs::File::create(&tmp).map_err(err(&path))?;
-        f.write_all(contents.as_bytes()).map_err(err(&path))?;
+        f.write_all(&data).map_err(err(&path))?;
         f.sync_all().map_err(err(&path))?;
     }
     fs::rename(&tmp, &path).map_err(|e| {
@@ -240,22 +243,22 @@ fn app_paths(app: AppHandle) -> Result<AppPaths, String> {
 /// Gzip `contents` to `path`, recording `original` (the source file's full path)
 /// in the gzip header so versions of same-named files in different folders stay apart.
 #[tauri::command]
-fn gz_write(path: String, contents: String, original: String) -> Result<(), String> {
+fn gz_write(path: String, contents: String, original: String, secure: Option<bool>) -> Result<(), String> {
     ensure_parent(&path)?;
-    let f = fs::File::create(&path).map_err(err(&path))?;
-    let mut enc: GzEncoder<fs::File> = GzBuilder::new()
+    let mut enc: GzEncoder<Vec<u8>> = GzBuilder::new()
         .filename(original.into_bytes())
-        .write(f, Compression::best());
+        .write(Vec::new(), Compression::best());
     enc.write_all(contents.as_bytes()).map_err(err(&path))?;
-    enc.finish().map_err(err(&path))?;
-    Ok(())
+    let gz = enc.finish().map_err(err(&path))?;
+    let data = if secure.unwrap_or(false) { secure::seal_bytes(&gz)? } else { gz };
+    fs::write(&path, data).map_err(err(&path))
 }
 
 #[tauri::command]
 fn gz_read(path: String) -> Result<String, String> {
-    let f = fs::File::open(&path).map_err(err(&path))?;
+    let bytes = secure::open_bytes(fs::read(&path).map_err(err(&path))?)?;
     let mut s = Vec::new();
-    GzDecoder::new(f).read_to_end(&mut s).map_err(err(&path))?;
+    GzDecoder::new(&bytes[..]).read_to_end(&mut s).map_err(err(&path))?;
     Ok(String::from_utf8_lossy(&s).into_owned())
 }
 
@@ -276,8 +279,9 @@ fn list_versions(dir: String, stem: String, original: String) -> Vec<Version> {
         .into_iter()
         .filter(|f| !f.dir && f.name.starts_with(&prefix) && f.name.ends_with(".gz"))
         .filter_map(|f| {
-            let file = fs::File::open(&f.path).ok()?;
-            let mut dec = GzDecoder::new(file);
+            // Versions of secure files are encrypted; they're listed only while unlocked.
+            let bytes = secure::open_bytes(fs::read(&f.path).ok()?).ok()?;
+            let mut dec = GzDecoder::new(&bytes[..]);
             let mut b = [0u8; 1];
             let _ = dec.read(&mut b);
             let orig = dec
@@ -320,11 +324,12 @@ struct Entry {
     name: String,
     path: String,
     dir: bool,
+    secure: bool,
     children: Vec<Entry>,
 }
 
 
-fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
+fn walk(dir: &Path, depth: usize, secure: bool) -> Vec<Entry> {
     let Ok(rd) = fs::read_dir(dir) else { return vec![] };
     let mut out: Vec<Entry> = rd
         .filter_map(|e| e.ok())
@@ -333,13 +338,15 @@ fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
             let path: PathBuf = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
             if path.is_dir() {
-                let children = if depth > 0 { walk(&path, depth - 1) } else { vec![] };
-                Some(Entry { name, path: path.to_string_lossy().into_owned(), dir: true, children })
+                let sec = secure || path.join(secure::MARKER).is_file();
+                let children = if depth > 0 { walk(&path, depth - 1, sec) } else { vec![] };
+                Some(Entry { name, path: path.to_string_lossy().into_owned(), dir: true, secure: sec, children })
             } else {
                 Some(Entry {
                     name,
                     path: path.to_string_lossy().into_owned(),
                     dir: false,
+                    secure,
                     children: vec![],
                 })
             }
@@ -352,7 +359,7 @@ fn walk(dir: &Path, depth: usize) -> Vec<Entry> {
 /// Vault tree: folders and every file, up to 6 levels; hidden files and folders skipped.
 #[tauri::command]
 fn list_notes(path: String) -> Vec<Entry> {
-    walk(Path::new(&path), 6)
+    walk(Path::new(&path), 6, false)
 }
 
 
@@ -522,7 +529,7 @@ fn copy_file(from: String, to: String) -> Result<(), String> {
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Opened {
-    Text { text: String },
+    Text { text: String, secure: bool },
     Binary { hex: String, size: u64, shown: u64 },
 }
 
@@ -568,12 +575,14 @@ fn hex_dump(bytes: &[u8]) -> String {
 #[tauri::command]
 async fn open_file(path: String) -> Result<Opened, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = fs::read(&path).map_err(err(&path))?;
+        let raw = fs::read(&path).map_err(err(&path))?;
+        let secure = secure::is_encrypted(&raw) || secure::in_secure_folder(Path::new(&path));
+        let bytes = secure::open_bytes(raw)?;
         if looks_binary(&bytes) {
             let shown = bytes.len().min(HEX_MAX);
             Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
         } else {
-            Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned() })
+            Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned(), secure })
         }
     })
     .await
@@ -613,7 +622,17 @@ pub fn run() {
             backup::backup_run,
             backup::backup_save_passphrase,
             backup::backup_forget_passphrase,
-            backup::backup_has_passphrase
+            backup::backup_has_passphrase,
+            secure::secure_status,
+            secure::secure_setup,
+            secure::secure_unlock,
+            secure::secure_lock,
+            secure::secure_remember,
+            secure::secure_unlock_saved,
+            secure::secure_has_saved,
+            secure::make_secure_dir,
+            secure::secure_fix,
+            secure::is_secure
         ])
         .run(tauri::generate_context!())
         .expect("error while running ForgePad");
@@ -644,8 +663,8 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(r2.total, 2);
-        gz_write(r("v/a_1.gz"), "hello".into(), "/x/a.md".into()).unwrap();
-        gz_write(r("v/a_2.gz"), "hello2".into(), "/y/a.md".into()).unwrap();
+        gz_write(r("v/a_1.gz"), "hello".into(), "/x/a.md".into(), None).unwrap();
+        gz_write(r("v/a_2.gz"), "hello2".into(), "/y/a.md".into(), None).unwrap();
         assert_eq!(gz_read(r("v/a_1.gz")).unwrap(), "hello");
         let v = list_versions(r("v"), "a".into(), "/x/a.md".into());
         assert_eq!(v.len(), 1);

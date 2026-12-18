@@ -230,3 +230,13 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .fld .inline input.grow { flex: 1; width: auto; }
 .fld textarea { padding: 7px 9px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: 12px/1.5 var(--mono); resize: vertical; }
 button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* message boxes */
+.msgbox { width: 460px; }
+.msgbox .mb-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.msgbox.error h2::before { content: '⛔ '; }
+.msgbox.warning h2::before { content: '⚠ '; }
+
+/* secure folders */
+.lock-i { width: 11px; height: 11px; fill: none; stroke: #e3b341; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; margin-left: 5px; vertical-align: -1px; }
+.tab .lock-i { margin: 0 2px 0 4px; }

@@ -138,6 +138,24 @@ server over SSH. Any machine running OpenSSH works: a Linux box, a NAS, a VPS.
 
 The status bar shows when the last backup ran, or that it failed (click it for details).
 
+## Secure folders
+
+Right-click in the Vault › **New Secure Folder…** (or **Make Folder Secure…** on an existing
+folder). Everything in a secure folder is encrypted with [age](https://age-encryption.org),
+on this computer and on the backup server: the files themselves, their unsaved copies in
+`.temp` and their version history. A padlock marks secure folders, files and tabs.
+
+- The first secure folder asks for a passphrase. ForgePad makes a random key for the vault
+  and stores it in `.forgepad/secure-key.age`, locked with that passphrase. Optionally the
+  passphrase is remembered in Windows Credential Manager / the system keyring.
+- Files keep their names; only the contents are encrypted. Moving a file into a secure
+  folder encrypts it, moving it out decrypts it.
+- File › Lock secure folders closes secure tabs and forgets the key until you unlock again.
+- Without ForgePad, the standard `age` tool opens them:
+  `age -d -o key.txt .forgepad/secure-key.age` (asks for the passphrase), then
+  `age -d -i key.txt "Private/notes.md"`.
+- **If the passphrase is lost, the files can't be recovered.**
+
 ## Getting a build
 
 Every push to `main` builds installers in GitHub Actions (Actions tab → latest run →
@@ -208,6 +226,7 @@ the session lives in localStorage).
 | `src/backup.js` | Backup settings dialog, schedule and status |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs` | SFTP backup (russh), keychain passphrase |
+| `src-tauri/src/secure.rs`, `src/secure.js` | Secure folders (age encryption) |
 
 Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).

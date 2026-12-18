@@ -44,9 +44,9 @@ export async function readText(path) {
   if (!isTauri) { const v = mem.get(path); if (v == null) throw new Error('not found'); return v; }
   return invoke('read_text', { path });
 }
-export async function writeText(path, contents) {
+export async function writeText(path, contents, secure = false) {
   if (!isTauri) { mem.set(path, contents); return; }
-  return invoke('write_text', { path, contents });
+  return invoke('write_text', { path, contents, secure });
 }
 export async function removeFile(path) {
   if (!isTauri) { mem.del(path); return; }
@@ -72,9 +72,9 @@ export async function appPaths() {
   if (!isTauri) return { config: '/config', default_vault: '/vault' };
   return invoke('app_paths');
 }
-export async function gzWrite(path, contents, original) {
+export async function gzWrite(path, contents, original, secure = false) {
   if (!isTauri) { mem.set(path, JSON.stringify({ original, contents })); return; }
-  return invoke('gz_write', { path, contents, original });
+  return invoke('gz_write', { path, contents, original, secure });
 }
 export async function gzRead(path) {
   if (!isTauri) return JSON.parse(mem.get(path)).contents;
@@ -100,7 +100,7 @@ export async function listNotes(path) {
     const ensure = (dir) => {
       if (nodes.has(dir)) return nodes.get(dir);
       const parent = ensure(dirName(dir));
-      const n = { name: baseName(dir), path: dir, dir: true, children: [] };
+      const n = { name: baseName(dir), path: dir, dir: true, secure: fakeSecure(dir), children: [] };
       parent.children.push(n);
       nodes.set(dir, n);
       return n;
@@ -108,7 +108,7 @@ export async function listNotes(path) {
     for (const d of dirs) if (d.startsWith(path + '/') && !d.slice(path.length).includes('/.')) ensure(d);
     for (const k of mem.keys()) {
       if (!k.startsWith(path + '/') || k.slice(path.length).includes('/.')) continue;
-      ensure(dirName(k)).children.push({ name: baseName(k), path: k, dir: false, children: [] });
+      ensure(dirName(k)).children.push({ name: baseName(k), path: k, dir: false, secure: fakeSecure(k), children: [] });
     }
     const sort = (n) => { n.children.sort((a, b) => (b.dir - a.dir) || a.name.toLowerCase().localeCompare(b.name.toLowerCase())); n.children.forEach(sort); };
     sort(root);
@@ -163,31 +163,55 @@ export async function pickSavePath(defaultPath, filters = FILTERS) {
   if (!isTauri) return window.prompt('Save as', defaultPath);
   return dialog.save({ defaultPath, filters });
 }
-/** Three-way prompt used when closing a dirty tab: 'save' | 'discard' | 'cancel'. */
-export async function askSaveChanges(name) {
-  if (!isTauri) {
-    if (window.confirm(`Save changes to ${name}?`)) return 'save';
-    return window.confirm('Discard changes?') ? 'discard' : 'cancel';
-  }
-  const r = await dialog.message(`Save changes to “${name}” before closing?`, {
-    title: 'ForgePad', kind: 'warning',
-    buttons: { yes: 'Save', no: "Don't save", cancel: 'Cancel' }
+// Message boxes are drawn by ForgePad (themed, and the same on every desktop);
+// only file and folder pickers use the system's own dialogs.
+function box(msg, buttons, { kind = 'info', title = 'ForgePad' } = {}) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-wrap';
+    const m = document.createElement('div');
+    m.className = 'modal msgbox ' + kind;
+    m.setAttribute('role', 'alertdialog');
+    m.innerHTML = '<h2></h2><p class="mb-text"></p><div class="modal-actions"></div>';
+    m.querySelector('h2').textContent = title;
+    m.querySelector('.mb-text').textContent = String(msg);
+    const acts = m.querySelector('.modal-actions');
+    const prev = document.activeElement;
+    const done = (v) => { wrap.remove(); document.removeEventListener('keydown', key, true); prev?.focus?.(); resolve(v); };
+    let primary;
+    for (const b of buttons) {
+      const el = acts.appendChild(document.createElement('button'));
+      el.className = 'bt' + (b.primary ? ' primary' : '');
+      el.textContent = b.label;
+      el.onclick = () => done(b.value);
+      if (b.primary) primary = el;
+    }
+    const cancel = buttons.find((b) => b.cancel) || buttons[buttons.length - 1];
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(cancel.value); }
+    };
+    document.addEventListener('keydown', key, true);
+    wrap.appendChild(m);
+    document.body.appendChild(wrap);
+    (primary || acts.lastChild).focus();
   });
-  if (r === 'Yes' || r === 'Save') return 'save';
-  if (r === 'No' || r === "Don't save") return 'discard';
-  return 'cancel';
 }
-export async function confirm(msg, okLabel = 'OK') {
-  if (!isTauri) return window.confirm(msg);
-  return dialog.ask(msg, { title: 'ForgePad', kind: 'warning', okLabel, cancelLabel: 'Cancel' });
+/** Three-way prompt used when closing a dirty tab: 'save' | 'discard' | 'cancel'. */
+export function askSaveChanges(name) {
+  return box(`Save changes to “${name}” before closing?`, [
+    { label: "Don't save", value: 'discard' },
+    { label: 'Cancel', value: 'cancel', cancel: true },
+    { label: 'Save', value: 'save', primary: true }
+  ], { kind: 'warning' });
+}
+export function confirm(msg, okLabel = 'OK') {
+  return box(msg, [{ label: 'Cancel', value: false, cancel: true }, { label: okLabel, value: true, primary: true }], { kind: 'warning' });
 }
 export async function showError(msg) {
-  if (!isTauri) { window.alert(msg); return; }
-  await dialog.message(String(msg), { title: 'ForgePad', kind: 'error' });
+  await box(msg, [{ label: 'OK', value: true, primary: true, cancel: true }], { kind: 'error' });
 }
 export async function showInfo(msg) {
-  if (!isTauri) { window.alert(msg); return; }
-  await dialog.message(String(msg), { title: 'ForgePad', kind: 'info' });
+  await box(msg, [{ label: 'OK', value: true, primary: true, cancel: true }]);
 }
 
 // ------------------------------------------------------------ window
@@ -245,7 +269,7 @@ export async function openFile(path) {
   if (isTauri) return invoke('open_file', { path });
   const v = mem.get(path);
   if (v == null) throw new Error('not found');
-  if (!v.includes('\u0000')) return { kind: 'text', text: v };
+  if (!v.includes('\u0000')) return { kind: 'text', text: v, secure: fakeSecure(path) };
   const bytes = [...v].map((c) => c.charCodeAt(0) & 0xff);
   let hex = '';
   for (let i = 0; i < bytes.length; i += 16) {
@@ -287,3 +311,30 @@ export function onBackupProgress(cb) {
   if (!isTauri) return;
   listen('backup-progress', (e) => cb(e.payload));
 }
+
+// ------------------------------------------------------------ secure folders (age)
+// The browser preview fakes them: a "sec:" key marks a secure folder, nothing is encrypted.
+const fakeSecure = (p) => Object.keys(localStorage).some((k) => k.startsWith('sec:') && (p === k.slice(4) || inside(p, k.slice(4))));
+let fakeUnlocked = false;
+export async function secureStatus(vault) {
+  if (!isTauri) return { configured: !!localStorage.getItem('seckey'), unlocked: fakeUnlocked };
+  return invoke('secure_status', { vault });
+}
+export async function secureSetup(vault, passphrase) {
+  if (!isTauri) { localStorage.setItem('seckey', passphrase); fakeUnlocked = true; return; }
+  return invoke('secure_setup', { vault, passphrase });
+}
+export async function secureUnlock(vault, passphrase) {
+  if (!isTauri) { if (passphrase !== localStorage.getItem('seckey')) throw 'SECURE_WRONG'; fakeUnlocked = true; return; }
+  return invoke('secure_unlock', { vault, passphrase });
+}
+export async function secureLock() { if (!isTauri) { fakeUnlocked = false; return; } return invoke('secure_lock'); }
+export async function secureRemember(vault, passphrase) { if (isTauri) return invoke('secure_remember', { vault, passphrase }); }
+export async function secureUnlockSaved(vault) { return isTauri ? invoke('secure_unlock_saved', { vault }) : false; }
+export async function secureHasSaved(vault) { return isTauri ? invoke('secure_has_saved', { vault }) : false; }
+export async function makeSecureDir(path) {
+  if (!isTauri) { if (!fakeUnlocked) throw 'SECURE_LOCKED'; localStorage.setItem('dir:' + path, '1'); localStorage.setItem('sec:' + path, '1'); return 0; }
+  return invoke('make_secure_dir', { path });
+}
+export async function secureFix(path) { return isTauri ? invoke('secure_fix', { path }) : 0; }
+export async function isSecure(path) { return isTauri ? invoke('is_secure', { path }) : fakeSecure(path); }
