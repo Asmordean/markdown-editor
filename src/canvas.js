@@ -536,7 +536,7 @@ export class CanvasView {
       const node = e.target.closest('.cv-node');
       const nn = node && this.byId(node.dataset.id);
       if (nn?.type === 'link') { P.openUrl(nn.url).catch((err) => P.showError(String(err))); return; }
-      if (node) { this.startEdit(node.dataset.id); return; }
+      if (node) { if (this.editing?.id !== node.dataset.id) this.startEdit(node.dataset.id); return; }
       const hit = e.target.closest('.cv-ehit');
       if (hit) {
         const ed = this.edgeById(hit.dataset.edge);
@@ -590,6 +590,14 @@ export class CanvasView {
     this.dragMove(e);
   }
 
+  /** Updates the selection outline without rebuilding the cards. Rebuilding them on
+   *  pointerdown replaced the element under the pointer, so the browser never saw a
+   *  double-click on the card and it couldn't be edited again (#14). */
+  paintSel() {
+    this.nodesEl.querySelectorAll('.cv-node').forEach((el) => el.classList.toggle('sel', this.sel.has(el.dataset.id)));
+    this.renderEdges();
+  }
+
   dragMove(e) {
     // Moving a group carries the cards inside it.
     const moving = new Set([...this.sel].filter((id) => this.byId(id)));
@@ -603,7 +611,7 @@ export class CanvasView {
     const start = this.toWorld(e.clientX, e.clientY);
     const orig = new Map([...moving].map((id) => { const n = this.byId(id); return [id, { x: n.x, y: n.y }]; }));
     let moved = false;
-    this.render();
+    this.paintSel();
     const mv = (ev) => {
       const p = this.toWorld(ev.clientX, ev.clientY);
       const dx = Math.round(p.x - start.x), dy = Math.round(p.y - start.y);

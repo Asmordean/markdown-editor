@@ -197,7 +197,7 @@ downloads, verifies the signature and installs the update.
 - **Signing:** releases are signed in CI with these repository secrets (Settings › Secrets
   and variables › Actions): `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
   and `TAURI_UPDATER_PUBKEY`. Make the key pair with
-  `npx @tauri-apps/cli signer generate -w ~/.tauri/forgenotes.key`. Without the secrets,
+  `npx @tauri-apps/cli signer generate -w ~/.tauri/forgepad.key`. Without the secrets,
   builds still work but can't be offered as updates. Keep the private key safe: installed
   copies only accept updates signed with it.
 - **Releasing:** bump the version in `package.json`, `src-tauri/Cargo.toml` and
