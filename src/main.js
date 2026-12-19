@@ -504,6 +504,22 @@ async function cmdPrint() {
   await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab));
 }
 
+async function cmdExportWord() {
+  const tab = cur();
+  if (!tab) return;
+  if (!L.isMarkdown(tab.lang)) { P.showInfo('Export as Word works for Markdown notes. Use Export as PDF or HTML for other files.'); return; }
+  const base = tab.path ? tab.path.replace(/\.[^.\\/]+$/, '') : cleanTitle(tab);
+  const path = await P.pickSavePath(base + '.docx', [{ name: 'Word document', extensions: ['docx'] }]);
+  if (!path) return;
+  flash('Making the Word document…');
+  try {
+    const { markdownToDocx } = await import('./docx.js');
+    const b64 = await markdownToDocx(view.state.doc.toString(), { title: cleanTitle(tab), dir: tab.path ? P.dirName(tab.path) : '' });
+    await P.writeBase64(path, b64);
+    flash('Saved ' + P.baseName(path));
+  } catch (e) { P.showError('Could not export.\n\n' + (e?.message || e)); }
+}
+
 async function cmdExportHtml() {
   const tab = cur();
   if (!tab) return;
@@ -528,6 +544,7 @@ const commands = {
   'file.print': cmdPrint,
   'file.exportPdf': cmdPrint,
   'file.exportHtml': cmdExportHtml,
+  'file.exportWord': cmdExportWord,
   'file.history': showVersionHistory,
   'file.backup': () => backupNow(),
   'file.lockSecure': () => lockSecure(),
@@ -643,7 +660,7 @@ const menus = {
     ['New', 'file.new', 'Ctrl+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
     ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
-    ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
+    ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
