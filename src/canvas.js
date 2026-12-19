@@ -7,6 +7,7 @@ import { remoteImagesOK } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
+import { cardEditor } from './cardeditor.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 md.use(mathPlugin);
@@ -475,7 +476,7 @@ export class CanvasView {
     });
   }
 
-  startEdit(id) {
+  startEdit(id, at = null) {
     const n = this.byId(id);
     if (!n) return;
     if (n.type === 'group') {
@@ -490,27 +491,49 @@ export class CanvasView {
     this.endEdit();
     const el = this.nodesEl.querySelector(`[data-id="${n.id}"]`);
     if (!el) return;
-    const ta = document.createElement('textarea');
-    ta.className = 'cv-edit';
-    ta.value = n.text || '';
-    ta.spellcheck = true;
-    el.querySelector('.cv-body').replaceWith(ta);
+    // Where the double-click landed, as "the nth time this word appears", so the
+    // caret can go to the same word in the Markdown source.
+    let hint = null;
+    if (at) {
+      const body = el.querySelector('.cv-body');
+      const r = document.caretRangeFromPoint?.(at.x, at.y);
+      const node = r?.startContainer;
+      if (node?.nodeType === 3 && body?.contains(node)) {
+        const t = node.nodeValue, i = r.startOffset;
+        let a = i, b = i;
+        while (a > 0 && /[\p{L}\p{N}_]/u.test(t[a - 1])) a--;
+        while (b < t.length && /[\p{L}\p{N}_]/u.test(t[b])) b++;
+        const word = t.slice(a, b);
+        if (word) {
+          const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+          let before = '';
+          while (walker.nextNode() && walker.currentNode !== node) before += walker.currentNode.nodeValue + ' ';
+          before += t.slice(0, a);
+          const re = new RegExp('(?<![\\p{L}\\p{N}_])' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}_])', 'gu');
+          hint = { word, nth: (before.match(re) || []).length, off: i - a, re };
+        }
+      }
+    }
+    // Same editing as Rendered mode: formatting stays, symbols show on the caret's line.
+    const host = document.createElement('div');
+    host.className = 'cv-edit';
+    el.querySelector('.cv-body').replaceWith(host);
     el.classList.add('editing');
-    this.editing = { id, ta };
-    ta.focus();
-    ta.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); this.endEdit(); this.el.focus(); }
-    });
-    ta.addEventListener('blur', () => this.endEdit());
+    host.addEventListener('keydown', (e) => e.stopPropagation());
+    const ed = { id, card: null };
+    this.editing = ed;
+    ed.card = cardEditor(host, n.text || '', (text) => {
+      if (this.editing === ed) this.editing = null;
+      const node = this.byId(id);
+      if (node && node.text !== text) { node.text = text; this.commit(); }
+      this.render();
+      if (!this.el.contains(document.activeElement) || document.activeElement === document.body) this.el.focus();
+    }, at, hint);
   }
   endEdit() {
     const ed = this.editing;
     if (!ed) return;
-    this.editing = null;
-    const n = this.byId(ed.id);
-    if (n && n.text !== ed.ta.value) { n.text = ed.ta.value; this.commit(); }
-    this.render();
+    ed.card.finish();
   }
 
   // ------------------------------------------------------------ mouse and keys
@@ -541,7 +564,7 @@ export class CanvasView {
       const node = e.target.closest('.cv-node');
       const nn = node && this.byId(node.dataset.id);
       if (nn?.type === 'link') { P.openUrl(nn.url).catch((err) => P.showError(String(err))); return; }
-      if (node) { if (this.editing?.id !== node.dataset.id) this.startEdit(node.dataset.id); return; }
+      if (node) { if (this.editing?.id !== node.dataset.id) this.startEdit(node.dataset.id, { x: e.clientX, y: e.clientY }); return; }
       const hit = e.target.closest('.cv-ehit');
       if (hit) {
         const ed = this.edgeById(hit.dataset.edge);

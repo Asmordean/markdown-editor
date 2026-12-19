@@ -71,7 +71,7 @@ const chrome = EditorView.theme({
   '.cm-foldPlaceholder': { background: 'var(--ch)', border: '1px solid var(--bd)', color: 'var(--mu)' }
 });
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--h)', fontWeight: '700' },
   { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword, t.modifier], color: 'var(--k)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: 'var(--s)' },
