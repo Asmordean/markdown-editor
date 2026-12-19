@@ -468,6 +468,43 @@ fn collect_files(dir: &Path, exts: &[String], out: &mut Vec<PathBuf>, limit: usi
     }
 }
 
+#[derive(serde::Serialize)]
+struct NoteText {
+    path: String,
+    text: String,
+    modified: u64,
+}
+
+/// Every Markdown note in the vault with its text, for wiki links, backlinks and tags.
+/// Notes in a locked secure folder, and files over 1 MB, are left out.
+#[tauri::command]
+async fn read_notes(root: String) -> Result<Vec<NoteText>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut paths = Vec::new();
+        collect_files(Path::new(&root), &["md".into(), "markdown".into()], &mut paths, 20_000);
+        let mut out = Vec::with_capacity(paths.len());
+        for p in paths {
+            let Ok(md) = fs::metadata(&p) else { continue };
+            if md.len() > 1024 * 1024 {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&p) else { continue };
+            let Ok(bytes) = secure::open_bytes(bytes) else { continue };
+            let Ok(text) = String::from_utf8(bytes) else { continue };
+            let modified = md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            out.push(NoteText { path: p.to_string_lossy().into_owned(), text, modified });
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -662,6 +699,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             read_text,
+            read_notes,
             write_text,
             remove_file,
             make_dir,

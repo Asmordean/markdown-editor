@@ -229,6 +229,19 @@ export function onCloseRequested(cb) {
   else window.addEventListener('beforeunload', () => { cb(); });
 }
 
+/** Every Markdown note under root with its text: [{ path, text, modified }]. */
+export async function readNotes(root) {
+  if (isTauri) return invoke('read_notes', { root });
+  const out = [];
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith('fs:')) continue;
+    const path = k.slice(3);
+    if (!/\.(md|markdown)$/i.test(path) || !inside(path, root) || /\/\./.test(path.slice(root.length))) continue;
+    out.push({ path, text: localStorage.getItem(k), modified: Number(localStorage.getItem('mt:' + path)) || 0 });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------ search, watching, images
 /** Find in Files. Returns { files: [{ path, hits: [{ line, col, len, text }] }], total, scanned, truncated }. */
 export async function searchFiles(root, query, { regex = false, caseSensitive = false, wholeWord = false, exts = [], maxHits = 5000 } = {}) {

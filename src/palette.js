@@ -29,7 +29,7 @@ function highlight(text, marks) {
 }
 
 /** items: [{ label, keys, run }] */
-export function openPalette(items, { placeholder = 'Type a command, a tab or a recent file…' } = {}) {
+export function openPalette(items, { placeholder = 'Type a command, a tab or a recent file…', onClose = null, create = null } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'palette-wrap';
   wrap.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette">
@@ -39,17 +39,22 @@ export function openPalette(items, { placeholder = 'Type a command, a tab or a r
   const input = wrap.querySelector('input');
   const list = wrap.querySelector('.palette-list');
   let shown = [], sel = 0;
-  const close = () => wrap.remove();
+  const close = () => { if (!wrap.isConnected) return; wrap.remove(); onClose?.(); };
   const draw = () => {
     const q = input.value.trim();
     shown = items.map((it) => ({ it, m: fuzzy(q, it.label) })).filter((x) => x.m)
       .sort((a, b) => b.m.score - a.m.score).slice(0, 60);
+    // Quick switcher: offer to create what was typed when no entry has that exact name.
+    if (create && q && !items.some((it) => it.label.toLowerCase() === q.toLowerCase())) {
+      const c = create(q);
+      shown.push({ it: c, m: { score: -1e9, marks: [] } });
+    }
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     list.innerHTML = shown.map((x, i) => `<div class="pi${i === sel ? ' on' : ''}" role="option" data-i="${i}"><span>${highlight(x.it.label, x.m.marks)}</span><span class="k">${esc(x.it.keys || '')}</span></div>`).join('')
       || '<div class="pi empty">No matches</div>';
     list.querySelector('.pi.on')?.scrollIntoView({ block: 'nearest' });
   };
-  const go = (i) => { const x = shown[i]; if (!x) return; close(); x.it.run(); };
+  const go = (i) => { const x = shown[i]; if (!x) return; wrap.remove(); x.it.run(); };
   input.addEventListener('input', () => { sel = 0; draw(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, shown.length - 1); draw(); }

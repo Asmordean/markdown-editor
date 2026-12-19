@@ -1,0 +1,109 @@
+// Vault notes index: names for [[wiki links]], backlinks and #tags.
+// Built from every Markdown note in the vault (Rust reads them in one call) and
+// kept current as notes are saved.
+import * as P from './platform.js';
+
+/** [[Target]], [[Target|Shown text]], [[Target#Heading]]. */
+export const WIKI_RE = /\[\[([^[\]\n]+?)\]\]/g;
+/** #tag: letters, digits, _ - and / (nested tags), with at least one non-digit. */
+export const TAG_RE = /(^|[\s(,;])#([\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*)/gu;
+
+/** Splits the inside of [[...]] into its parts. */
+export function splitWiki(inner) {
+  const bar = inner.indexOf('|');
+  const ref = (bar >= 0 ? inner.slice(0, bar) : inner).trim();
+  const alias = bar >= 0 ? inner.slice(bar + 1).trim() : '';
+  const hash = ref.indexOf('#');
+  return { target: (hash >= 0 ? ref.slice(0, hash) : ref).trim(), heading: hash >= 0 ? ref.slice(hash + 1).trim() : '', alias };
+}
+
+/** Text with fenced code, inline code and HTML comments blanked out (same length). */
+function prose(text) {
+  const blank = (m) => m.replace(/[^\n]/g, ' ');
+  return text
+    .replace(/^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?(^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    .replace(/<!--[\s\S]*?-->/g, blank);
+}
+
+/** The wiki-link targets and tags in a note. */
+export function parseNote(text) {
+  const t = prose(text);
+  const links = new Set(), tags = new Set();
+  for (const m of t.matchAll(WIKI_RE)) { const { target } = splitWiki(m[1]); if (target) links.add(target.toLowerCase()); }
+  for (const m of t.matchAll(TAG_RE)) tags.add(m[2].toLowerCase());
+  return { links: [...links], tags: [...tags] };
+}
+
+export const noteName = (path) => P.baseName(path).replace(/\.(md|markdown)$/i, '');
+
+export class NoteIndex {
+  constructor() { this.vault = ''; this.notes = new Map(); this.listeners = new Set(); this.loading = null; }
+
+  onChange(fn) { this.listeners.add(fn); }
+  changed() { for (const fn of this.listeners) fn(); }
+
+  /** (Re)reads every note in the vault. */
+  async load(vault) {
+    this.vault = vault || '';
+    if (!vault) { this.notes = new Map(); this.changed(); return; }
+    const run = (async () => {
+      let list = [];
+      try { list = await P.readNotes(vault); } catch (e) { console.warn('notes index', e); }
+      if (this.vault !== vault) return;
+      const next = new Map();
+      for (const n of list) next.set(n.path, { path: n.path, name: noteName(n.path), ...parseNote(n.text), modified: n.modified });
+      this.notes = next;
+      this.changed();
+    })();
+    this.loading = run;
+    return run;
+  }
+
+  /** A note was saved (or created) with this text. */
+  update(path, text) {
+    if (!this.vault || !P.inside(path, this.vault) || !/\.(md|markdown)$/i.test(path)) return;
+    if (P.baseName(P.dirName(path)).startsWith('.') || /[\\/]\.[^\\/]+[\\/]/.test(path.slice(this.vault.length))) return;
+    this.notes.set(path, { path, name: noteName(path), ...parseNote(text), modified: Date.now() });
+    this.changed();
+  }
+  remove(path) { if (this.notes.delete(path)) this.changed(); }
+
+  rel(path) { return path.slice(this.vault.length).replace(/^[\\/]+/, '').replace(/\\/g, '/'); }
+
+  /** The note a link points to, or null. A folder in the link narrows it down; otherwise
+   *  a note in the same folder as `from` wins over one elsewhere. */
+  resolve(target, from = '') {
+    const want = target.replace(/\\/g, '/').replace(/\.(md|markdown)$/i, '').toLowerCase();
+    if (!want) return null;
+    const hits = [...this.notes.values()].filter((n) => {
+      const rel = this.rel(n.path).replace(/\.(md|markdown)$/i, '').toLowerCase();
+      return want.includes('/') ? rel === want || rel.endsWith('/' + want) : n.name.toLowerCase() === want;
+    });
+    if (!hits.length) return null;
+    const dir = from ? P.dirName(from) : '';
+    return (hits.find((n) => P.samePath(P.dirName(n.path), dir)) || hits.sort((a, b) => a.path.length - b.path.length)[0]).path;
+  }
+
+  /** Notes that link to `path`. */
+  backlinks(path) {
+    const name = noteName(path).toLowerCase();
+    const rel = this.rel(path).replace(/\.(md|markdown)$/i, '').toLowerCase();
+    return [...this.notes.values()]
+      .filter((n) => n.path !== path && n.links.some((l) => l === name || l === rel || rel.endsWith('/' + l)) )
+      .filter((n) => n.links.some((l) => this.resolve(l, n.path) === path))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** tag → notes, sorted by tag. */
+  tags() {
+    const m = new Map();
+    for (const n of this.notes.values()) for (const t of n.tags) { if (!m.has(t)) m.set(t, []); m.get(t).push(n); }
+    for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name));
+    return new Map([...m.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+  }
+
+  all() { return [...this.notes.values()].sort((a, b) => a.name.localeCompare(b.name)); }
+}
+
+export const notes = new NoteIndex();

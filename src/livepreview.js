@@ -7,9 +7,14 @@ import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import MarkdownIt from 'markdown-it';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
+import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
+/** Full path of the current file, so [[links]] prefer notes in the same folder. */
+export const docPath = Facet.define({ combine: (v) => v[0] || '' });
+// When the vault's notes change, links may switch between found and missing.
+notes.onChange(() => { remoteGen++; });
 
 const md = new MarkdownIt({ html: false, linkify: true });
 
@@ -200,6 +205,8 @@ function collect(state, tree, active, ranges = null) {
         case 'Strikethrough': add(n.from, n.to, mark('cm-lp-strike')); return;
         case 'InlineCode': add(n.from, n.to, mark('cm-lp-code')); return;
         case 'Link': {
+          // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
+          if (doc.sliceString(n.from - 1, n.from) === '[' && doc.sliceString(n.to, n.to + 1) === ']') return false;
           if (isActive(n.from)) { markup(n); return; }
           const marks = [], url = [];
           for (let c = n.node.firstChild; c; c = c.nextSibling) {
@@ -289,6 +296,44 @@ function collect(state, tree, active, ranges = null) {
   const leave = (n) => { if (n.name === 'BulletList' || n.name === 'OrderedList') listDepth--; };
   if (!ranges) tree.iterate({ enter, leave });
   else for (const r of ranges) { range = r; listDepth = -1; tree.iterate({ from: r.from, to: r.to, enter, leave }); }
+
+  // [[Wiki links]] and #tags, which the Markdown parser doesn't know about.
+  const inCode = (pos) => {
+    for (let x = tree.resolveInner(pos, 1); x; x = x.parent) if (/^(FencedCode|CodeBlock|InlineCode|CodeText|URL|HTMLBlock|Comment|Autolink)/.test(x.name)) return true;
+    return false;
+  };
+  const scan = (from, to) => {
+    for (let l = doc.lineAt(from).number, last = doc.lineAt(to).number; l <= last; l++) {
+      const ln = doc.line(l);
+      if (ln.text.indexOf('[[') < 0 && ln.text.indexOf('#') < 0) continue;
+      const act = active.has(l);
+      for (const m of ln.text.matchAll(WIKI_RE)) {
+        const a = ln.from + m.index, b = a + m[0].length;
+        if (inCode(a + 2)) continue;
+        const w = splitWiki(m[1]);
+        const missing = w.target && !notes.resolve(w.target, state.facet(docPath)) ? ' cm-lp-missing' : '';
+        if (act) {
+          add(a, a + 2, syn); add(b - 2, b, syn);
+          add(a + 2, b - 2, mark('cm-lp-wikisrc' + missing));
+          continue;
+        }
+        add(a, a + 2, hide);
+        const bar = m[1].indexOf('|');
+        if (bar >= 0) add(a + 2, a + 3 + bar, hide);
+        const shown = bar >= 0 ? a + 3 + bar : a + 2;
+        if (b - 2 > shown) add(shown, b - 2, Decoration.mark({ class: 'cm-lp-wiki' + missing, attributes: { title: (missing ? 'New note: ' : 'Open ') + w.target + (w.heading ? ' › ' + w.heading : '') } }));
+        add(b - 2, b, hide);
+      }
+      for (const m of ln.text.matchAll(TAG_RE)) {
+        const a = ln.from + m.index + m[1].length;
+        // "# Heading" has a space; "#tag" at the start of a line is a tag.
+        if (inCode(a + 1)) continue;
+        add(a, a + 1 + m[2].length, mark('cm-lp-tag'));
+      }
+    }
+  };
+  if (!ranges) scan(0, doc.length);
+  else for (const r of ranges) scan(r.from, r.to);
   return decos;
 }
 
@@ -411,6 +456,10 @@ const theme = EditorView.theme({
   '.cm-lp-fence': { color: 'var(--mu)', fontSize: '.75em', opacity: '.6' },
   '.cm-lp-mark, .cm-lp-mark *': { background: 'var(--renderedMdBackground)', color: 'var(--renderedMdForeground) !important', textDecoration: 'none !important' },
   '.cm-lp-mark': { borderRadius: '3px' },
+  '.cm-lp-wiki': { color: 'var(--ac)', textDecoration: 'underline', textDecorationThickness: '1px', textUnderlineOffset: '3px', cursor: 'pointer' },
+  '.cm-lp-wiki.cm-lp-missing': { textDecorationStyle: 'dashed', opacity: '.75' },
+  '.cm-lp-wikisrc': { color: 'var(--ac)' },
+  '.cm-lp-tag': { color: 'var(--ac)', background: 'color-mix(in srgb, var(--ac) 14%, transparent)', borderRadius: '10px', padding: '0 6px', cursor: 'pointer' },
   '.cm-lp-faint': { opacity: '.4', fontSize: '.8em' },
   '.cm-lp-tablesrc': { fontFamily: 'var(--mono)', fontSize: '.9em' },
   '.cm-lp-img': { maxWidth: '100%', borderRadius: '4px', verticalAlign: 'middle' },

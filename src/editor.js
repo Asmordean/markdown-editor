@@ -13,6 +13,7 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
+import { writingModes } from './focus.js';
 import { spellcheck } from './spell.js';
 import { columnKeys, overwriteKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
 import { showMinimap } from '@replit/codemirror-minimap';
@@ -25,6 +26,7 @@ export const spellConf = new Compartment();
 export const diffConf = new Compartment();
 export const readOnlyConf = new Compartment();
 export const minimapConf = new Compartment();
+export const writingConf = new Compartment();
 
 /** Kate-style minimap scrollbar: a small picture of the whole file you can click or drag. */
 export function minimap(on) {
@@ -167,6 +169,7 @@ export function createState(opts) {
       highlightActiveLine(),
       selectionClass,
       minimapConf.of(minimap(opts.minimap)),
+      writingConf.of(writingModes(opts.writing)),
       highlightSelectionMatches(),
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),

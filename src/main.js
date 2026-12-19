@@ -14,7 +14,9 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
 import * as L from './languages.js';
-import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap } from './editor.js';
+import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf } from './editor.js';
+import { writingModes } from './focus.js';
+import { tableKeys, tableCommands, inTable } from './table.js';
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
@@ -25,7 +27,10 @@ import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverw
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
-import { docDir, setRemoteImages } from './livepreview.js';
+import { docDir, docPath, setRemoteImages } from './livepreview.js';
+import { wikiExtension } from './wiki.js';
+import { notes, noteName } from './notes.js';
+import * as NU from './notesui.js';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
 import { openThemeWindow } from './themepicker.js';
@@ -43,7 +48,8 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3,
+  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false,
+  templatesFolder: 'Templates', dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note',
   recent: []
 };
 let configDir = '';
@@ -91,17 +97,18 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
   const langExt = await safeLoad(tab.lang);
   tab.state = createState({
     doc: text.replace(/\r\n?/g, '\n'),
-    lang: [langExt, docDir.of(path ? P.dirName(path) : '')],
+    lang: [langExt, docDir.of(path ? P.dirName(path) : ''), docPath.of(path || '')],
     wrap: settings.wrap,
     whitespace: settings.whitespace,
     minimap: settings.minimap,
+    writing: writingOpts(),
     spell: settings.spell,
     langId: tab.lang,
     mode: L.isMarkdown(tab.lang) ? tab.mode : 'source',
     readOnly: binary,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
-    extensions: [imagePaste]
+    extensions: [imagePaste, wikiExtension()]
   });
   if (selection) {
     const len = tab.state.doc.length;
@@ -251,6 +258,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   }
   afterConfigSave(path);
   noteSaved(path);
+  notes.update(path, text);
+  if (renamed && cameFrom) notes.remove(cameFrom);
   if (renamed && !tab.langLocked) await setLanguage(tab, L.detect(tab.name), false);
   if (renamed) reconfigureDocDir(tab);
   renderTabs();
@@ -303,7 +312,7 @@ async function setLanguage(tab, id, lock = true) {
   tab.lang = id;
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
-  const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
+  const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
   if (!L.isMarkdown(id) && tab.mode === 'rendered') {
     if (!L.isCanvas(id)) tab.mode = 'source';
     spec.effects.push(modeConf.reconfigure(modeExtensions('source')));
@@ -394,7 +403,10 @@ const insertLink = (v) => {
   return true;
 };
 
+const writingOpts = () => ({ focus: settings.focusMode, typewriter: settings.typewriterMode });
+
 const formatKeys = [
+  ...tableKeys,
   { key: 'Mod-b', run: (v) => wrapSelection('**', v) },
   { key: 'Mod-i', run: (v) => wrapSelection('*', v) },
   { key: 'Mod-`', run: (v) => wrapSelection('`', v) },
@@ -439,6 +451,10 @@ function setSetting(k, v) {
   if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
   if (k === 'minimap') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: minimapConf.reconfigure(minimap(v)) });
+  if (k === 'focusMode' || k === 'typewriterMode') {
+    for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: writingConf.reconfigure(writingModes(writingOpts())) });
+    for (const t of tabs) if (t !== cur()) t.state = t.state.update({ effects: writingConf.reconfigure(writingModes(writingOpts())) }).state;
+  }
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
@@ -545,6 +561,16 @@ const commands = {
   'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
   'view.split': () => (viewB ? closeSplit() : openSplit(cur())),
   'view.palette': showPalette,
+  'note.switch': () => NU.quickSwitcher(),
+  'view.focus': () => setSetting('focusMode', !settings.focusMode),
+  'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
+  'table.insert': () => { tableCommands.insert(view); view.focus(); },
+  'note.today': () => NU.openDaily(),
+  'note.prevDay': () => NU.openDailyBeside(-1),
+  'note.nextDay': () => NU.openDailyBeside(1),
+  'note.fromTemplate': () => NU.newFromTemplate(),
+  'note.insertTemplate': () => NU.insertTemplate(),
+  'side.tags': () => { setSetting('side', true); setSetting('sideTab', 'tags'); },
   'line.duplicate': () => { copyLineDown(ev()); ev().focus(); },
   'line.deleteLine': () => { deleteLine(ev()); ev().focus(); },
   'line.moveUp': () => { moveLineUp(ev()); ev().focus(); },
@@ -595,6 +621,7 @@ document.addEventListener('click', (e) => {
 
 // Global shortcuts that work no matter what has focus.
 const shortcuts = {
+  'C-S-o': 'note.switch', 'C-A-f': 'view.focus',
   'C-n': 'file.new', 'C-t': 'file.new', 'C-o': 'file.open', 'C-s': 'file.save', 'C-A-s': 'file.saveAs', 'C-S-s': 'file.saveAll',
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
@@ -613,7 +640,8 @@ window.addEventListener('keydown', (e) => {
 
 const menus = {
   File: () => [
-    ['New', 'file.new', 'Ctrl+N'], ['New Canvas…', 'file.newCanvas', ''], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
+    ['New', 'file.new', 'Ctrl+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
+    ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
@@ -625,6 +653,7 @@ const menus = {
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
     ['Cut', 'edit.cut', 'Ctrl+X'], ['Copy', 'edit.copy', 'Ctrl+C'], ['Paste', 'edit.paste', 'Ctrl+V'], '-',
     ['Select All', 'edit.selectAll', 'Ctrl+A'], '-',
+    ['Insert Template…', 'note.insertTemplate', ''], '-',
     ['Line operations', { sub: () => lineMenu.map((x) => (x === '-' ? x : [x[0], 'line.' + x[1], x[2] || ''])) }],
     ['Convert case', { sub: () => caseMenu.map((x) => [x[0], 'line.' + x[1], x[2] || '']) }], '-',
     ['Block selection mode', 'edit.blockMode', 'Ctrl+Shift+B', isBlockMode()],
@@ -641,6 +670,7 @@ const menus = {
     ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.hasRendered(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
     ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', settings.minimap], '-',
+    ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
   ],
@@ -648,7 +678,17 @@ const menus = {
     const off = !L.isMarkdown(cur()?.lang);
     return [['Bold', 'fmt.bold', 'Ctrl+B', false, off], ['Italic', 'fmt.italic', 'Ctrl+I', false, off], ['Strikethrough', 'fmt.strike', '', false, off],
       ['Inline code', 'fmt.code', 'Ctrl+`', false, off], ['Link', 'fmt.link', 'Ctrl+K', false, off], '-',
-      ['Heading level', 'fmt.heading', 'Ctrl+Shift+H', false, off], ['Bulleted list', 'fmt.list', '', false, off], ['Task list', 'fmt.task', '', false, off], ['Quote', 'fmt.quote', '', false, off]];
+      ['Heading level', 'fmt.heading', 'Ctrl+Shift+H', false, off], ['Bulleted list', 'fmt.list', '', false, off], ['Task list', 'fmt.task', '', false, off], ['Quote', 'fmt.quote', '', false, off], '-',
+      ['Table', { sub: () => {
+        const t = !off && inTable(view.state);
+        const c = (name, label, keys = '', needs = true) => [label, () => { tableCommands[name](view); view.focus(); }, keys, null, off || (needs && !t)];
+        return [c('insert', 'Insert table', '', false), '-', c('format', 'Tidy table (line up columns)', 'Tab'),
+          c('rowAbove', 'Add row above'), c('rowBelow', 'Add row below', 'Enter at row end'), c('colLeft', 'Add column left'), c('colRight', 'Add column right'), '-',
+          c('deleteRow', 'Delete row'), c('deleteCol', 'Delete column'), '-',
+          ['Align column left', () => { tableCommands.align(view, 'l'); view.focus(); }, '', null, !t], ['Align column centre', () => { tableCommands.align(view, 'c'); view.focus(); }, '', null, !t],
+          ['Align column right', () => { tableCommands.align(view, 'r'); view.focus(); }, '', null, !t],
+          ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
+      } }]];
   },
   Language: () => languageItems(),
   Settings: () => [
@@ -931,6 +971,30 @@ function refreshChrome() {
   updateStatus();
 }
 
+// Word count for Markdown and plain text (selection too). Counted at most every
+// 300 ms on big files.
+const countWords = (t) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) || []).length;
+let wordsDoc = null, wordsN = 0, wordsTimer = 0;
+function updateWords(s) {
+  const el = $('st-words');
+  const t = cur();
+  const prose = t && (L.isMarkdown(t.lang) || t.lang === 'txt');
+  el.hidden = !prose;
+  if (!prose) return;
+  const show = () => {
+    const r = s.selection.main;
+    const total = wordsN;
+    const sel = r.empty ? 0 : countWords(s.sliceDoc(r.from, r.to));
+    el.textContent = sel ? `${sel.toLocaleString()} of ${total.toLocaleString()} words` : `${total.toLocaleString()} words`;
+    const chars = s.doc.length;
+    el.title = `${chars.toLocaleString()} characters · about ${Math.max(1, Math.round(total / 230))} min to read`;
+  };
+  if (s.doc === wordsDoc) { show(); return; }
+  const run = () => { wordsDoc = s.doc; wordsN = countWords(s.doc.toString()); show(); };
+  clearTimeout(wordsTimer);
+  if (s.doc.length < 200000) run(); else wordsTimer = setTimeout(() => { if (view.state.doc === s.doc) run(); }, 300);
+}
+
 function updateStatus() {
   const s = view.state;
   const head = s.selection.main.head;
@@ -938,6 +1002,7 @@ function updateStatus() {
   const sel = s.selection.main.to - s.selection.main.from;
   $('st-pos').textContent = `Ln ${line.number}, Col ${head - line.from + 1}` + (sel ? ` (${sel} selected)` : '');
   $('st-lines').textContent = s.doc.lines + ' lines';
+  updateWords(s);
   const kept = tabs.filter((t) => t.dirty).length;
   $('st-session').textContent = kept ? `${kept} unsaved kept between sessions` : '';
 }
@@ -1010,6 +1075,7 @@ function refreshOutline() {
   empty.textContent = isMd ? 'No headings yet. Start a line with # to add one.'
     : t.lang === 'txt' ? 'Plain text has no headings. Save as .md to get an outline.' : isJson(t.lang) ? 'No keys found.' : 'No functions found.';
   markActiveOutline();
+  NU.renderBacklinks();
 }
 
 function refreshCanvasOutline(t) {
@@ -1034,6 +1100,7 @@ function refreshCanvasOutline(t) {
   const empty = $('outline-empty');
   empty.hidden = items.length > 0;
   empty.textContent = 'No cards yet. Double-click the board to add one.';
+  NU.renderBacklinks();
 }
 
 /** Collapses every entry that has children, or (all = false) expands everything. */
@@ -1068,11 +1135,12 @@ function markActiveOutline() {
 
 function refreshSide() {
   const t = settings.sideTab;
-  for (const k of ['outline', 'vault', 'search']) {
+  for (const k of ['outline', 'vault', 'search', 'tags']) {
     $('side-' + k).hidden = t !== k;
     $('side-' + k + '-btn').classList.toggle('on', t === k);
   }
   if (t === 'vault') refreshVault();
+  if (t === 'tags') NU.renderTags();
 }
 
 /** Moves the vault. Temp notes are written to the new vault from now on. */
@@ -1084,6 +1152,7 @@ async function chooseVault() {
 
 async function switchVault(dir) {
   settings.vault = dir;
+  notes.load(dir);
   await O.load(dir);
   await SEC.lock();
   await SEC.initSecure(dir);
@@ -1161,7 +1230,13 @@ function attachFileTip(el, path, extra) {
   el.addEventListener('mousedown', hideTip);
 }
 
+// The notes index (links, backlinks, tags) is re-read after the vault list changes,
+// at most once a second.
+let notesReload = 0;
+function reloadNotesSoon() { clearTimeout(notesReload); notesReload = setTimeout(() => notes.load(settings.vault), 1000); }
+
 async function refreshVault() {
+  reloadNotesSoon();
   const list = $('vault-list');
   const empty = $('vault-empty');
   list.innerHTML = '';
@@ -1217,6 +1292,7 @@ function folderMenu(dir) {
   const isRoot = P.samePath(dir, settings.vault);
   return [
     ['New Note…', () => newVaultNote(dir)],
+    ['New Note from Template…', () => NU.newFromTemplate(dir)],
     ['New Canvas…', () => newCanvas(dir)],
     ['New Folder…', () => newVaultFolder(dir)],
     ['New Secure Folder…', () => newVaultFolder(dir, true)],
@@ -1242,6 +1318,7 @@ function vaultFileMenu(path) {
     ['Delete…', () => deleteVaultPath(path, false)],
     '-',
     ['New Note…', () => newVaultNote(dir)],
+    ['New Note from Template…', () => NU.newFromTemplate(dir)],
     ['New Canvas…', () => newCanvas(dir)],
     ['New Folder…', () => newVaultFolder(dir)],
     '-',
@@ -1788,7 +1865,7 @@ async function start() {
   await loadSettings();
   initBackup({
     settings, configDir: () => configDir, saveSettings: scheduleSettings, flash,
-    afterSync: () => { if (settings.sideTab === 'vault') refreshVault(); checkDisk(); },
+    afterSync: () => { reloadNotesSoon(); if (settings.sideTab === 'vault') refreshVault(); checkDisk(); },
     openText: (name, text) => newTab({ name, text, lang: L.detect(name) }),
     setVault: (dir) => switchVault(dir)
   });
@@ -1805,7 +1882,13 @@ async function start() {
   applySpellLang();
   await P.makeDir(S.tempDir(settings.vault));
   await O.load(settings.vault);
+  NU.initNotesUI({
+    settings, openPaths, cur, view: () => view, refreshVault, askName, flash,
+    sideTab: (k) => { setSetting('side', true); setSetting('sideTab', k); }
+  });
+  notes.load(settings.vault);
   await SEC.initSecure(settings.vault, (st) => {
+    reloadNotesSoon();
     if (settings.sideTab === 'vault') refreshVault();
     if (st.unlocked && heldRecords.length && !restoring) reopenHeld();
   });
@@ -1923,11 +2006,11 @@ async function stateForB(tab, mode) {
   const langExt = await safeLoad(tab.lang);
   return createState({
     doc: masterState(tab).doc.toString(),
-    lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : '')],
-    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell,
+    lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')],
+    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell, writing: writingOpts(),
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
-    extensions: [imagePaste],
+    extensions: [imagePaste, wikiExtension()],
     onUpdate: (u) => {
       if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
       const t = tabB;
