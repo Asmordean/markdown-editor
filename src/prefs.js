@@ -95,8 +95,7 @@ export function openPreferences(s, themes, apply, actions) {
       </section>
       <section>
         <h3>Notes</h3>
-        <label class="fld"><span>Templates folder (in the vault)</span><input data-k="templatesFolder" value="${esc(s.templatesFolder)}" spellcheck="false"></label>
-        <p class="hint">Any note in it is a template. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
+        <p class="hint">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
         <label class="fld"><span>Daily notes folder</span><input data-k="dailyFolder" value="${esc(s.dailyFolder)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note name</span><input data-k="dailyFormat" value="${esc(s.dailyFormat)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>

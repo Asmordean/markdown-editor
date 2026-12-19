@@ -597,6 +597,8 @@ const commands = {
   'note.nextDay': () => NU.openDailyBeside(1),
   'note.fromTemplate': () => NU.newFromTemplate(),
   'note.insertTemplate': () => NU.insertTemplate(),
+  'file.saveTemplate': () => NU.saveAsTemplate(),
+  'settings.templates': () => NU.openTemplatesWindow(),
   'side.tags': () => { setSetting('side', true); setSetting('sideTab', 'tags'); },
   'line.duplicate': () => { copyLineDown(ev()); ev().focus(); },
   'line.deleteLine': () => { deleteLine(ev()); ev().focus(); },
@@ -669,7 +671,7 @@ const menus = {
   File: () => [
     ['New', 'file.new', 'Ctrl+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
     ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
-    ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
+    ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save as Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['Compare with another file…', 'file.compareWith', ''], '-',
@@ -733,7 +735,7 @@ const menus = {
     ];
   },
   Settings: () => [
-    ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Theme…', 'settings.theme', ''], ['Remote Vault Sync…', 'file.backupSettings', ''], '-',
+    ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Theme…', 'settings.theme', ''], ['Templates…', 'settings.templates', ''], ['Remote Vault Sync…', 'file.backupSettings', ''], '-',
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
     ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled],
     // Not a switch: shows whether sync is on (#11). Opens Remote Vault Sync.
@@ -2003,7 +2005,7 @@ async function start() {
     flash
   });
   NU.initNotesUI({
-    settings, openPaths, cur, view: () => view, refreshVault, askName, flash,
+    settings, openPaths, cur, view: () => view, refreshVault, askName, flash, saveSettings: scheduleSettings,
     sideTab: (k) => { setSetting('side', true); setSetting('sideTab', k); }
   });
   notes.load(settings.vault);

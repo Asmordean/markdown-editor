@@ -127,9 +127,12 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 - **Open note by name** (`Ctrl+Shift+O`): type part of a name; Enter on a new name creates it.
 - **#tags**: type `#word` (no space after the `#`) anywhere in a note. The **Tags** side tab
   lists every tag with its notes; clicking a tag in a note opens it there. Tags in code are ignored.
-- **Templates**: Markdown files in the vault's `Templates` folder (the first use offers to
-  create it with Daily note, Meeting and Client note examples). File › New Note from Template…,
-  or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
+  In Source mode tags are underlined; hovering a tag in either mode lists every place it's used
+  (a short snippet and the note's name), and clicking one goes there.
+- **Templates**: kept in the vault's hidden `.template` folder (they sync with the vault but stay
+  out of the vault list). Settings › Templates… lists them to edit, add, rename or delete, and can
+  add Daily note, Meeting and Client note examples. File › Save as Template… turns the current tab
+  into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
   `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
 - **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
   `Daily/2026-12-19.md`, creating it from the *Daily note* template. Folder, name format and
