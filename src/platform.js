@@ -149,9 +149,9 @@ export async function revealPath(path) {
 }
 
 // ------------------------------------------------------------ dialogs
-export async function pickFiles() {
+export async function pickFiles(filters = FILTERS) {
   if (!isTauri) return [];
-  const r = await dialog.open({ multiple: true, directory: false, filters: FILTERS });
+  const r = await dialog.open({ multiple: true, directory: false, filters });
   if (!r) return [];
   return Array.isArray(r) ? r : [r];
 }

@@ -60,18 +60,14 @@ export function chooseVaultFirstRun(defaultVault) {
  * saves one change. `actions` holds the theme / style / vault callbacks.
  */
 export function openPreferences(s, themes, apply, actions) {
-  const themeOpts = Object.entries(themes).map(([id, t]) => `<option value="${esc(id)}"${id === s.theme ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
   const fontList = `<datalist id="font-list">${FONT_SUGGESTIONS.map((f) => `<option value="${esc(f)}">`).join('')}</datalist>`;
   const m = modal(`
     <h2>Preferences</h2>
     <div class="prefs">
       <section>
         <h3>Appearance</h3>
-        <label class="fld"><span>Theme</span><select data-k="theme">${themeOpts}</select></label>
-        <div class="row">
-          <button class="bt" data-act="editTheme">Edit theme (JSON)</button>
-          <button class="bt" data-act="newTheme">New theme from this one…</button>
-        </div>
+        <label class="fld"><span>Theme</span><span class="inline"><input readonly value="${esc(themes[s.theme]?.name || s.theme)}"><button class="bt" data-act="themeWindow">Theme…</button></span></label>
+        <p class="hint">Preview, apply, import, export and edit themes, and the Markdown appearance.</p>
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Code and Source mode font</span><input data-k="editorFont" list="font-list" placeholder="Default (JetBrains Mono / Cascadia Code)" value="${esc(s.editorFont)}"></label>
         <p class="hint">Any font installed on your system works. Type its exact name.</p>
@@ -94,7 +90,6 @@ export function openPreferences(s, themes, apply, actions) {
         <label class="fld"><span>New Markdown tabs open in</span><select data-k="defaultMode">
           <option value="source"${s.defaultMode === 'source' ? ' selected' : ''}>Source mode</option>
           <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
-        <div class="row"><button class="bt" data-act="editMdStyle">Edit Markdown appearance (JSON)</button></div>
       </section>
       <section>
         <h3>Writing</h3>
@@ -112,9 +107,9 @@ export function openPreferences(s, themes, apply, actions) {
         <div class="row"><button class="bt" data-act="checkUpdates">Check now</button></div>
       </section>
       <section>
-        <h3>Sync</h3>
+        <h3>Remote Vault Sync</h3>
         <p class="hint">${s.backup?.enabled ? `Syncing the vault with <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Keep your vault in step with your own server over SSH (SFTP), for every computer you use.'}</p>
-        <div class="row"><button class="bt" data-act="backupSettings">Sync settings…</button></div>
+        <div class="row"><button class="bt" data-act="backupSettings">Remote Vault Sync…</button></div>
       </section>
       <section>
         <h3>Vault</h3>

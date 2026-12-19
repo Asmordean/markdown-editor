@@ -28,6 +28,7 @@ import { openPalette } from './palette.js';
 import { docDir } from './livepreview.js';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
+import { openThemeWindow } from './themepicker.js';
 import { printDocument, standaloneHtml } from './print.js';
 
 const $ = (id) => document.getElementById(id);
@@ -512,6 +513,7 @@ const commands = {
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
   'settings.prefs': showPreferences,
   'theme.edit': editTheme,
+  'settings.theme': showThemeWindow,
   'theme.new': newTheme,
   'mdstyle.edit': editMdStyle,
   'file.exit': () => window.close(),
@@ -608,7 +610,6 @@ const menus = {
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
-    ['Sync vault now', 'file.backup', ''], ['Browse server…', 'file.browseServer', ''], ['Sync settings…', 'file.backupSettings', ''], '-',
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
@@ -642,11 +643,11 @@ const menus = {
   },
   Language: () => languageItems(),
   Settings: () => [
-    ['Preferences…', 'settings.prefs', 'Ctrl+,'], '-',
-    ...Object.entries(T.themes).map(([id, t]) => ['Theme: ' + t.name, () => setSetting('theme', id), '', settings.theme === id]), '-',
-    ['Edit current theme (JSON)', 'theme.edit'], ['New theme from current…', 'theme.new'], ['Edit Markdown appearance (JSON)', 'mdstyle.edit'], '-',
+    ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Theme…', 'settings.theme', ''], ['Remote Vault Sync…', 'file.backupSettings', ''], '-',
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
-    ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled]
+    ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled],
+    // Not a switch: shows whether sync is on (#11). Opens Remote Vault Sync.
+    [syncActive() ? 'Remote Sync: on' : 'Remote Sync: off', 'file.backupSettings', '', syncActive()]
   ],
   Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
 };
@@ -1161,8 +1162,17 @@ async function refreshVault() {
   $('vault-label').title = settings.vault + ' (right-click for options)';
   let entries = [];
   try { entries = await P.listNotes(settings.vault); } catch (e) { console.warn(e); }
-  const walk = (items, depth) => {
+  const walk = (all, depth) => {
+    // Regular items first, then secure ones below a thin divider (#7).
+    const plain = all.filter((it) => !it.secure), sec = all.filter((it) => it.secure);
+    const items = [...plain, ...sec];
     for (const it of items) {
+      if (it === sec[0] && plain.length) {
+        const hr = document.createElement('div');
+        hr.className = 'vault-sep';
+        hr.style.marginLeft = 8 + depth * 16 + 'px';
+        list.appendChild(hr);
+      }
       const b = document.createElement('button');
       b.className = 'ol' + (it.dir ? ' dir' : '');
       b.style.paddingLeft = 8 + depth * 16 + 'px';
@@ -1701,9 +1711,21 @@ async function openVersion(t, v) {
 
 // ---------------------------------------------------------------- preferences, themes, Markdown style
 
+const syncActive = () => !!(settings.backup?.enabled && settings.backup?.host && settings.backup?.user && settings.backup?.keyPath);
+
+function showThemeWindow() {
+  openThemeWindow({
+    current: () => settings.theme,
+    apply: (id) => setSetting('theme', id),
+    configDir,
+    openPaths,
+    editMdStyle
+  });
+}
+
 function showPreferences() {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
-    editTheme, newTheme, editMdStyle,
+    editTheme, newTheme, editMdStyle, themeWindow: showThemeWindow,
     changeVault: chooseVault,
     checkUpdates: () => checkForUpdates(false),
     backupSettings: openBackupSettings
@@ -2087,6 +2109,8 @@ function paletteItems() {
     }
   };
   for (const [name, m] of Object.entries(menus)) add(name + ': ', typeof m === 'function' ? m() : m);
+  add('Remote Vault Sync: ', [['Sync now', 'file.backup', ''], ['Browse server…', 'file.browseServer', '']]);
+  add('Theme: ', Object.entries(T.themes).map(([id, t]) => [t.name, () => setSetting('theme', id), '']));
   tabs.forEach((t, i) => out.push({ label: 'Go to tab: ' + t.name, keys: t.path ? P.dirName(t.path) : '', run: () => activate(i) }));
   return out;
 }

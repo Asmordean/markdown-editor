@@ -295,7 +295,7 @@ export function openBackupSettings() {
   const keyHint = P.isWindows ? 'C:\\Users\\you\\.ssh\\id_ed25519' : '~/.ssh/id_ed25519';
   const store = P.isWindows ? 'Windows Credential Manager' : 'the system keyring (Secret Service)';
   const m = modal(`
-    <h2>Vault sync (SFTP)</h2>
+    <h2>Remote Vault Sync</h2>
     <p class="hint">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>
     <div class="prefs">
       <label class="chk"><input type="checkbox" data-b="enabled"${b.enabled ? ' checked' : ''}> Sync the vault automatically</label>

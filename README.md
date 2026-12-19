@@ -70,8 +70,11 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
   the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to
   save a PDF. **Export as HTML** writes a standalone page.
 - **Themes as JSON**: Dark (default), Light and Forest, stored as
-  `themes/<name>.json` in the settings folder. Settings › Edit current theme opens the
-  file in a tab; saving it applies it. *New theme from current* makes a copy.
+  `themes/<name>.json` in the settings folder. **Settings › Theme…** lists them: click one
+  to preview it, then Apply (or Cancel to go back). The same window imports, exports and
+  edits themes (saving the JSON applies it) and opens the Markdown appearance file. Themes
+  also set the colours of Markdown symbols on the line you're editing
+  (`renderedMdBackground`, `renderedMdForeground`) and of canvas cards (`canvasNoteBackground`).
 - **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
   CSS for headings, code, quotes, links, tables and so on in Rendered mode.
 - **Column editing like Notepad++**: Alt+drag, Alt+Shift+click or Alt+Shift+arrows for a
@@ -116,7 +119,7 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 
 ## Vault sync (SFTP)
 
-File › Sync settings (or Preferences › Sync) keeps the vault in step with a folder on your
+**Settings › Remote Vault Sync…** keeps the vault in step with a folder on your
 own server over SSH, so every computer you use sees the same files. Any machine running
 OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 
@@ -126,18 +129,18 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 - **Server identity:** the first connection shows the server's key fingerprint to trust.
   If it changes later, ForgePad stops and warns you.
 - **When:** a minute after you save, when ForgePad starts or regains focus, every 15 minutes,
-  hourly, daily or only by hand (File › Sync vault now), plus when ForgePad closes.
+  hourly, daily or only by hand (Sync now in Remote Vault Sync, or the status bar), plus when ForgePad closes.
 - **How:** each computer remembers what it last agreed with the server. A file changed only
   here is sent; changed only on the server, it's downloaded (open tabs reload, or show the
   changes banner if you have unsaved edits); changed on both, **both copies are kept**, the
   server's as `name (from LAPTOP, 2026-12-17 21-40).md`. Nothing is overwritten.
 - **Deletes** go to the server's trash (`.forgepad-sync/trash`) and to the other computers'
-  Recycle Bin / Trash. File › Browse server shows the server's files and its trash, opens a
+  Recycle Bin / Trash. Browse server (in Remote Vault Sync) shows the server's files and its trash, opens a
   read-only copy, or restores a file.
 - **Two computers open at once** is fine: a short lock stops them syncing at the same moment
   (it expires by itself if a computer dies mid-sync), and the status bar says
   "also open on DESKTOP" when another computer has ForgePad open.
-- **Restore vault…** in Sync settings downloads everything into a folder you pick (for a new
+- **Restore vault…** in Remote Vault Sync downloads everything into a folder you pick (for a new
   computer, or after a disk failure) and offers to use it as the vault.
 - Unsaved drafts (`.temp`) and each computer's `.forgepad/origins.json` never sync. Files over
   the size limit and patterns you leave out (`.git`, `node_modules`…) are skipped.
@@ -149,8 +152,11 @@ so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (o
 
 - Cards hold Markdown text, a vault file (Markdown shows rendered, images show the picture)
   or a web link. Groups are labelled boxes; moving a group moves the cards inside it.
-- Double-click the board to add a card, double-click a card to edit it (Esc to finish).
-  Drag a card's side dot onto another card for an arrow; double-click an arrow to label it.
+- **+ Card** then drag on the board to draw a card at the size you want (a click gives the
+  usual size; **+ Group** works the same when no cards are selected). Double-click the board
+  for a quick card, double-click a card to edit it (Esc to finish).
+- Drag a card's side dot onto another card for an arrow; it attaches to the side of the target
+  nearest where you let go. Double-click an arrow to label it.
 - Card and arrow colours use the six standard canvas colours, listed by name, or any hex colour.
 - Drag the board or use the wheel to move around, Ctrl+wheel to zoom, **Fit** to see everything.
 - Source mode shows the JSON. Undo, saving, version history, sync and secure folders work
@@ -161,7 +167,7 @@ so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (o
 Right-click in the Vault › **New Secure Folder…** (or **Make Folder Secure…** on an existing
 folder). Everything in a secure folder is encrypted with [age](https://age-encryption.org),
 on this computer and on the backup server: the files themselves, their unsaved copies in
-`.temp` and their version history. A padlock marks secure folders, files and tabs.
+`.temp` and their version history. A padlock marks secure folders, files and tabs, and the Vault lists secure items below a divider.
 
 - The first secure folder asks for a passphrase. ForgePad makes a random key for the vault
   and stores it in `.forgepad/secure-key.age`, locked with that passphrase. Optionally the
@@ -242,6 +248,7 @@ the session lives in localStorage).
 | `src/print.js` | Print, PDF and HTML export |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |
+| `src/themepicker.js` | Settings › Theme… window (preview, apply, import, export) |
 | `src/backup.js` | Sync settings, schedule, status, Browse server, Restore |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |

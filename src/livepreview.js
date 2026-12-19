@@ -86,6 +86,8 @@ class Img extends WidgetType {
 const hide = Decoration.replace({});
 const line = (cls) => Decoration.line({ class: cls });
 const mark = (cls) => Decoration.mark({ class: cls });
+// Markup characters shown on the line being edited (#8): own theme colours.
+const syn = Decoration.mark({ class: 'cm-lp-mark' });
 
 function build(state) {
   const tree = ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
@@ -106,6 +108,12 @@ function build(state) {
 
   const decos = [];
   const add = (from, to, d) => decos.push(d.range(from, to));
+  // Link / image punctuation and the URL, while the line is being edited.
+  const markup = (n) => {
+    for (let c = n.node.firstChild; c; c = c.nextSibling) {
+      if (['LinkMark', 'URL', 'LinkTitle', 'LinkLabel'].includes(c.name)) add(c.from, c.to, syn);
+    }
+  };
   let listDepth = -1;
 
   tree.iterate({
@@ -118,7 +126,7 @@ function build(state) {
       }
       switch (name) {
         case 'HeaderMark': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           const parent = n.node.parent?.name || '';
           if (parent.startsWith('SetextHeading')) { add(doc.lineAt(n.from).from, doc.lineAt(n.from).from, line('cm-lp-faint')); return; }
           let end = n.to;
@@ -127,11 +135,11 @@ function build(state) {
           return;
         }
         case 'EmphasisMark': case 'StrikethroughMark':
-          if (!isActive(n.from)) add(n.from, n.to, hide);
+          add(n.from, n.to, isActive(n.from) ? syn : hide);
           return;
         case 'CodeMark': {
           const p = n.node.parent?.name;
-          if (p === 'InlineCode') { if (!isActive(n.from)) add(n.from, n.to, hide); }
+          if (p === 'InlineCode') add(n.from, n.to, isActive(n.from) ? syn : hide);
           return;
         }
         case 'StrongEmphasis': add(n.from, n.to, mark('cm-lp-strong')); return;
@@ -139,7 +147,7 @@ function build(state) {
         case 'Strikethrough': add(n.from, n.to, mark('cm-lp-strike')); return;
         case 'InlineCode': add(n.from, n.to, mark('cm-lp-code')); return;
         case 'Link': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { markup(n); return; }
           const marks = [], url = [];
           for (let c = n.node.firstChild; c; c = c.nextSibling) {
             if (c.name === 'LinkMark') marks.push(c);
@@ -153,7 +161,7 @@ function build(state) {
           return false;
         }
         case 'Image': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { markup(n); return; }
           const text = doc.sliceString(n.from, n.to);
           const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(text);
           if (im) add(n.from, n.to, Decoration.replace({ widget: new Img(resolveSrc(im[2], dir), im[1]) }));
@@ -164,7 +172,7 @@ function build(state) {
           return;
         }
         case 'QuoteMark': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           let end = n.to;
           if (doc.sliceString(end, end + 1) === ' ') end++;
           add(n.from, end, hide);
@@ -172,7 +180,7 @@ function build(state) {
         }
         case 'BulletList': case 'OrderedList': listDepth++; return;
         case 'ListMark': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           if (n.node.parent?.parent?.name === 'BulletList') {
             const task = n.node.nextSibling?.name === 'Task';
             let end = n.to;
@@ -182,7 +190,7 @@ function build(state) {
           return;
         }
         case 'TaskMarker': {
-          if (isActive(n.from)) return;
+          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           const checked = /x/i.test(doc.sliceString(n.from, n.to));
           add(n.from, n.to, Decoration.replace({ widget: new Task(checked, n.from) }));
           if (checked) {
@@ -192,7 +200,7 @@ function build(state) {
           return;
         }
         case 'HorizontalRule':
-          if (!isActive(n.from)) add(n.from, n.to, Decoration.replace({ widget: new Rule() }));
+          add(n.from, n.to, isActive(n.from) ? syn : Decoration.replace({ widget: new Rule() }));
           return;
         case 'FencedCode': case 'CodeBlock': {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number;
@@ -205,12 +213,18 @@ function build(state) {
             if (l === b) cls += ' cm-lp-pre-last';
             if (fence && !show) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
+            if (fence && show && ln.to > ln.from) add(ln.from, ln.to, syn);
           }
           return false;
         }
         case 'Table': {
           if (blockActive(n.from, n.to)) {
-            for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) add(doc.line(l).from, doc.line(l).from, line('cm-lp-tablesrc'));
+            for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) {
+              const ln = doc.line(l);
+              add(ln.from, ln.from, line('cm-lp-tablesrc'));
+              if (/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(ln.text)) { if (ln.to > ln.from) add(ln.from, ln.to, syn); }
+              else for (let i = ln.text.indexOf('|'); i >= 0; i = ln.text.indexOf('|', i + 1)) add(ln.from + i, ln.from + i + 1, syn);
+            }
             return false;
           }
           const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
@@ -262,6 +276,8 @@ const theme = EditorView.theme({
   '.cm-lp-pre-first': { borderTopLeftRadius: '6px', borderTopRightRadius: '6px', paddingTop: '4px !important' },
   '.cm-lp-pre-last': { borderBottomLeftRadius: '6px', borderBottomRightRadius: '6px', paddingBottom: '4px !important' },
   '.cm-lp-fence': { color: 'var(--mu)', fontSize: '.75em', opacity: '.6' },
+  '.cm-lp-mark, .cm-lp-mark *': { background: 'var(--renderedMdBackground)', color: 'var(--renderedMdForeground) !important', textDecoration: 'none !important' },
+  '.cm-lp-mark': { borderRadius: '3px' },
   '.cm-lp-faint': { opacity: '.4', fontSize: '.8em' },
   '.cm-lp-tablesrc': { fontFamily: 'var(--mono)', fontSize: '.9em' },
   '.cm-lp-img': { maxWidth: '100%', borderRadius: '4px', verticalAlign: 'middle' },

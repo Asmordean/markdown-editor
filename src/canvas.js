@@ -61,10 +61,10 @@ export class CanvasView {
     this.el.hidden = true;
     this.el.innerHTML = `
       <div class="cv-tools">
-        <button class="bt sm" data-a="text" title="New card (or double-click the board)">+ Card</button>
+        <button class="bt sm" data-a="text" title="Drag on the board to draw a new card (or double-click the board)">+ Card</button>
         <button class="bt sm" data-a="file" title="A card showing a vault file or image">+ File…</button>
         <button class="bt sm" data-a="link" title="A card for a web link">+ Link…</button>
-        <button class="bt sm" data-a="group" title="A labelled box around cards">+ Group</button>
+        <button class="bt sm" data-a="group" title="A labelled box: wraps the selected cards, or drag on the board to draw one">+ Group</button>
         <span class="cv-sep"></span>
         <button class="bt sm" data-a="color" title="Colour of the selected cards or arrows">Colour ▾</button>
         <button class="bt sm" data-a="delete" title="Delete the selection (Del)">Delete</button>
@@ -76,6 +76,7 @@ export class CanvasView {
       </div>
       <div class="cv-board"><div class="cv-world"><svg class="cv-edges"><defs class="cv-defs"></defs><g class="cv-eg"></g></svg><div class="cv-nodes"></div></div></div>
       <div class="cv-error" hidden></div>
+      <div class="cv-drawhint" hidden></div>
       <div class="cv-hint">Double-click to add a card · drag the board to move around · Ctrl+wheel to zoom · drag a card’s side dot to another card for an arrow</div>`;
     host.appendChild(this.el);
     this.board = this.el.querySelector('.cv-board');
@@ -221,6 +222,11 @@ export class CanvasView {
     const cx = n.x + n.width / 2, cy = n.y + n.height / 2;
     return { top: [cx, n.y], bottom: [cx, n.y + n.height], left: [n.x, cy], right: [n.x + n.width, cy] }[side] || [cx, cy];
   }
+  /** Side of card `n` nearest to the world point p (where an arrow was dropped, #6). */
+  nearestSide(n, p) {
+    const d = { top: Math.abs(p.y - n.y), bottom: Math.abs(p.y - (n.y + n.height)), left: Math.abs(p.x - n.x), right: Math.abs(p.x - (n.x + n.width)) };
+    return SIDES.reduce((a, b) => (d[b] < d[a] ? b : a));
+  }
   /** Side of `a` facing `b`, when the file doesn't say. */
   facing(a, b) {
     const dx = (b.x + b.width / 2) - (a.x + a.width / 2), dy = (b.y + b.height / 2) - (a.y + a.height / 2);
@@ -331,6 +337,49 @@ export class CanvasView {
     this.render();
     return n;
   }
+  /** + Card / + Group: drag out the box like a rectangle tool (#5). Esc cancels. */
+  setDraw(kind) {
+    this.drawMode = this.drawMode === kind ? null : kind;
+    this.el.classList.toggle('drawing', !!this.drawMode);
+    this.el.querySelectorAll('.cv-tools [data-a]').forEach((b) => b.classList.toggle('on', b.dataset.a === this.drawMode));
+    const h = this.el.querySelector('.cv-drawhint');
+    h.hidden = !this.drawMode;
+    h.textContent = this.drawMode === 'group'
+      ? 'Drag on the board to draw the group · Esc to cancel'
+      : 'Drag on the board to draw the card (or click for the usual size) · Esc to cancel';
+    this.el.focus();
+  }
+  drawRect(e) {
+    const kind = this.drawMode;
+    const a = this.toWorld(e.clientX, e.clientY);
+    const box = document.createElement('div');
+    box.className = 'cv-rubber';
+    this.nodesEl.appendChild(box);
+    let b = a;
+    const rect = () => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) });
+    const show = () => { const r = rect(); Object.assign(box.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' }); };
+    show();
+    const mv = (ev) => { b = this.toWorld(ev.clientX, ev.clientY); show(); };
+    const up = async () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      box.remove();
+      this.setDraw(null);
+      let r = rect();
+      // A plain click (or a tiny drag) makes the usual size, with its corner at the click.
+      const small = r.width * this.vp.z < 12 && r.height * this.vp.z < 12;
+      if (kind === 'group') {
+        if (small) r = { x: a.x, y: a.y, width: 500, height: 360 };
+        const label = await this.api.ask('Group name', 'Group');
+        if (label == null) return;
+        this.addNode({ type: 'group', label, ...r, width: Math.max(120, Math.round(r.width)), height: Math.max(80, Math.round(r.height)) });
+      } else {
+        if (small) r = { x: a.x, y: a.y, width: 260, height: 120 };
+        const n = this.addNode({ type: 'text', text: '', ...r, width: Math.max(80, Math.round(r.width)), height: Math.max(40, Math.round(r.height)) });
+        this.startEdit(n.id);
+      }
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }
   addText(at = this.center(), edit = true) {
     const n = this.addNode({ type: 'text', text: '', x: at.x - 130, y: at.y - 40, width: 260, height: 120 });
     if (edit) this.startEdit(n.id);
@@ -355,17 +404,15 @@ export class CanvasView {
     this.addNode({ type: 'link', url, x: at.x - 160, y: at.y - 60, width: 320, height: 120 });
   }
   async addGroup() {
+    const picked = this.data.nodes.filter((n) => this.sel.has(n.id) && n.type !== 'group');
+    if (!picked.length) { this.setDraw('group'); return; }
     const label = await this.api.ask('Group name', 'Group');
     if (label == null) return;
-    const picked = this.data.nodes.filter((n) => this.sel.has(n.id) && n.type !== 'group');
     let g;
     if (picked.length) {
       const x1 = Math.min(...picked.map((n) => n.x)) - 30, y1 = Math.min(...picked.map((n) => n.y)) - 50;
       const x2 = Math.max(...picked.map((n) => n.x + n.width)) + 30, y2 = Math.max(...picked.map((n) => n.y + n.height)) + 30;
       g = { type: 'group', label, x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-    } else {
-      const at = this.center();
-      g = { type: 'group', label, x: at.x - 250, y: at.y - 180, width: 500, height: 360 };
     }
     this.addNode(g);
   }
@@ -457,7 +504,7 @@ export class CanvasView {
       const b = e.target.closest('[data-a]');
       if (!b) return;
       const a = b.dataset.a;
-      if (a === 'text') this.addText();
+      if (a === 'text') this.setDraw('text');
       else if (a === 'file') this.addFile();
       else if (a === 'link') this.addLink();
       else if (a === 'group') this.addGroup();
@@ -494,6 +541,7 @@ export class CanvasView {
 
   onDown(e) {
     if (this.editing && e.target.closest('.cv-edit')) return;
+    if (this.drawMode && e.button === 0) { e.preventDefault(); this.endEdit(); this.drawRect(e); return; }
     if (e.button === 1 || (e.button === 0 && !e.target.closest('.cv-node, .cv-ehit'))) {
       // Pan the board; a plain click on empty space clears the selection.
       e.preventDefault();
@@ -591,20 +639,28 @@ export class CanvasView {
       const t = el && this.byId(el.dataset.id);
       return t && t.id !== from.id && t.type !== 'group' ? t : null;
     };
+    const clear = () => this.nodesEl.querySelectorAll('.drop, .hot').forEach((x) => x.classList.remove('drop', 'hot'));
     const mv = (ev) => {
       const p = this.toWorld(ev.clientX, ev.clientY);
-      temp.setAttribute('d', this.path(p1, side, [p.x, p.y], null));
-      this.nodesEl.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      clear();
       const t = targetAt(ev);
-      if (t) this.nodesEl.querySelector(`[data-id="${t.id}"]`)?.classList.add('drop');
+      if (t) {
+        // Snap to the side of the target nearest the pointer, and show which one.
+        const ts = this.nearestSide(t, p);
+        const el = this.nodesEl.querySelector(`[data-id="${t.id}"]`);
+        el?.classList.add('drop');
+        el?.querySelector('.cv-handle.' + ts)?.classList.add('hot');
+        temp.setAttribute('d', this.path(p1, side, this.anchor(t, ts), ts));
+      } else temp.setAttribute('d', this.path(p1, side, [p.x, p.y], null));
     };
     const up = (ev) => {
       window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
       temp.remove();
-      this.nodesEl.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+      clear();
       const t = targetAt(ev);
       if (!t) return;
-      this.data.edges.push({ id: newId(), fromNode: from.id, fromSide: side, toNode: t.id, toSide: this.facing(t, from), toEnd: 'arrow' });
+      const toSide = this.nearestSide(t, this.toWorld(ev.clientX, ev.clientY));
+      this.data.edges.push({ id: newId(), fromNode: from.id, fromSide: side, toNode: t.id, toSide, toEnd: 'arrow' });
       this.commit();
       this.render();
     };
@@ -613,6 +669,7 @@ export class CanvasView {
 
   onKey(e) {
     if (this.editing) return;
+    if (this.drawMode && e.key === 'Escape') { this.setDraw(null); return; }
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSel(); }
     else if (e.key === 'Escape') { this.sel = new Set(); this.render(); }

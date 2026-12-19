@@ -6,8 +6,28 @@ import * as P from './platform.js';
 const KEYS = {
   background: 'bg', panel: 'pn', chrome: 'ch', border: 'bd', text: 'tx', muted: 'mu',
   accent: 'ac', selection: 'sel', currentLine: 'cur',
-  heading: 'h', keyword: 'k', string: 's', comment: 'c', number: 'n', variable: 'v', function: 'f'
+  heading: 'h', keyword: 'k', string: 's', comment: 'c', number: 'n', variable: 'v', function: 'f',
+  renderedMdBackground: 'mdmb', renderedMdForeground: 'mdmf', canvasNoteBackground: 'cvbg'
 };
+
+/** Mixes a #rrggbb colour toward white (amt > 0) or black (amt < 0). */
+export function shade(hex, amt) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return hex;
+  const n = parseInt(m[1], 16), t = amt > 0 ? 255 : 0, a = Math.abs(amt);
+  const ch = (v) => Math.round(v + (t - v) * a).toString(16).padStart(2, '0');
+  return '#' + ch(n >> 16) + ch((n >> 8) & 255) + ch(n & 255);
+}
+
+/** Colours added after a theme file was written are worked out from its own colours. */
+function derived(c, dark) {
+  return {
+    renderedMdBackground: dark ? shade(c.background, 0.12) : shade(c.background, -0.08),
+    renderedMdForeground: c.muted,
+    canvasNoteBackground: shade(c.background, dark ? 0.15 : -0.15)
+  };
+}
+const NEW_KEYS = ['renderedMdBackground', 'renderedMdForeground', 'canvasNoteBackground'];
 
 export const builtinThemes = {
   dark: {
@@ -15,7 +35,8 @@ export const builtinThemes = {
     colors: {
       background: '#1b1d23', panel: '#16181d', chrome: '#22252c', border: '#2d313a', text: '#d7dae0', muted: '#8b93a1',
       accent: '#6cb6ff', selection: '#2a3446', currentLine: '#21242b',
-      heading: '#6cb6ff', keyword: '#c792ea', string: '#a5d6a7', comment: '#7f8794', number: '#f2a65a', variable: '#f07178', function: '#82aaff'
+      heading: '#6cb6ff', keyword: '#c792ea', string: '#a5d6a7', comment: '#7f8794', number: '#f2a65a', variable: '#f07178', function: '#82aaff',
+      renderedMdBackground: '#333333', renderedMdForeground: '#777777', canvasNoteBackground: '#3d3f44'
     }
   },
   light: {
@@ -23,7 +44,8 @@ export const builtinThemes = {
     colors: {
       background: '#ffffff', panel: '#f5f6f8', chrome: '#eceef2', border: '#d9dce2', text: '#1f2328', muted: '#5b6472',
       accent: '#0b62c4', selection: '#dbe8fb', currentLine: '#f3f6fb',
-      heading: '#0b62c4', keyword: '#7c3aed', string: '#1a7f37', comment: '#6a737d', number: '#b35900', variable: '#b42318', function: '#0b62c4'
+      heading: '#0b62c4', keyword: '#7c3aed', string: '#1a7f37', comment: '#6a737d', number: '#b35900', variable: '#b42318', function: '#0b62c4',
+      renderedMdBackground: '#e8eaee', renderedMdForeground: '#6e7681', canvasNoteBackground: '#d9d9d9'
     }
   },
   forest: {
@@ -31,7 +53,8 @@ export const builtinThemes = {
     colors: {
       background: '#1d211e', panel: '#171a18', chrome: '#232824', border: '#323a34', text: '#dbe2dc', muted: '#8e9a91',
       accent: '#8fd19e', selection: '#2c3a30', currentLine: '#222824',
-      heading: '#8fd19e', keyword: '#e0a8d8', string: '#d8c58a', comment: '#7c877f', number: '#f2a65a', variable: '#f0918b', function: '#9fc4f0'
+      heading: '#8fd19e', keyword: '#e0a8d8', string: '#d8c58a', comment: '#7c877f', number: '#f2a65a', variable: '#f0918b', function: '#9fc4f0',
+      renderedMdBackground: '#353b36', renderedMdForeground: '#7c877f', canvasNoteBackground: '#3f4240'
     }
   }
 };
@@ -59,7 +82,17 @@ export async function loadThemes(configDir) {
     try {
       const t = JSON.parse(await P.readText(f.path));
       if (!t.colors) throw new Error('missing "colors"');
-      next[id] = { name: t.name || id, dark: t.dark !== false, colors: { ...builtinThemes[t.dark === false ? 'light' : 'dark'].colors, ...t.colors } };
+      const dark = t.dark !== false;
+      const base = { ...builtinThemes[dark ? 'dark' : 'light'].colors, ...t.colors };
+      // Theme files from before these colours existed get them added (worked out
+      // from the theme's own background), so they show up in the JSON to edit.
+      const missing = NEW_KEYS.filter((k) => !t.colors[k]);
+      if (missing.length) {
+        const d = builtinThemes[id]?.colors || derived(base, dark);
+        for (const k of missing) t.colors[k] = d[k];
+        await P.writeText(f.path, JSON.stringify(t, null, 2) + '\n').catch(() => {});
+      }
+      next[id] = { name: t.name || id, dark, colors: { ...base, ...t.colors } };
     } catch (e) {
       console.warn('theme', f.name, e);
       themeErrors.push(`${f.name}: ${e.message}`);
