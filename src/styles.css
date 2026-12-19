@@ -339,3 +339,5 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .cv-text .cv-body h1 { font-size: 1.6em; margin: 0 0 .3em; }
 .cv-text .cv-body h2 { font-size: 1.3em; margin: .3em 0; }
 .cv-text .cv-body p { margin: 0 0 .6em; }
+.st-rec { all: unset; cursor: pointer; font-weight: 700; padding: 0 8px; border: 1px solid currentColor; border-radius: 4px; animation: rec-blink 1.4s steps(2, start) infinite; }
+@keyframes rec-blink { to { opacity: .55; } }

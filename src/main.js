@@ -31,6 +31,8 @@ import { docDir, docPath, setRemoteImages } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
+import * as MAC from './macro.js';
+import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
 import { openThemeWindow } from './themepicker.js';
@@ -49,7 +51,7 @@ const settings = {
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false,
-  templatesFolder: 'Templates', dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note',
+  templatesFolder: 'Templates', dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
 let configDir = '';
@@ -291,6 +293,9 @@ async function closeTab(i = active) {
   active = -1; // the closed tab's state must not be written back
   activate(target);
 }
+
+/** Closes a tab without asking to save (comparison tabs). */
+function closeTabQuiet(i) { if (tabs[i]) tabs[i].dirty = false; return closeTab(i); }
 
 async function closeOthers(keep = active) {
   for (let i = tabs.length - 1; i >= 0; i--) if (i !== keep && tabs[i]) {
@@ -579,6 +584,11 @@ const commands = {
   'view.split': () => (viewB ? closeSplit() : openSplit(cur())),
   'view.palette': showPalette,
   'note.switch': () => NU.quickSwitcher(),
+  'macro.record': () => MAC.toggleRecording(),
+  'macro.play': () => { MAC.play(); },
+  'macro.runMany': () => runMacroDialog(),
+  'macro.save': () => saveMacro(),
+  'file.compareWith': () => compareWith(),
   'view.focus': () => setSetting('focusMode', !settings.focusMode),
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
   'table.insert': () => { tableCommands.insert(view); view.focus(); },
@@ -638,7 +648,7 @@ document.addEventListener('click', (e) => {
 
 // Global shortcuts that work no matter what has focus.
 const shortcuts = {
-  'C-S-o': 'note.switch', 'C-A-f': 'view.focus',
+  'C-S-o': 'note.switch', 'C-A-f': 'view.focus', 'C-S-r': 'macro.record', 'C-S- ': 'macro.play',
   'C-n': 'file.new', 'C-t': 'file.new', 'C-o': 'file.open', 'C-s': 'file.save', 'C-A-s': 'file.saveAs', 'C-S-s': 'file.saveAll',
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
@@ -662,7 +672,7 @@ const menus = {
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
     ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
-    ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], '-',
+    ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['Compare with another file…', 'file.compareWith', ''], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
@@ -708,6 +718,20 @@ const menus = {
       } }]];
   },
   Language: () => languageItems(),
+  Macro: () => {
+    const saved = settings.macros || [];
+    return [
+      [MAC.isRecording() ? 'Stop recording' : 'Start recording', 'macro.record', 'Ctrl+Shift+R', MAC.isRecording()],
+      ['Play back', 'macro.play', 'Ctrl+Shift+Space', null, !MAC.lastMacro()],
+      ['Run a macro multiple times…', 'macro.runMany', '', null, !MAC.lastMacro() && !saved.length],
+      ['Save current recorded macro…', 'macro.save', '', null, !MAC.lastMacro()], '-',
+      ...(saved.length ? saved.map((m) => [m.name, () => MAC.play(m.steps), '']) : [['No saved macros yet', () => {}, '', null, true]]),
+      ...(saved.length ? ['-', ['Delete a saved macro', { sub: () => saved.map((m, i) => [m.name, async () => {
+        if (!(await P.confirm(`Delete the macro “${m.name}”?`, 'Delete'))) return;
+        settings.macros.splice(i, 1); scheduleSettings();
+      }]) }]] : [])
+    ];
+  },
   Settings: () => [
     ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Theme…', 'settings.theme', ''], ['Remote Vault Sync…', 'file.backupSettings', ''], '-',
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
@@ -1729,6 +1753,69 @@ async function restoreSession() {
 
 const bannerEl = $('banner');
 
+// ---------------------------------------------------------------- compare two files, macros
+
+/** File › Compare with another file…: an open tab or a file on disk, against this tab. */
+async function compareWith() {
+  const a = cur();
+  if (!a) return;
+  const others = tabs.filter((t) => t !== a && !t.binary);
+  const pick = await new Promise((resolve) => {
+    let done = false;
+    openPalette([
+      ...others.map((t) => ({ label: t.name, keys: t.path ? P.dirName(t.path) : 'open tab', run: () => { done = true; resolve({ name: t.name, text: masterState(t).doc.toString() }); } })),
+      { label: 'Browse for a file…', keys: '', run: async () => {
+        done = true;
+        const [path] = await P.pickFiles();
+        if (!path) return resolve(null);
+        try { resolve({ name: P.baseName(path), text: (await SEC.withUnlock(() => P.readText(path), P.baseName(path) + ' is in a secure folder.')).replace(/\r\n?/g, '\n') }); }
+        catch (e) { P.showError(String(e)); resolve(null); }
+      } }
+    ], { placeholder: `Compare ${a.name} with…`, onClose: () => { if (!done) resolve(null); } });
+  });
+  if (!pick) return;
+  await showComparison({ name: a.name, text: masterState(a).doc.toString(), lang: a.lang }, pick);
+}
+
+async function showComparison(a, b) {
+  const t = await newTab({ name: `${a.name} ↔ ${b.name}`, text: a.text, lang: a.lang, dirty: false });
+  t.mode = 'source';
+  t.banner = { kind: 'compare2', a, b };
+  setDiff(t, b.text);
+  renderBanner();
+  setTimeout(() => { goToNextChunk(view); view.focus(); }, 50);
+}
+
+/** Macro › Run a macro multiple times… */
+function runMacroDialog() {
+  const saved = settings.macros || [];
+  const opts = [...(MAC.lastMacro() ? [{ name: 'Current recorded macro', steps: MAC.lastMacro() }] : []), ...saved];
+  const m = modal(`<h2>Run a macro multiple times</h2>
+    <label class="fld"><span>Macro</span><select id="mr-which">${opts.map((o, i) => `<option value="${i}">${o.name.replace(/[&<>"]/g, '')}</option>`).join('')}</select></label>
+    <label class="chk"><input type="radio" name="mr-mode" value="n" checked> Run <input type="number" id="mr-n" min="1" max="100000" value="10" style="width:90px"> times</label>
+    <label class="chk"><input type="radio" name="mr-mode" value="end"> Run until the end of the file</label>
+    <p class="hint">One Undo (Ctrl+Z) takes back the whole run.</p>
+    <div class="modal-actions"><button class="bt" id="mr-cancel">Cancel</button><button class="bt primary" id="mr-run">Run</button></div>`);
+  m.el.querySelector('#mr-cancel').onclick = m.close;
+  m.el.querySelector('#mr-run').onclick = () => {
+    const o = opts[+m.el.querySelector('#mr-which').value];
+    const mode = m.el.querySelector('input[name=mr-mode]:checked').value;
+    m.close();
+    const n = MAC.play(o.steps, mode === 'end' ? 'end' : Number(m.el.querySelector('#mr-n').value) || 1);
+    if (n) flash(`Ran the macro ${n} time${n === 1 ? '' : 's'}`);
+  };
+}
+
+async function saveMacro() {
+  const steps = MAC.lastMacro();
+  if (!steps) return;
+  const name = await askName('Save macro as', 'Macro ' + ((settings.macros || []).length + 1), 'Save');
+  if (!name) return;
+  settings.macros = [...(settings.macros || []).filter((x) => x.name !== name), { name, steps }];
+  scheduleSettings();
+  flash(`Saved “${name}”: it's in the Macro menu`);
+}
+
 function setDiff(tab, original) {
   const ext = original == null ? [] : [unifiedMergeView({ original, mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters];
   tab.diffOn = original != null;
@@ -1755,6 +1842,16 @@ function renderBanner() {
   };
   bannerEl.innerHTML = '<span class="msg"></span>';
   const msg = bannerEl.firstChild;
+  if (b.kind === 'compare2') {
+    msg.textContent = `Comparing ${b.a.name} with ${b.b.name}. Lines marked + (bold) are only in ${b.a.name}; lines marked − (faded) are only in ${b.b.name}.`;
+    bannerEl.append(
+      btn('◀ Previous change', () => { goToPreviousChunk(view); view.focus(); }),
+      btn('Next change ▶', () => { goToNextChunk(view); view.focus(); }),
+      btn('Swap sides', () => { const i = tabs.indexOf(t); closeTabQuiet(i); showComparison(b.b, b.a); }),
+      btn('Close comparison', () => closeTabQuiet(tabs.indexOf(t)), true)
+    );
+    return;
+  }
   if (b.kind === 'missing' || b.kind === 'deleted') {
     msg.textContent = b.kind === 'deleted'
       ? `${t.name} was deleted or moved by another program. Your text is still here; save to recreate the file.`
@@ -1899,6 +1996,12 @@ async function start() {
   applySpellLang();
   await P.makeDir(S.tempDir(settings.vault));
   await O.load(settings.vault);
+  MAC.initMacros({
+    view: () => view,
+    isGlobalShortcut: (e) => !!shortcuts[(e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)],
+    onChange: () => { $('st-rec').hidden = !MAC.isRecording(); },
+    flash
+  });
   NU.initNotesUI({
     settings, openPaths, cur, view: () => view, refreshVault, askName, flash,
     sideTab: (k) => { setSetting('side', true); setSetting('sideTab', k); }
