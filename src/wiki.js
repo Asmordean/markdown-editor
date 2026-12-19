@@ -1,10 +1,11 @@
 // [[Wiki links]] and #tags inside the editor: autocomplete, and opening them.
 // Ctrl+click opens a link or tag anywhere; in Rendered mode a plain click does too.
 // The app listens for the "fp-wiki" and "fp-tag" window events.
-import { EditorView } from '@codemirror/view';
+import { EditorView, ViewPlugin, Decoration, hoverTooltip } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { autocompletion } from '@codemirror/autocomplete';
-import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
+import { notes, WIKI_RE, TAG_RE, splitWiki, tagHits, noteName } from './notes.js';
+import { docPath } from './livepreview.js';
 
 const isMd = (state) => syntaxTree(state).type.name === 'Document';
 const inCode = (state, pos) => {
@@ -89,12 +90,103 @@ const clicks = EditorView.domEventHandlers({
   }
 });
 
+// Source mode: tags are underlined like links (Rendered mode draws them as chips).
+const tagMark = Decoration.mark({ class: 'cm-tagref' });
+function tagDecos(view) {
+  const out = [];
+  if (!isMd(view.state)) return Decoration.none;
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to;) {
+      const line = view.state.doc.lineAt(pos);
+      for (const m of line.text.matchAll(TAG_RE)) {
+        const a = line.from + m.index + m[1].length;
+        if (!inCode(view.state, a + 1)) out.push(tagMark.range(a, a + 1 + m[2].length));
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(out, true);
+}
+const tagUnderline = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = tagDecos(view); }
+  update(u) { if (u.docChanged || u.viewportChanged || u.transactions.some((t) => t.reconfigured)) this.decorations = tagDecos(u.view); }
+}, { decorations: (v) => v.decorations });
+
+/** Where a tag is used: this document (live text) first, then the other notes. */
+function tagPlaces(view, tag) {
+  const path = view.state.facet(docPath);
+  const here = tagHits(view.state.doc.toString()).filter((h) => h.tag === tag)
+    .map((h) => ({ ...h, path, name: path ? noteName(path) : 'this card', here: true }));
+  const others = notes.tagPlaces(tag).filter((h) => !path || h.path !== path);
+  return [...here, ...others];
+}
+
+const MAX_PLACES = 200;
+// Hovering a tag (either mode) lists every place it's used; a click goes there.
+const tagHover = hoverTooltip((view, pos) => {
+  if (!isMd(view.state)) return null;
+  const ref = refAt(view.state, pos);
+  if (!ref || ref.kind !== 'tag') return null;
+  const line = view.state.doc.lineAt(pos);
+  let start = pos, end = pos;
+  for (const m of line.text.matchAll(TAG_RE)) {
+    const a = line.from + m.index + m[1].length, b = a + 1 + m[2].length;
+    if (pos >= a && pos <= b) { start = a; end = b; break; }
+  }
+  return {
+    pos: start, end, above: false,
+    create() {
+      const places = tagPlaces(view, ref.tag);
+      const dom = document.createElement('div');
+      dom.className = 'cm-taghover';
+      const head = document.createElement('div');
+      head.className = 'th-head';
+      head.textContent = '#' + ref.tag + ' · ' + places.length + (places.length === 1 ? ' place' : ' places');
+      dom.append(head);
+      const ol = document.createElement('ol');
+      const nth = new Map();
+      places.slice(0, MAX_PLACES).forEach((h) => {
+        const k = h.path || '';
+        const n = nth.get(k) || 0; nth.set(k, n + 1);
+        const li = document.createElement('li');
+        const snip = document.createElement('span');
+        snip.className = 'th-snip';
+        const b = document.createElement('b'); b.textContent = h.label;
+        snip.append('“' + h.before, b, h.after + '”');
+        const file = document.createElement('span');
+        file.className = 'th-file';
+        file.textContent = h.here ? (h.path ? h.name + ' (this file)' : h.name) : h.name;
+        if (h.path) file.title = h.path;
+        li.append(snip, file);
+        li.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          if (h.here) { view.dispatch({ selection: { anchor: h.pos + h.label.length }, scrollIntoView: true }); view.focus(); }
+          else window.dispatchEvent(new CustomEvent('fp-open-at', { detail: { path: h.path, tag: h.tag, nth: n, pos: h.pos } }));
+        });
+        ol.append(li);
+      });
+      dom.append(ol);
+      return { dom };
+    }
+  };
+}, { hoverTime: 350 });
+
 const theme = EditorView.baseTheme({
+  '&:not(.cm-rendered) .cm-tagref': { color: 'var(--ac)', textDecoration: 'underline', textUnderlineOffset: '2px' },
+  '.cm-tooltip.cm-tooltip-hover:has(.cm-taghover)': { padding: 0, border: '1px solid var(--border)', borderRadius: '6px', overflow: 'hidden', background: 'var(--panel, var(--bg))' },
+  '.cm-taghover': { fontFamily: 'var(--ui)', fontSize: '13px', minWidth: '260px', maxWidth: '520px' },
+  '.cm-taghover .th-head': { padding: '5px 10px', color: 'var(--mu)', borderBottom: '1px solid var(--border)', fontSize: '12px' },
+  '.cm-taghover ol': { margin: 0, padding: '2px 0', maxHeight: 'calc(8 * 28px)', overflowY: 'auto', listStyle: 'decimal inside' },
+  '.cm-taghover li': { display: 'list-item', padding: '0 10px', lineHeight: '28px', height: '28px', whiteSpace: 'nowrap', cursor: 'pointer', color: 'var(--tx)' },
+  '.cm-taghover li:hover': { background: 'var(--sel)' },
+  '.cm-taghover .th-snip': { marginLeft: '2px' },
+  '.cm-taghover .th-file': { float: 'right', marginLeft: '18px', color: 'var(--mu)', fontSize: '12px' },
+
   '.cm-tooltip-autocomplete': { fontFamily: 'var(--ui)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--sel) !important', color: 'var(--tx) !important' },
   '.cm-completionDetail': { color: 'var(--mu)', marginLeft: '1em', fontStyle: 'normal' }
 });
 
 export function wikiExtension() {
-  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, theme];
+  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, tagUnderline, tagHover, theme];
 }

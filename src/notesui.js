@@ -1,7 +1,7 @@
 // Notes features on top of the vault: templates, daily notes, the quick switcher,
 // backlinks under the outline, the Tags panel, and opening [[links]] and #tags.
 import * as P from './platform.js';
-import { notes, noteName } from './notes.js';
+import { notes, noteName, tagHits } from './notes.js';
 import { openPalette } from './palette.js';
 
 let ctx; // { settings, openPaths(paths), cur(), view(), refreshVault(), askName(title, value, ok), saveSettings(), sideTab(name) }
@@ -217,6 +217,16 @@ export async function openWiki({ target, heading }) {
   if (heading) jumpToHeading(heading);
 }
 
+/** Opens a note at the nth use of a tag (the file may have changed since it was indexed). */
+async function openTagPlace({ path, tag, nth, pos }) {
+  await ctx.openPaths([path]);
+  const v = ctx.view();
+  if (!v || !P.samePath(ctx.cur()?.path || '', path)) return;
+  const h = tagHits(v.state.doc.toString()).filter((x) => x.tag === tag);
+  const hit = h[Math.min(nth, h.length - 1)];
+  caretTo(hit ? hit.pos + hit.label.length : pos);
+}
+
 function jumpToHeading(h) {
   const v = ctx.view();
   if (!v) return;
@@ -321,6 +331,7 @@ export function initNotesUI(c) {
   ctx = c;
   window.addEventListener('fp-wiki', (e) => openWiki(e.detail));
   window.addEventListener('fp-tag', (e) => showTag(e.detail.tag));
+  window.addEventListener('fp-open-at', (e) => openTagPlace(e.detail));
   let t = 0;
   notes.onChange(() => { clearTimeout(t); t = setTimeout(() => { renderBacklinks(); renderTags(); }, 150); });
 }

@@ -149,14 +149,20 @@ function edit(view, fn) {
 
 export const tableCommands = {
   insert(view, cols = 3, rows = 2) {
-    const pos = view.state.selection.main.head;
-    const ln = view.state.doc.lineAt(pos);
+    const doc = view.state.doc;
+    let ln = doc.lineAt(view.state.selection.main.head);
+    // Inside a table: put the new one after it rather than splitting it.
+    const cur = tableAt(doc, ln.number);
+    if (cur) ln = doc.line(cur.to);
     const head = Array.from({ length: cols }, (_, i) => 'Column ' + (i + 1));
     const t = { rows: [head, ...Array.from({ length: rows }, () => Array(cols).fill(''))], aligns: [] };
     const text = format(t);
-    const before = ln.text.trim() ? '\n\n' : '';
-    const at = ln.text.trim() ? ln.to : ln.from;
-    view.dispatch({ changes: { from: at, insert: before + text + '\n' }, selection: EditorSelection.range(at + before + 2, at + before + 2 + head[0].length), scrollIntoView: true });
+    let at, before;
+    if (ln.text.trim()) { at = ln.to; before = '\n\n'; }
+    else { at = ln.from; before = ln.number > 1 && doc.line(ln.number - 1).text.trim() ? '\n' : ''; }
+    const after = at < doc.length && doc.lineAt(Math.min(doc.length, at + 1)).text.trim() ? '\n\n' : '\n';
+    const start = at + before.length + 2;
+    view.dispatch({ changes: { from: at, insert: before + text + after }, selection: EditorSelection.range(start, start + head[0].length), scrollIntoView: true });
     return true;
   },
   format: (v) => edit(v, (t, at) => at),

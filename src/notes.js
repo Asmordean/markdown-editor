@@ -6,7 +6,7 @@ import * as P from './platform.js';
 /** [[Target]], [[Target|Shown text]], [[Target#Heading]]. */
 export const WIKI_RE = /\[\[([^[\]\n]+?)\]\]/g;
 /** #tag: letters, digits, _ - and / (nested tags), with at least one non-digit. */
-export const TAG_RE = /(^|[\s(,;])#([\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*)/gu;
+export const TAG_RE = /(^|[\s(,;*_~])#([\p{L}\p{N}_/-]*[\p{L}_][\p{L}\p{N}_/-]*)/gu;
 
 /** Splits the inside of [[...]] into its parts. */
 export function splitWiki(inner) {
@@ -26,13 +26,45 @@ function prose(text) {
     .replace(/<!--[\s\S]*?-->/g, blank);
 }
 
+/** Plain text of a piece of a Markdown line: no emphasis markers, link syntax or HTML. */
+function plain(s, lineStart) {
+  if (lineStart) s = s.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+(?:\[[ xX]\]\s+)?)+/, '');
+  return s
+    .replace(/!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[*~`]+/g, '')
+    .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, '$1')
+    .replace(/\s+/g, ' ');
+}
+
+const SNIP = 10;
+/** Every #tag in a note, with where it is and up to 10 characters of plain text on
+ *  each side (never past the end of its line). */
+export function tagHits(text) {
+  const t = prose(text);
+  const hits = [];
+  for (const m of t.matchAll(TAG_RE)) {
+    const pos = m.index + m[1].length;
+    const ls = text.lastIndexOf('\n', pos - 1) + 1;
+    let le = text.indexOf('\n', pos); if (le < 0) le = text.length;
+    const end = pos + 1 + m[2].length;
+    let before = plain(text.slice(ls, pos), true), after = plain(text.slice(end, le), false);
+    before = before.length > SNIP ? '…' + before.slice(-SNIP) : before;
+    after = after.length > SNIP ? after.slice(0, SNIP) + '…' : after;
+    hits.push({ tag: m[2].toLowerCase(), pos, before, label: '#' + m[2], after });
+  }
+  return hits;
+}
+
 /** The wiki-link targets and tags in a note. */
 export function parseNote(text) {
   const t = prose(text);
   const links = new Set(), tags = new Set();
   for (const m of t.matchAll(WIKI_RE)) { const { target } = splitWiki(m[1]); if (target) links.add(target.toLowerCase()); }
-  for (const m of t.matchAll(TAG_RE)) tags.add(m[2].toLowerCase());
-  return { links: [...links], tags: [...tags] };
+  const hits = tagHits(text);
+  for (const h of hits) tags.add(h.tag);
+  return { links: [...links], tags: [...tags], hits };
 }
 
 export const noteName = (path) => P.baseName(path).replace(/\.(md|markdown)$/i, '');
@@ -101,6 +133,13 @@ export class NoteIndex {
     for (const n of this.notes.values()) for (const t of n.tags) { if (!m.has(t)) m.set(t, []); m.get(t).push(n); }
     for (const list of m.values()) list.sort((a, b) => a.name.localeCompare(b.name));
     return new Map([...m.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+  }
+
+  /** Every place a tag is used, note by note (by name), in order within each note. */
+  tagPlaces(tag) {
+    const out = [];
+    for (const n of this.all()) if (n.tags.includes(tag)) for (const h of n.hits) if (h.tag === tag) out.push({ ...h, path: n.path, name: n.name });
+    return out;
   }
 
   all() { return [...this.notes.values()].sort((a, b) => a.name.localeCompare(b.name)); }
