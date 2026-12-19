@@ -1,6 +1,6 @@
 [package]
 name = "forgepad"
-version = "1.0.1"
+version = "1.1.0"
 license = "MIT"
 description = "A light, fast Markdown and code editor"
 edition = "2021"

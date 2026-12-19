@@ -66,22 +66,67 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | @lezer/xml | 1.0.7 | MIT |
 | @lezer/yaml | 1.1.0 | MIT |
 | @marijn/find-cluster-break | 1.0.4 | MIT |
+| @mermaid-js/core | 13.0.0 | MIT |
+| @mermaid-js/diagram-agentflow | 13.0.0 | MIT |
+| @mermaid-js/diagram-architecture | 13.0.0 | MIT |
+| @mermaid-js/diagram-block | 13.0.0 | MIT |
+| @mermaid-js/diagram-c4 | 13.0.0 | MIT |
+| @mermaid-js/diagram-class | 13.0.0 | MIT |
+| @mermaid-js/diagram-cynefin | 13.0.0 | MIT |
+| @mermaid-js/diagram-er | 13.0.0 | MIT |
+| @mermaid-js/diagram-eventmodeling | 13.0.0 | MIT |
+| @mermaid-js/diagram-flowchart | 13.0.0 | MIT |
+| @mermaid-js/diagram-gantt | 13.0.0 | MIT |
+| @mermaid-js/diagram-gitgraph | 13.0.0 | MIT |
+| @mermaid-js/diagram-info | 13.0.0 | MIT |
+| @mermaid-js/diagram-ishikawa | 13.0.0 | MIT |
+| @mermaid-js/diagram-journey | 13.0.0 | MIT |
+| @mermaid-js/diagram-json | 13.0.0 | MIT |
+| @mermaid-js/diagram-kanban | 13.0.0 | MIT |
+| @mermaid-js/diagram-mindmap | 13.0.0 | MIT |
+| @mermaid-js/diagram-packet | 13.0.0 | MIT |
+| @mermaid-js/diagram-pie | 13.0.0 | MIT |
+| @mermaid-js/diagram-quadrant | 13.0.0 | MIT |
+| @mermaid-js/diagram-radar | 13.0.0 | MIT |
+| @mermaid-js/diagram-railroad | 13.0.0 | MIT |
+| @mermaid-js/diagram-requirement | 13.0.0 | MIT |
+| @mermaid-js/diagram-sankey | 13.0.0 | MIT |
+| @mermaid-js/diagram-sequence | 13.0.0 | MIT |
+| @mermaid-js/diagram-state | 13.0.0 | MIT |
+| @mermaid-js/diagram-timeline | 13.0.0 | MIT |
+| @mermaid-js/diagram-treemap | 13.0.0 | MIT |
+| @mermaid-js/diagram-treeview | 13.0.0 | MIT |
+| @mermaid-js/diagram-usecase | 13.0.0 | MIT |
+| @mermaid-js/diagram-venn | 13.0.0 | MIT |
+| @mermaid-js/diagram-wardley | 13.0.0 | MIT |
+| @mermaid-js/diagram-xychart | 13.0.0 | MIT |
+| @mermaid-js/diagram-zenuml | 13.0.0 | MIT |
+| @mermaid-js/mermaid-base | 13.0.0 | MIT |
+| @mermaid-js/shared | 13.0.0 | MIT |
 | @replit/codemirror-minimap | 0.5.2 | MIT |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-process | 2.4.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-updater | 2.14.1 | MIT OR Apache-2.0 |
+| @types/node | 26.6.12 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | argparse | 3.0.4 | PSF-2.0 |
+| commander | 15.1.0 | MIT |
 | crelt | 1.0.7 | MIT |
+| docx | 9.18.0 | MIT |
 | dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | entities | 8.1.0 | BSD-2-Clause |
+| fflate | 0.8.4 | MIT |
+| katex | 0.19.1 | MIT |
 | linkify-it | 6.1.1 | MIT |
 | markdown-it | 15.0.3 | MIT |
 | mdurl | 2.1.0 | MIT |
+| mermaid | 13.0.0 | MIT |
+| nanoid | 6.0.2 | MIT |
 | punycode.js | 2.3.1 | MIT |
 | style-mod | 4.1.5 | MIT |
 | uc.micro | 3.0.0 | MIT |
+| undici-types | 8.9.0 | MIT |
 | w3c-keyname | 2.2.8 | MIT |
 
 ## Rust crates (compiled into the app)

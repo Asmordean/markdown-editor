@@ -117,6 +117,49 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
   zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
+## Notes: links, tags, templates and daily notes
+
+- **[[Wiki links]]**: type `[[` in a Markdown note and pick another note from the list.
+  `[[Note|shown text]]` and `[[Note#Heading]]` work too. In Rendered mode a click opens the
+  link; anywhere, Ctrl+click does. A link to a note that doesn't exist yet is dashed, and
+  opening it creates the note next to the one you're in.
+- **Linked from**: under the Outline, the notes that link to the one you're reading.
+- **Open note by name** (`Ctrl+Shift+O`): type part of a name; Enter on a new name creates it.
+- **#tags**: type `#word` (no space after the `#`) anywhere in a note. The **Tags** side tab
+  lists every tag with its notes; clicking a tag in a note opens it there. Tags in code are ignored.
+- **Templates**: Markdown files in the vault's `Templates` folder (the first use offers to
+  create it with Daily note, Meeting and Client note examples). File › New Note from Template…,
+  or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
+  `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
+- **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
+  `Daily/2026-12-19.md`, creating it from the *Daily note* template. Folder, name format and
+  template are in Preferences › Notes.
+
+## Writing and Markdown extras
+
+- **Word count** in the status bar for Markdown and plain text (and for the selection); hover
+  for characters and reading time.
+- **Focus mode** (`Ctrl+Alt+F`, View menu) fades every paragraph but the one you're in.
+  **Typewriter mode** keeps the line you're typing in the middle of the window.
+- **Table editor**: in a Markdown table, Tab and Shift+Tab move between cells and line the
+  columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
+  deletes and aligns rows and columns.
+- **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
+  drawn with KaTeX in Rendered mode, print, PDF and HTML export.
+- **Diagrams**: a ```` ```mermaid ```` code block is drawn as a flowchart, sequence diagram,
+  Gantt chart and so on ([Mermaid](https://mermaid.js.org) syntax). Click it to edit the source.
+- **Export as Word (.docx)** (File menu): headings, lists, task boxes, tables, links, code,
+  local pictures and Mermaid diagrams (as pictures). Math goes in as its TeX text.
+
+## Notepad++ extras
+
+- **Macros** (Macro menu): Start recording (`Ctrl+Shift+R`), type and use editing keys, stop,
+  then Play back (`Ctrl+Shift+Space`) or *Run a macro multiple times…* (a count, or until the
+  end of the file). Save a recorded macro by name; saved ones appear in the Macro menu.
+- **Compare two files** (File › Compare with another file…): pick an open tab or a file on
+  disk. The comparison opens in its own tab with − (faded) and + (bold) markers, line numbers
+  for both files, and Previous / Next change buttons.
+
 ## Vault sync (SFTP)
 
 **Settings › Remote Vault Sync…** keeps the vault in step with a folder on your
@@ -154,7 +197,8 @@ so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (o
   or a web link. Groups are labelled boxes; moving a group moves the cards inside it.
 - **+ Card** then drag on the board to draw a card at the size you want (a click gives the
   usual size; **+ Group** works the same when no cards are selected). Double-click the board
-  for a quick card, double-click a card to edit it (Esc to finish).
+  for a quick card, double-click a card to edit it (Esc to finish). Cards edit like Rendered
+  mode: formatting stays, and the Markdown symbols show only on the line you're on.
 - Drag a card's side dot onto another card for an arrow; it attaches to the side of the target
   nearest where you let go. Double-click an arrow to label it.
 - Card and arrow colours use the six standard canvas colours, listed by name, or any hex colour.
@@ -249,6 +293,12 @@ the session lives in localStorage).
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |
 | `src/themepicker.js` | Settings › Theme… window (preview, apply, import, export) |
+| `src/notes.js`, `src/notesui.js`, `src/wiki.js` | Wiki links, backlinks, tags, templates, daily notes, quick switcher |
+| `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
+| `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
+| `src/docx.js` | Word export |
+| `src/macro.js` | Macro recording and playback |
+| `src/cardeditor.js` | The live-preview editor inside canvas cards |
 | `src/backup.js` | Sync settings, schedule, status, Browse server, Restore |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |

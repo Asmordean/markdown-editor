@@ -94,6 +94,15 @@ export function openPreferences(s, themes, apply, actions) {
         <p class="hint">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
       </section>
       <section>
+        <h3>Notes</h3>
+        <label class="fld"><span>Templates folder (in the vault)</span><input data-k="templatesFolder" value="${esc(s.templatesFolder)}" spellcheck="false"></label>
+        <p class="hint">Any note in it is a template. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
+        <label class="fld"><span>Daily notes folder</span><input data-k="dailyFolder" value="${esc(s.dailyFolder)}" spellcheck="false"></label>
+        <label class="fld"><span>Daily note name</span><input data-k="dailyFormat" value="${esc(s.dailyFormat)}" spellcheck="false"></label>
+        <label class="fld"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>
+        <p class="hint">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
+      </section>
+      <section>
         <h3>Writing</h3>
         <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Spell check Markdown and plain text (code is skipped)</label>
         <label class="fld"><span>Spelling</span><select data-k="spellLang">

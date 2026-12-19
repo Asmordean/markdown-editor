@@ -5,7 +5,8 @@ import { EditorView, keymap, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { closeBrackets, closeBracketsKeymap, completionStatus, closeCompletion } from '@codemirror/autocomplete';
+import { Prec } from '@codemirror/state';
 import { livePreview } from './livepreview.js';
 import { highlight } from './editor.js';
 import { wikiExtension } from './wiki.js';
@@ -50,8 +51,16 @@ export function cardEditor(parent, text, onDone, at = null, hint = null) {
         livePreview(),
         wikiExtension(),
         EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on' }),
+        // Esc closes an open suggestion list first, otherwise finishes the card.
+        Prec.highest(EditorView.domEventHandlers({
+          keydown: (e, v) => {
+            if (e.key !== 'Escape') return false;
+            if (completionStatus(v.state)) closeCompletion(v); else finish();
+            e.preventDefault();
+            return true;
+          }
+        })),
         keymap.of([
-          { key: 'Escape', run: () => { finish(); return true; } },
           { key: 'Mod-Enter', run: () => { finish(); return true; } },
           { key: 'Mod-b', run: wrap('**') }, { key: 'Mod-i', run: wrap('*') }, { key: 'Mod-`', run: wrap('`') },
           ...tableKeys, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap
