@@ -20,7 +20,6 @@ const KEYRING_SERVICE: &str = "ForgePad backup";
 
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-#[allow(dead_code)] // includeTemp / mirrorDeletes are from the one-way backup; old settings may still have them
 pub struct BackupConfig {
     pub host: String,
     #[serde(default = "default_port")]
@@ -36,14 +35,9 @@ pub struct BackupConfig {
     #[serde(default)]
     pub max_file_mb: f64,
     #[serde(default = "yes")]
-    pub include_temp: bool,
-    #[serde(default = "yes")]
     pub include_history: bool,
     #[serde(default)]
     pub exclude: Vec<String>,
-    /// Remove files from the server that were deleted from the vault.
-    #[serde(default)]
-    pub mirror_deletes: bool,
 }
 
 fn default_port() -> u16 {
@@ -264,7 +258,6 @@ pub(crate) fn glob_to_regex(p: &str) -> Option<regex::Regex> {
 
 pub(crate) struct Rules {
     pub(crate) pats: Vec<regex::Regex>,
-    pub(crate) include_temp: bool,
     pub(crate) include_history: bool,
 }
 
@@ -273,8 +266,13 @@ impl Rules {
         if name.ends_with(".forgepad-tmp") || name.ends_with(".forgenotes-tmp") {
             return true;
         }
+        // The secure-folder marker always travels: without it the other computer would
+        // not know the folder is secure, and could save its files unencrypted.
+        if name == crate::secure::MARKER {
+            return false;
+        }
         if is_dir && depth == 0 {
-            if name == ".temp" && !self.include_temp {
+            if name == ".temp" {
                 return true;
             }
             if name == ".versionhistory" && !self.include_history {
@@ -290,7 +288,7 @@ pub(crate) fn mtime_ms(m: &fs::Metadata) -> u64 {
 }
 
 /// (relative path with '/', absolute path, size, modified ms)
-pub(crate) fn collect(root: &Path, dir: &Path, rel: &str, rules: &Rules, depth: usize, out: &mut Vec<(String, PathBuf, u64, u64)>) {
+pub(crate) fn collect(dir: &Path, rel: &str, rules: &Rules, depth: usize, out: &mut Vec<(String, PathBuf, u64, u64)>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.filter_map(|e| e.ok()) {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -303,7 +301,7 @@ pub(crate) fn collect(root: &Path, dir: &Path, rel: &str, rules: &Rules, depth: 
         }
         let r = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if ft.is_dir() {
-            collect(root, &e.path(), &r, rules, depth + 1, out);
+            collect(&e.path(), &r, rules, depth + 1, out);
         } else if let Ok(m) = e.metadata() {
             out.push((r, e.path(), m.len(), mtime_ms(&m)));
         }
@@ -330,7 +328,6 @@ mod tests {
     fn rules_and_globs() {
         let rules = Rules {
             pats: ["*.log", ".git", "node_modules"].iter().filter_map(|p| glob_to_regex(p)).collect(),
-            include_temp: false,
             include_history: true,
         };
         assert!(rules.skip("debug.LOG", false, 2));
@@ -340,6 +337,8 @@ mod tests {
         assert!(!rules.skip(".versionhistory", true, 0));
         assert!(rules.skip("a.md.forgepad-tmp", false, 0));
         assert!(!rules.skip("notes.md", false, 0));
+        let dots = Rules { pats: vec![glob_to_regex(".*").unwrap()], include_history: true };
+        assert!(!dots.skip(".forgepad-secure", false, 3));
     }
 
     #[test]

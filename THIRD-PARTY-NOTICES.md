@@ -71,8 +71,10 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-process | 2.4.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-updater | 2.14.1 | MIT OR Apache-2.0 |
+| @types/trusted-types | 2.0.7 | MIT |
 | argparse | 3.0.4 | PSF-2.0 |
 | crelt | 1.0.7 | MIT |
+| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
 | entities | 8.1.0 | BSD-2-Clause |
 | linkify-it | 6.1.1 | MIT |
 | markdown-it | 15.0.3 | MIT |

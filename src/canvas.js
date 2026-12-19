@@ -3,10 +3,18 @@
 // tab's document, so saving, undo, hot exit, sync and secure folders work as for
 // any other file; this view just draws it and writes changes back as JSON.
 import MarkdownIt from 'markdown-it';
+import { remoteImagesOK } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+// Images from the internet follow the "load remote images" preference.
+const baseImage = md.renderer.rules.image;
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+  const src = tokens[idx].attrGet('src') || '';
+  if (/^https?:/i.test(src) && !remoteImagesOK()) return `<span class="cv-hintline">[image: ${md.utils.escapeHtml(tokens[idx].content || src)}]</span>`;
+  return baseImage(tokens, idx, options, env, self);
+};
 
 /** Spec colours "1"–"6", with names (shown in the menu, so colour isn't the only cue). */
 export const COLORS = [
@@ -17,7 +25,10 @@ export const COLORS = [
   { id: '5', name: 'Cyan', hex: '#39c5cf' },
   { id: '6', name: 'Purple', hex: '#a371f7' }
 ];
-const colorHex = (c) => (!c ? '' : /^#/.test(c) ? c : COLORS.find((x) => x.id === c)?.hex || '');
+// Only "#rgb", "#rgba", "#rrggbb" or "#rrggbbaa" are used from a file: the colour ends up
+// inside SVG markup, so anything else could inject HTML.
+const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const colorHex = (c) => (!c ? '' : HEX.test(c) ? c : COLORS.find((x) => x.id === c)?.hex || '');
 const colorName = (c) => (!c ? 'No colour' : /^#/.test(c) ? c : COLORS.find((x) => x.id === c)?.name || c);
 const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

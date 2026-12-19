@@ -25,7 +25,7 @@ import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverw
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
-import { docDir } from './livepreview.js';
+import { docDir, setRemoteImages } from './livepreview.js';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
 import { openThemeWindow } from './themepicker.js';
@@ -42,7 +42,7 @@ const settings = {
   zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
-  spell: true, spellLang: '', checkUpdates: true, historyEnabled: false, historyKeep: 5,
+  spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   lineSpacing: 1.6, sideSpacing: 3,
   recent: []
 };
@@ -225,10 +225,17 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!path) return false;
   }
   const text = docText(tab);
+  // An encrypted file stays encrypted where it is, even outside a secure folder.
+  // Saving it somewhere new that isn't secure writes plain text, so ask first.
+  const keepEncrypted = !!tab.secure && path === cameFrom;
+  if (tab.secure && path !== cameFrom && !(await P.isSecure(path).catch(() => false))) {
+    const ok = await P.confirm(`${tab.name} is encrypted, but ${P.baseName(path)} is not in a secure folder.\n\nSave an unencrypted copy there?`, 'Save unencrypted');
+    if (!ok) return false;
+  }
   try {
-    await SEC.withUnlock(() => P.writeText(path, text), `${P.baseName(path)} is in a secure folder.`);
+    await SEC.withUnlock(() => P.writeText(path, text, keepEncrypted), `${P.baseName(path)} is in a secure folder.`);
   } catch (e) { await P.showError('Could not save.\n\n' + e); return false; }
-  tab.secure = await P.isSecure(path).catch(() => false);
+  tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
   const renamed = path !== tab.path;
   tab.path = path;
   tab.name = P.baseName(path);
@@ -422,6 +429,7 @@ function applySettings() {
   root.setProperty('--mono', fontStack(settings.editorFont, FONT_DEFAULTS.mono));
   root.setProperty('--prose', fontStack(settings.proseFont, FONT_DEFAULTS.prose));
   appEl.classList.toggle('no-side', !settings.side);
+  setRemoteImages(settings.remoteImages !== false);
   view.requestMeasure();
   refreshChrome();
 }
@@ -434,6 +442,7 @@ function setSetting(k, v) {
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
+  if (k === 'remoteImages') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // re-render images
   if (k === 'lineSpacing') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
@@ -1515,6 +1524,7 @@ function saveSessionNow() {
  * Untitled and unsaved tabs get their text written to $vault/.temp/<uid>-<name>;
  * session.json lists every tab. Temp files no tab uses any more are removed.
  */
+let lastSession = '';
 async function writeSession() {
   if (!settings.vault || restoring) return;
   if (active >= 0 && tabs[active]) { tabs[active].state = view.state; rememberScroll(); }
@@ -1528,9 +1538,15 @@ async function writeSession() {
       temp = S.tempName(t);
       keep.add(temp);
       if (t.tempDoc !== t.state.doc || t.tempFile !== temp) {
-        await P.writeText(P.join(dir, temp), t.state.doc.toString(), !!t.secure);
-        t.tempDoc = t.state.doc;
-        t.tempFile = temp;
+        // One draft that can't be written (say a secure tab after locking) must not
+        // stop the other drafts and session.json from being saved.
+        try {
+          await P.writeText(P.join(dir, temp), t.state.doc.toString(), !!t.secure);
+          t.tempDoc = t.state.doc;
+          t.tempFile = temp;
+        } catch (e) {
+          console.warn('draft save failed', t.name, e);
+        }
       }
     } else {
       t.tempDoc = null;
@@ -1543,7 +1559,11 @@ async function writeSession() {
   }
   // Secure tabs that couldn't be reopened because the folders stayed locked: keep them.
   for (const r of heldRecords) { records.push(r); if (r.temp) keep.add(r.temp); }
-  await P.writeText(P.join(dir, S.SESSION_FILE), JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1));
+  // Skip the write (and its fsync) when nothing in the session changed.
+  const json = JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1);
+  if (dir + json === lastSession) return;
+  await P.writeText(P.join(dir, S.SESSION_FILE), json);
+  lastSession = dir + json;
   for (const f of await P.listDir(dir)) {
     if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgepad-tmp') && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
   }

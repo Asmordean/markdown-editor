@@ -12,7 +12,6 @@
 use age::secrecy::{ExposeSecret, SecretString};
 use age::x25519;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -24,6 +23,18 @@ const KEYRING_SERVICE: &str = "ForgePad secure folders";
 struct Unlocked {
     vault: PathBuf,
     identity: x25519::Identity,
+}
+
+// The age crate's Identity doesn't wipe itself, so the key is zeroed when it is
+// dropped (Lock, switching vault, quitting). Identity is a single 32-byte secret;
+// the assertion stops the build if that ever changes.
+const _: () = assert!(std::mem::size_of::<x25519::Identity>() == 32);
+impl Drop for Unlocked {
+    fn drop(&mut self) {
+        // SAFETY: Identity is exactly 32 bytes of key material (checked above), and
+        // all zeros is a valid value for it; it is never used after this.
+        unsafe { std::ptr::write_volatile(&mut self.identity as *mut x25519::Identity as *mut [u8; 32], [0u8; 32]) };
+    }
 }
 
 static STATE: Mutex<Option<Unlocked>> = Mutex::new(None);
@@ -62,34 +73,52 @@ pub fn open_bytes(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     age::decrypt(&u.identity, &bytes).map_err(|e| format!("Could not decrypt: {e}"))
 }
 
+/// A reader over a file's plain contents: decrypted as it is read when the file is
+/// encrypted, so reading just the start (a gzip header) decrypts only the first chunk.
+pub fn open_reader(path: &Path) -> Result<Box<dyn std::io::Read>, String> {
+    use std::io::{BufReader, Read};
+    let mut f = BufReader::new(fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?);
+    let mut head = [0u8; MAGIC.len()];
+    let n = f.get_mut().read(&mut head).map_err(|e| e.to_string())?;
+    let f = BufReader::new(std::io::Cursor::new(head[..n].to_vec()).chain(f));
+    if n < MAGIC.len() || head != MAGIC {
+        return Ok(Box::new(f));
+    }
+    let st = STATE.lock().unwrap();
+    let Some(u) = st.as_ref() else { return Err(LOCKED.into()) };
+    let d = age::Decryptor::new_buffered(f).map_err(|e| format!("Could not decrypt: {e}"))?;
+    let r = d
+        .decrypt(std::iter::once(&u.identity as &dyn age::Identity))
+        .map_err(|e| format!("Could not decrypt: {e}"))?;
+    Ok(Box::new(r))
+}
+
 pub fn seal_bytes(plain: &[u8]) -> Result<Vec<u8>, String> {
     let st = STATE.lock().unwrap();
     let Some(u) = st.as_ref() else { return Err(LOCKED.into()) };
     age::encrypt(&u.identity.to_public(), plain).map_err(|e| e.to_string())
 }
 
-/// What write_text should store for `path`: encrypted when asked to, or when
-/// the file is in a secure folder.
+/// True when the file now at `path` is age-encrypted (only its first bytes are read).
+pub fn file_is_encrypted(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; MAGIC.len()];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == MAGIC
+}
+
+/// What write_text should store for `path`: encrypted when asked to, when the file
+/// is in a secure folder, or when the file being replaced is encrypted (so a file
+/// copied out of a secure folder, or whose folder lost its marker, is never quietly
+/// saved back as plain text).
 pub fn for_disk(path: &Path, plain: &[u8], force: bool) -> Result<Vec<u8>, String> {
-    if force || in_secure_folder(path) {
+    if force || in_secure_folder(path) || file_is_encrypted(path) {
         seal_bytes(plain)
     } else {
         Ok(plain.to_vec())
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = PathBuf::from(format!("{}.forgepad-tmp", path.display()));
-    {
-        let mut f = fs::File::create(&tmp).map_err(|e| format!("{}: {e}", path.display()))?;
-        f.write_all(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        f.sync_all().map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
-}
+use crate::write_atomic;
 
 // ------------------------------------------------------------------ commands
 
@@ -282,6 +311,18 @@ mod tests {
         rt.block_on(secure_fix(vault.join("open/a.md").to_string_lossy().into())).unwrap();
         assert_eq!(fs::read(vault.join("open/a.md")).unwrap(), b"plain");
         assert!(in_secure_folder(&sec.join("deep/x.md")));
+        // An encrypted file outside any secure folder is saved back encrypted.
+        let stray = vault.join("open/stray.md");
+        fs::write(&stray, seal_bytes(b"secret").unwrap()).unwrap();
+        assert!(file_is_encrypted(&stray));
+        assert!(is_encrypted(&for_disk(&stray, b"edited", false).unwrap()));
+        assert!(!is_encrypted(&for_disk(&vault.join("open/new.md"), b"plain", false).unwrap()));
+        // Version history of a secure file is listed from just its header.
+        let vh = vault.join(".versionhistory");
+        crate::gz_write(vh.join("n_1.gz").to_string_lossy().into(), "v1".into(), "/s/n.md".into(), Some(true)).unwrap();
+        assert!(is_encrypted(&fs::read(vh.join("n_1.gz")).unwrap()));
+        assert_eq!(crate::list_versions(vh.to_string_lossy().into(), "n".into(), "/s/n.md".into()).len(), 1);
+        assert_eq!(crate::gz_read(vh.join("n_1.gz").to_string_lossy().into()).unwrap(), "v1");
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -80,6 +80,7 @@ async function run() {
   let res;
   try { res = await P.searchFiles(root, query, o); }
   catch (e) { $('ff-status').textContent = 'Error: ' + e; list.innerHTML = ''; return; }
+  if (res.cancelled) return; // a newer search replaced this one
   last = { root, query, ...o, res };
   const n = res.total;
   $('ff-status').textContent = n

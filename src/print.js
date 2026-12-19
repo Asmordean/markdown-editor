@@ -1,6 +1,7 @@
 // Print, PDF and HTML export. Everything goes through one light "paper" stylesheet
 // so a printed page, a PDF and an exported HTML file look the same.
 import MarkdownIt from 'markdown-it';
+import DOMPurify from 'dompurify';
 import { printWindow } from './platform.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
@@ -61,9 +62,16 @@ function ensureStyle() {
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
+const clean = (html) => DOMPurify.sanitize(html, {
+  FORBID_TAGS: ['style', 'form', 'base', 'iframe', 'frame', 'object', 'embed', 'meta', 'link'],
+  FORBID_ATTR: ['style', 'formaction', 'action']
+});
+
 /** HTML body for a document: rendered Markdown, or the code as preformatted text. */
 export function renderBody(text, lang) {
-  if (lang === 'md') return { html: md.render(text), cls: 'paper' };
+  // Inline HTML in the note is kept (for <br>, <sub>, <details>...) but cleaned:
+  // no scripts, event handlers, styles, forms, frames or <base>.
+  if (lang === 'md') return { html: clean(md.render(text)), cls: 'paper' };
   return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
 }
 
