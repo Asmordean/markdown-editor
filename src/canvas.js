@@ -6,8 +6,10 @@ import MarkdownIt from 'markdown-it';
 import { remoteImagesOK } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
+import { mathPlugin, finishHtml } from './mathdiag.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+md.use(mathPlugin);
 // Images from the internet follow the "load remote images" preference.
 const baseImage = md.renderer.rules.image;
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
@@ -180,7 +182,10 @@ export class CanvasView {
     el.title = n.color ? colorName(n.color) : '';
     const body = document.createElement('div');
     body.className = 'cv-body';
-    if (n.type === 'text') body.innerHTML = md.render(n.text || '') || '<p class="cv-empty">Empty card</p>';
+    if (n.type === 'text') {
+      body.innerHTML = md.render(n.text || '') || '<p class="cv-empty">Empty card</p>';
+      if (/\$|```\s*(mermaid|math)/.test(n.text || '')) finishHtml(body, { light: false });
+    }
     else if (n.type === 'group') {
       const lab = document.createElement('div');
       lab.className = 'cv-glabel';

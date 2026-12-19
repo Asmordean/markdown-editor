@@ -510,7 +510,7 @@ async function cmdExportHtml() {
   const base = tab.path ? tab.path.replace(/\.[^.\\/]+$/, '') : cleanTitle(tab);
   const path = await P.pickSavePath(base + '.html', [{ name: 'HTML', extensions: ['html', 'htm'] }]);
   if (!path) return;
-  try { await P.writeText(path, standaloneHtml(view.state.doc.toString(), tab.lang, cleanTitle(tab))); }
+  try { await P.writeText(path, await standaloneHtml(view.state.doc.toString(), tab.lang, cleanTitle(tab))); }
   catch (e) { P.showError('Could not export.\n\n' + e); }
 }
 

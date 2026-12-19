@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
+import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
@@ -40,6 +41,43 @@ class HtmlBlock extends WidgetType {
       view.focus();
     });
     return d;
+  }
+  ignoreEvent() { return false; }
+}
+
+/** Clicking a drawn formula or diagram puts the caret in its source. */
+function toSource(view, el, e) {
+  e.preventDefault();
+  view.dispatch({ selection: { anchor: view.posAtDOM(el) } });
+  view.focus();
+}
+
+class MathWidget extends WidgetType {
+  constructor(tex, display) { super(); this.tex = tex; this.display = display; }
+  eq(o) { return o.tex === this.tex && o.display === this.display; }
+  toDOM(view) {
+    const el = document.createElement(this.display ? 'div' : 'span');
+    el.className = this.display ? 'cm-lp-math cm-lp-mathblock' : 'cm-lp-math';
+    const html = mathHtml(this.tex, this.display);
+    if (html != null) el.innerHTML = html;
+    else { el.textContent = this.tex; loadKatex().then(() => { el.innerHTML = mathHtml(this.tex, this.display); view.requestMeasure(); }); }
+    el.addEventListener('mousedown', (e) => toSource(view, el, e));
+    return el;
+  }
+  ignoreEvent() { return false; }
+}
+
+class MermaidWidget extends WidgetType {
+  constructor(code, theme) { super(); this.code = code; this.theme = theme; }
+  eq(o) { return o.code === this.code && o.theme === this.theme; }
+  toDOM(view) {
+    const el = document.createElement('div');
+    el.className = 'cm-lp-mermaid';
+    el.textContent = 'Drawing diagram…';
+    mermaidSvg(this.code).then((svg) => { el.innerHTML = svg; view.requestMeasure(); })
+      .catch((e) => { el.innerHTML = ''; const pre = document.createElement('pre'); pre.className = 'cm-lp-mmd-err'; pre.textContent = '⚠ Diagram error (click to edit)\n' + (e?.message || e); el.appendChild(pre); });
+    el.addEventListener('mousedown', (e) => toSource(view, el, e));
+    return el;
   }
   ignoreEvent() { return false; }
 }
@@ -265,6 +303,16 @@ function collect(state, tree, active, ranges = null) {
         case 'FencedCode': case 'CodeBlock': {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number;
           const show = blockActive(n.from, n.to);
+          if (name === 'FencedCode' && !show && b > a) {
+            const info = doc.line(a).text.replace(/^\s*(```+|~~~+)\s*/, '').trim().split(/\s/)[0].toLowerCase();
+            const closed = /^\s*(```|~~~)/.test(doc.line(b).text);
+            if (closed && (info === 'mermaid' || info === 'math')) {
+              const body = doc.sliceString(doc.line(a + 1).from, doc.line(b).from).replace(/\n$/, '');
+              const w = info === 'math' ? new MathWidget(body.trim(), true) : new MermaidWidget(body, document.documentElement.dataset.theme || '');
+              add(doc.line(a).from, doc.line(b).to, Decoration.replace({ widget: w, block: true }));
+              return false;
+            }
+          }
           for (let l = a; l <= b; l++) {
             const ln = doc.line(l);
             const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text)));
@@ -302,9 +350,47 @@ function collect(state, tree, active, ranges = null) {
     for (let x = tree.resolveInner(pos, 1); x; x = x.parent) if (/^(FencedCode|CodeBlock|InlineCode|CodeText|URL|HTMLBlock|Comment|Autolink)/.test(x.name)) return true;
     return false;
   };
+  // Math: anything the Markdown parser decorated inside a formula is dropped (an
+  // underscore in TeX isn't emphasis).
+  const covered = [];
+  const extra = [];
+  const addX = (f, t, d) => extra.push(d.range(f, t));
   const scan = (from, to) => {
     for (let l = doc.lineAt(from).number, last = doc.lineAt(to).number; l <= last; l++) {
       const ln = doc.line(l);
+      if (ln.text.indexOf('$') >= 0) {
+        // $$ … $$ display math: one line, or lines without a blank one between.
+        if (/^\s*\$\$/.test(ln.text) && !inCode(ln.from + ln.text.indexOf('$'))) {
+          let e = l;
+          const one = /^\s*\$\$(.*\S.*)\$\$\s*$/.exec(ln.text);
+          const closes = (k) => /\$\$\s*$/.test(k === l ? doc.line(k).text.replace(/^\s*\$\$/, '') : doc.line(k).text);
+          if (!one) { while (e < doc.lines && doc.line(e + 1).text.trim() && (e === l || !closes(e))) e++; }
+          const endLn = doc.line(e);
+          if (one || (e > l && /\$\$\s*$/.test(endLn.text))) {
+            let act = false;
+            for (let k = l; k <= e; k++) if (active.has(k)) act = true;
+            const src = doc.sliceString(ln.from, endLn.to).trim().replace(/^\$\$/, '').replace(/\$\$$/, '').trim();
+            covered.push({ from: ln.from, to: endLn.to });
+            if (act) {
+              const s1 = ln.from + ln.text.indexOf('$$');
+              addX(s1, s1 + 2, syn);
+              const s2 = endLn.from + endLn.text.lastIndexOf('$$');
+              if (s2 > s1) addX(s2, s2 + 2, syn);
+              addX(ln.from, endLn.to, mark('cm-lp-mathsrc'));
+            } else addX(ln.from, endLn.to, Decoration.replace({ widget: new MathWidget(src, true), block: true }));
+            l = e;
+            continue;
+          }
+        }
+        const act = active.has(l);
+        for (const m of ln.text.matchAll(INLINE_MATH)) {
+          const a = ln.from + m.index, b = a + m[0].length;
+          if (inCode(a + 1)) continue;
+          covered.push({ from: a, to: b });
+          if (act) { addX(a, a + 1, syn); addX(b - 1, b, syn); addX(a + 1, b - 1, mark('cm-lp-mathsrc')); }
+          else addX(a, b, Decoration.replace({ widget: new MathWidget(m[1], false) }));
+        }
+      }
       if (ln.text.indexOf('[[') < 0 && ln.text.indexOf('#') < 0) continue;
       const act = active.has(l);
       for (const m of ln.text.matchAll(WIKI_RE)) {
@@ -334,7 +420,9 @@ function collect(state, tree, active, ranges = null) {
   };
   if (!ranges) scan(0, doc.length);
   else for (const r of ranges) scan(r.from, r.to);
-  return decos;
+  if (!covered.length) return decos.concat(extra);
+  const inside = (d) => d.from !== d.to && covered.some((c) => d.from >= c.from && d.to <= c.to);
+  return decos.filter((d) => !inside(d)).concat(extra);
 }
 
 function toSet(decos) {
@@ -460,6 +548,13 @@ const theme = EditorView.theme({
   '.cm-lp-wiki.cm-lp-missing': { textDecorationStyle: 'dashed', opacity: '.75' },
   '.cm-lp-wikisrc': { color: 'var(--ac)' },
   '.cm-lp-tag': { color: 'var(--ac)', background: 'color-mix(in srgb, var(--ac) 14%, transparent)', borderRadius: '10px', padding: '0 6px', cursor: 'pointer' },
+  '.cm-lp-math': { cursor: 'text' },
+  '.cm-lp-mathblock': { textAlign: 'center', padding: '6px 0', overflowX: 'auto' },
+  '.cm-lp-mathsrc': { fontFamily: 'var(--mono)', fontSize: '.92em' },
+  '.cm-lp-mermaid': { display: 'block', textAlign: 'center', padding: '8px 0', cursor: 'text', color: 'var(--mu)' },
+  '.cm-lp-mermaid svg': { width: '100% !important', height: 'auto !important', margin: '0 auto', display: 'block' },
+  '.cm-lp-mmd-err': { color: 'var(--tx)', background: 'var(--ch)', border: '1px dashed var(--bd)', borderRadius: '6px', padding: '8px 12px', whiteSpace: 'pre-wrap', fontFamily: 'var(--mono)', fontSize: '.85em', margin: 0 },
+  '.math-err': { fontFamily: 'var(--mono)', borderBottom: '1px dashed currentColor' },
   '.cm-lp-faint': { opacity: '.4', fontSize: '.8em' },
   '.cm-lp-tablesrc': { fontFamily: 'var(--mono)', fontSize: '.9em' },
   '.cm-lp-img': { maxWidth: '100%', borderRadius: '4px', verticalAlign: 'middle' },

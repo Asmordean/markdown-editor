@@ -3,8 +3,17 @@
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { printWindow } from './platform.js';
+import { mathPlugin, finishHtml } from './mathdiag.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
+md.use(mathPlugin);
+// [[Wiki links]] print as their text.
+md.core.ruler.after('inline', 'wikitext', (state) => {
+  for (const tok of state.tokens) {
+    if (tok.type !== 'inline') continue;
+    for (const c of tok.children || []) if (c.type === 'text') c.content = c.content.replace(/\[\[([^[\]\n|]+?)(?:\|([^[\]\n]+?))?\]\]/g, (m, a, b) => (b || a).trim());
+  }
+});
 
 // Turn "- [ ]" / "- [x]" into checkboxes.
 md.core.ruler.after('inline', 'tasks', (state) => {
@@ -50,6 +59,7 @@ export const paperCss = `
 .paper hr{border:0;border-top:1px solid #d0d7de;margin:14pt 0}
 .paper li>input[type=checkbox]{margin:0 6px 0 -20px}.paper li:has(>input[type=checkbox]){list-style:none}
 .paper.code pre{background:none;border:0;padding:0;font-size:9.5pt;line-height:1.45}
+.paper .math-block{text-align:center;margin:8pt 0;overflow-x:auto}.paper .mermaid-block{text-align:center;margin:10pt 0;break-inside:avoid}.paper .mermaid-block svg{max-width:100%;height:auto}
 `;
 
 let styleEl;
@@ -68,17 +78,25 @@ const clean = (html) => DOMPurify.sanitize(html, {
 });
 
 /** HTML body for a document: rendered Markdown, or the code as preformatted text. */
-export function renderBody(text, lang) {
+export async function renderBody(text, lang, { mathml = false } = {}) {
   // Inline HTML in the note is kept (for <br>, <sub>, <details>...) but cleaned:
   // no scripts, event handlers, styles, forms, frames or <base>.
-  if (lang === 'md') return { html: clean(md.render(text)), cls: 'paper' };
-  return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
+  if (lang !== 'md') return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
+  const box = document.createElement('div');
+  box.innerHTML = clean(md.render(text));
+  await finishHtml(box, { light: true });
+  // A standalone file has no KaTeX stylesheet: keep the MathML, which browsers draw themselves.
+  if (mathml) box.querySelectorAll('.katex-html').forEach((x) => x.remove());
+  return { html: box.innerHTML, cls: 'paper' };
 }
+
+/** The tokens of a Markdown note, for the Word export. */
+export const markdownTokens = (text) => md.parse(text, {});
 
 export async function printDocument(text, lang, title) {
   ensureStyle();
   const root = document.getElementById('print-root');
-  const { html, cls } = renderBody(text, lang);
+  const { html, cls } = await renderBody(text, lang);
   root.className = 'print-root';
   root.innerHTML = `<article class="${cls}">${html}</article>`;
   const oldTitle = document.title;
@@ -93,8 +111,8 @@ export async function printDocument(text, lang, title) {
   }
 }
 
-export function standaloneHtml(text, lang, title) {
-  const { html, cls } = renderBody(text, lang);
+export async function standaloneHtml(text, lang, title) {
+  const { html, cls } = await renderBody(text, lang, { mathml: true });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>

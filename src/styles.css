@@ -332,3 +332,5 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 /* Four side tabs: Search and Tags show their label only when the panel is wide. */
 .side-tabs { container-type: inline-size; }
 @container (max-width: 330px) { #side-search-btn .lbl, #side-tags-btn .lbl { display: none; } #side-search-btn .si, #side-tags-btn .si { margin-right: 0; } }
+/* Diagrams: undo the icon defaults that the global svg rule sets. */
+.cm-lp-mermaid svg, .mermaid-block svg { width: 100% !important; height: auto !important; fill: initial; stroke: none; stroke-width: initial; stroke-linecap: initial; stroke-linejoin: initial; }
