@@ -291,9 +291,9 @@ export async function backupTest(config, passphrase) {
   if (!isTauri) needApp();
   return invoke('backup_test', { config, passphrase: passphrase || null });
 }
-export async function backupRun(config, vault, stateDir, passphrase, full = false, device, closing = false) {
+export async function backupRun(config, vault, stateDir, passphrase, full = false, device, closing = false, allowDeletes = false) {
   if (!isTauri) needApp();
-  return invoke('backup_run', { config, vault, stateDir, passphrase: passphrase || null, full, device, closing });
+  return invoke('backup_run', { config, vault, stateDir, passphrase: passphrase || null, full, device, closing, allowDeletes });
 }
 export async function savePassphrase(config, passphrase) {
   if (!isTauri) needApp();

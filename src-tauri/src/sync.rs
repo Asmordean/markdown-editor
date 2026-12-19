@@ -28,6 +28,8 @@ use tokio::io::AsyncWriteExt;
 
 const META: &str = ".forgepad-sync";
 const LOCK_SECS: u64 = 120;
+/// The lock is renewed this often during a sync, so it never runs out mid-sync.
+const LOCK_RENEW_SECS: u64 = 30;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct RemoteFile {
@@ -106,8 +108,26 @@ pub(crate) fn hash_bytes(b: &[u8]) -> String {
     d.as_ref()[..16].iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn local_path(root: &Path, rel: &str) -> PathBuf {
-    rel.split('/').fold(root.to_path_buf(), |p, c| p.join(c))
+/// A server path is only used when it is a plain relative path: '/'-separated names,
+/// none empty, "." or "..", and no '\\', ':' or control characters (which Windows would
+/// read as a folder separator, a drive or a stream). Anything else could reach outside the vault.
+pub(crate) fn safe_rel(rel: &str) -> bool {
+    !rel.is_empty()
+        && rel.len() < 4096
+        && !rel.chars().any(|c| c == '\\' || c == ':' || c.is_control())
+        && rel.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
+/// The local file for a server path; refuses any path that would leave `root`.
+fn local_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if !safe_rel(rel) {
+        return Err(format!("Refused an unsafe path from the server: {rel:?}"));
+    }
+    let p = rel.split('/').fold(root.to_path_buf(), |p, c| p.join(c));
+    if !p.starts_with(root) {
+        return Err(format!("Refused an unsafe path from the server: {rel:?}"));
+    }
+    Ok(p)
 }
 
 /// Which vault files take part in sync at all (same rules on every computer).
@@ -124,7 +144,6 @@ fn syncable(rel: &str) -> bool {
 fn rules_of(cfg: &BackupConfig) -> Rules {
     Rules {
         pats: cfg.exclude.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).filter_map(glob_to_regex).collect(),
-        include_temp: false,
         include_history: cfg.include_history,
     }
 }
@@ -161,20 +180,10 @@ fn write_json<T: Serialize>(p: &Path, v: &T) {
 }
 
 fn write_local(path: &Path, data: &[u8]) -> Result<u64, String> {
-    use std::io::Write;
     if let Some(d) = path.parent() {
         fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    let tmp = PathBuf::from(format!("{}.forgepad-tmp", path.display()));
-    {
-        let mut f = fs::File::create(&tmp).map_err(|e| format!("{}: {e}", path.display()))?;
-        f.write_all(data).map_err(|e| format!("{}: {e}", path.display()))?;
-        f.sync_all().map_err(|e| format!("{}: {e}", path.display()))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })?;
+    crate::write_atomic(path, data)?;
     Ok(fs::metadata(path).map(|m| mtime_ms(&m)).unwrap_or(0))
 }
 
@@ -243,11 +252,26 @@ async fn drop_lock(sftp: &SftpSession, base: &str) {
     let _ = sftp.remove_file(format!("{base}/{META}/lock.json")).await;
 }
 
-async fn read_state(sftp: &SftpSession, base: &str) -> RemoteState {
-    match sftp.read(format!("{base}/{META}/state.json")).await {
-        Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
-        Err(_) => RemoteState::default(),
+/// The server's record. Missing (a first sync) gives an empty record; any other failure
+/// is an error, never an empty record, because an empty one would read as "every file
+/// was deleted on the server".
+async fn read_state(sftp: &SftpSession, base: &str) -> Result<RemoteState, String> {
+    let path = format!("{base}/{META}/state.json");
+    match sftp.read(path.clone()).await {
+        Ok(b) => serde_json::from_slice(&b).map_err(|e| format!("The server's sync record ({path}) is damaged: {e}")),
+        Err(e) => match sftp.try_exists(path.clone()).await {
+            Ok(false) => Ok(RemoteState::default()),
+            _ => Err(format!("Could not read the server's sync record ({path}): {e}")),
+        },
     }
+}
+
+/// Error code for a sync that would delete many local files; the front end asks first.
+pub const MANY_DELETES: &str = "MANY_DELETES:";
+
+/// True when `n` local deletions out of `total` files is enough to ask first.
+fn too_many_deletes(n: usize, total: usize) -> bool {
+    n > 20 || (n >= 5 && n * 10 > total)
 }
 
 async fn write_state(sftp: &SftpSession, base: &str, st: &RemoteState) -> Result<(), String> {
@@ -299,6 +323,7 @@ fn decide(l: Option<&String>, b: Option<&String>, r: Option<&String>) -> Option<
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
     cfg: &BackupConfig,
     vault: &str,
@@ -306,6 +331,7 @@ pub(crate) async fn run(
     passphrase: Option<String>,
     me: &Device,
     closing: bool,
+    allow_deletes: bool,
     progress: impl Fn(Progress),
 ) -> Result<SyncResult, String> {
     let root = PathBuf::from(vault);
@@ -325,7 +351,7 @@ pub(crate) async fn run(
         let walk_rules = rules_of_clone(&rules);
         let (files, big) = tokio::task::spawn_blocking(move || {
             let mut list = Vec::new();
-            collect(&root, &root, "", &walk_rules, 0, &mut list);
+            collect(&root, "", &walk_rules, 0, &mut list);
             let mut out = BTreeMap::new();
             let mut big = Vec::new();
             for (rel, abs, size, mt) in list {
@@ -363,7 +389,7 @@ pub(crate) async fn run(
         let _ = sftp.close().await;
         return Err(e);
     }
-    let out = sync_locked(&sftp, cfg, &rbase, &root, &rules, limit, &ignored, &local, &mut base, me, closing, &mut made, &mut res, &progress).await;
+    let out = sync_locked(&sftp, &rbase, &root, &rules, limit, &ignored, &local, &mut base, me, closing, allow_deletes, &mut made, &mut res, &progress).await;
     write_json(&bpath, &base);
     drop_lock(&sftp, &rbase).await;
     let _ = sftp.close().await;
@@ -371,13 +397,12 @@ pub(crate) async fn run(
 }
 
 fn rules_of_clone(r: &Rules) -> Rules {
-    Rules { pats: r.pats.clone(), include_temp: r.include_temp, include_history: r.include_history }
+    Rules { pats: r.pats.clone(), include_history: r.include_history }
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn sync_locked(
     sftp: &SftpSession,
-    cfg: &BackupConfig,
     rbase: &str,
     root: &Path,
     rules: &Rules,
@@ -387,14 +412,23 @@ async fn sync_locked(
     base: &mut Base,
     me: &Device,
     closing: bool,
+    allow_deletes: bool,
     made: &mut HashSet<String>,
     res: &mut SyncResult,
     progress: &impl Fn(Progress),
 ) -> Result<(), String> {
-    let _ = cfg;
-    let mut state = read_state(sftp, rbase).await;
-    let remote: BTreeMap<String, RemoteFile> =
-        state.files.iter().filter(|(k, v)| wanted(k, rules) && v.size <= limit && !ignored.contains(*k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut state = read_state(sftp, rbase).await?;
+    // Paths that could leave the vault ("../", "C:\\", ...) are never acted on.
+    for k in state.files.keys().filter(|k| !safe_rel(k)) {
+        res.errors.push(format!("Refused an unsafe path from the server: {k:?}"));
+    }
+    base.files.retain(|k, _| safe_rel(k));
+    let remote: BTreeMap<String, RemoteFile> = state
+        .files
+        .iter()
+        .filter(|(k, v)| safe_rel(k) && wanted(k, rules) && v.size <= limit && !ignored.contains(*k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
 
     let mut rels: BTreeSet<&String> = BTreeSet::new();
     rels.extend(local.keys());
@@ -412,13 +446,20 @@ async fn sync_locked(
         }
     }
 
+    // Safety brake: a sync that would delete many files here asks first.
+    let dels = plan.iter().filter(|(_, a)| *a == Act::DelHere).count();
+    if !allow_deletes && too_many_deletes(dels, local.len()) {
+        return Err(format!("{MANY_DELETES}{dels}"));
+    }
+
     let total = plan.len();
     let now = now_s();
+    let mut renewed = std::time::Instant::now();
     for (i, (rel, act)) in plan.into_iter().enumerate() {
         progress(Progress { done: i, total, file: rel.clone() });
         let rpath = format!("{rbase}/{rel}");
-        let lpath = local_path(root, &rel);
         let step: Result<(), String> = async {
+            let lpath = local_path(root, &rel)?;
             match act {
                 Act::Agree => {
                     match local.get(&rel) {
@@ -482,7 +523,7 @@ async fn sync_locked(
                     let theirs = get(sftp, &rpath).await?;
                     let who = remote.get(&rel).map(|f| f.by.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "server".into());
                     let crel = conflict_name(&rel, &who, &me.stamp);
-                    let cpath = local_path(root, &crel);
+                    let cpath = local_path(root, &crel)?;
                     let cmt = write_local(&cpath, &theirs)?;
                     let ch = hash_bytes(&theirs);
                     let rc = format!("{rbase}/{crel}");
@@ -507,10 +548,11 @@ async fn sync_locked(
         if let Err(e) = step {
             res.errors.push(e);
         }
-        if i % 40 == 39 {
-            // Long syncs: renew the lock and checkpoint the server's record.
+        if renewed.elapsed() >= std::time::Duration::from_secs(LOCK_RENEW_SECS) {
+            // Long syncs: renew the lock well before it runs out, and checkpoint the server's record.
             let _ = take_lock(sftp, rbase, me).await;
             let _ = write_state(sftp, rbase, &state).await;
+            renewed = std::time::Instant::now();
         }
     }
     progress(Progress { done: total, total, file: String::new() });
@@ -533,12 +575,13 @@ pub async fn backup_run(
     full: Option<bool>,
     device: Device,
     closing: Option<bool>,
+    allow_deletes: Option<bool>,
 ) -> Result<SyncResult, String> {
     if full.unwrap_or(false) {
         // "Check everything again": forget the base so every file is compared by content.
         let _ = fs::remove_file(base_path(&state_dir, &vault, &config));
     }
-    run(&config, &vault, &state_dir, passphrase, &device, closing.unwrap_or(false), |p| {
+    run(&config, &vault, &state_dir, passphrase, &device, closing.unwrap_or(false), allow_deletes.unwrap_or(false), |p| {
         let _ = app.emit("backup-progress", p);
     })
     .await
@@ -579,7 +622,13 @@ async fn list_trash(sftp: &SftpSession, dir: String, rel: String, out: &mut Vec<
 pub async fn backup_list_remote(config: BackupConfig, passphrase: Option<String>) -> Result<Vec<RemoteEntry>, String> {
     let (sftp, _) = connect(&config, passphrase).await?;
     let rbase = config.remote_root();
-    let st = read_state(&sftp, &rbase).await;
+    let st = match read_state(&sftp, &rbase).await {
+        Ok(st) => st,
+        Err(e) => {
+            let _ = sftp.close().await;
+            return Err(e);
+        }
+    };
     let mut out: Vec<RemoteEntry> =
         st.files.into_iter().map(|(rel, f)| RemoteEntry { rel, size: f.size, by: f.by, time: f.time, trashed: false }).collect();
     list_trash(&sftp, format!("{rbase}/{META}/trash"), String::new(), &mut out, 0).await;
@@ -588,8 +637,8 @@ pub async fn backup_list_remote(config: BackupConfig, passphrase: Option<String>
 }
 
 fn remote_of(cfg: &BackupConfig, rel: &str, trashed: bool) -> Result<String, String> {
-    if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-        return Err("Bad path".into());
+    if !safe_rel(rel) {
+        return Err(format!("Refused an unsafe path: {rel:?}"));
     }
     let b = cfg.remote_root();
     Ok(if trashed { format!("{b}/{META}/trash/{rel}") } else { format!("{b}/{rel}") })
@@ -618,14 +667,24 @@ pub async fn backup_restore(
 ) -> Result<Vec<String>, String> {
     let (sftp, _) = connect(&config, passphrase).await?;
     let rbase = config.remote_root();
-    let list: Vec<String> = if all.unwrap_or(false) { read_state(&sftp, &rbase).await.files.into_keys().collect() } else { rels };
+    let list: Vec<String> = if all.unwrap_or(false) {
+        match read_state(&sftp, &rbase).await {
+            Ok(st) => st.files.into_keys().collect(),
+            Err(e) => {
+                let _ = sftp.close().await;
+                return Err(e);
+            }
+        }
+    } else {
+        rels
+    };
     let root = PathBuf::from(&dest);
     let mut written = Vec::new();
     let mut errors = Vec::new();
     for rel in list {
         let r = async {
             let data = get(&sftp, &remote_of(&config, &rel, trashed)?).await?;
-            let lp = local_path(&root, &rel);
+            let lp = local_path(&root, &rel)?;
             if lp.exists() && !all.unwrap_or(false) {
                 trash::delete(&lp).map_err(|e| format!("{rel}: {e}"))?;
             }
@@ -680,10 +739,26 @@ mod tests {
     }
 
     #[test]
+    fn unsafe_paths_refused() {
+        for bad in ["", "../x", "a/../../x", "/etc/passwd", "a//b", "./a", "..\\..\\x.bat", "C:\\Users\\x", "C:x", "a\nb", "a/.."] {
+            assert!(!safe_rel(bad), "{bad:?}");
+            assert!(local_path(Path::new("/v"), bad).is_err(), "{bad:?}");
+        }
+        for good in ["a.md", "notes/a b.md", ".forgepad/secure-key.age", "x/..y/z..md"] {
+            assert!(safe_rel(good), "{good:?}");
+        }
+        assert_eq!(local_path(Path::new("/v"), "a/b.md").unwrap(), Path::new("/v/a/b.md"));
+        assert!(!too_many_deletes(3, 10));
+        assert!(too_many_deletes(5, 40));
+        assert!(!too_many_deletes(5, 100));
+        assert!(too_many_deletes(21, 100000));
+    }
+
+    #[test]
     fn names_and_rules() {
         assert_eq!(conflict_name("notes/a.md", "LAPTOP", "2026-12-17 21-40"), "notes/a (from LAPTOP, 2026-12-17 21-40).md");
         assert_eq!(conflict_name("README", "PC", ""), "README (from PC)");
-        let r = Rules { pats: vec![glob_to_regex("node_modules").unwrap()], include_temp: false, include_history: false };
+        let r = Rules { pats: vec![glob_to_regex("node_modules").unwrap()], include_history: false };
         assert!(wanted("a/b.md", &r));
         assert!(!wanted(".temp/x.md", &r));
         assert!(!wanted(".versionhistory/a_1.gz", &r));
@@ -716,17 +791,15 @@ mod tests {
             remote_dir: remote.to_string_lossy().into(),
             host_key: String::new(),
             max_file_mb: 0.0,
-            include_temp: true,
             include_history: true,
             exclude: vec![],
-            mirror_deletes: false,
         };
         let fp = rt.block_on(crate::backup::backup_test(cfg.clone(), None)).unwrap_err();
         cfg.host_key = fp.trim_start_matches(crate::backup::HOSTKEY_UNKNOWN).to_string();
         let a = Device { id: "A".into(), name: "DESKTOP".into(), stamp: "s1".into() };
         let b = Device { id: "B".into(), name: "LAPTOP".into(), stamp: "s2".into() };
         let go = |v: &PathBuf, s: &PathBuf, d: &Device| {
-            rt.block_on(run(&cfg, &v.to_string_lossy(), &s.to_string_lossy(), None, d, false, |_| {})).unwrap()
+            rt.block_on(run(&cfg, &v.to_string_lossy(), &s.to_string_lossy(), None, d, false, true, |_| {})).unwrap()
         };
         // A uploads; B (empty) downloads; drafts never travel.
         let r = go(&va, &sa, &a);
@@ -759,15 +832,46 @@ mod tests {
         assert_eq!(r.deleted_there, 1, "{r:?}");
         assert!(remote.join(".forgepad-sync/trash/b.md").exists());
         // B's trash can is the system one, so just check the decision on B.
-        let r = rt.block_on(run(&cfg, &vb.to_string_lossy(), &sb.to_string_lossy(), None, &b, true, |_| {}));
+        let r = rt.block_on(run(&cfg, &vb.to_string_lossy(), &sb.to_string_lossy(), None, &b, true, true, |_| {}));
         match r {
             Ok(r) => assert!(r.deleted_here == 1 || !r.errors.is_empty(), "{r:?}"),
             Err(e) => panic!("{e}"),
         }
+        // A server record naming a path outside the vault is refused, never written.
+        let st_path = remote.join(".forgepad-sync/state.json");
+        let good = fs::read(&st_path).unwrap();
+        let mut st: serde_json::Value = serde_json::from_slice(&good).unwrap();
+        let evil = RemoteFile { hash: "x".into(), size: 1, by: "EVIL".into(), time: 0 };
+        st["files"]["../escaped.md"] = serde_json::to_value(&evil).unwrap();
+        fs::write(&st_path, serde_json::to_vec(&st).unwrap()).unwrap();
+        let r = go(&va, &sa, &a);
+        assert!(r.errors.iter().any(|e| e.contains("unsafe path")), "{r:?}");
+        assert!(!tmp.join("escaped.md").exists(), "wrote outside the vault");
+        fs::write(&st_path, &good).unwrap();
+        // A damaged server record stops the sync instead of deleting everything here.
+        fs::write(&st_path, b"{ not json").unwrap();
+        let e = rt.block_on(run(&cfg, &va.to_string_lossy(), &sa.to_string_lossy(), None, &a, false, true, |_| {})).unwrap_err();
+        assert!(e.contains("damaged"), "{e}");
+        assert!(va.join("notes/a.md").exists());
+        fs::write(&st_path, &good).unwrap();
+        // Many deletions at once need the user's OK first; nothing is touched until then.
+        for i in 0..30 {
+            fs::write(va.join(format!("bulk{i}.md")), format!("{i}")).unwrap();
+        }
+        go(&va, &sa, &a);
+        go(&vb, &sb, &b);
+        for i in 0..30 {
+            fs::remove_file(va.join(format!("bulk{i}.md"))).unwrap();
+        }
+        go(&va, &sa, &a);
+        let e = rt.block_on(run(&cfg, &vb.to_string_lossy(), &sb.to_string_lossy(), None, &b, false, false, |_| {})).unwrap_err();
+        assert_eq!(e, format!("{MANY_DELETES}30"));
+        assert!(vb.join("bulk0.md").exists());
+
         // A lock held by another computer blocks a sync.
         let lock = LockFile { device: "Z".into(), name: "OTHER".into(), until: now_s() + 60 };
         fs::write(remote.join(".forgepad-sync/lock.json"), serde_json::to_vec(&lock).unwrap()).unwrap();
-        let e = rt.block_on(run(&cfg, &va.to_string_lossy(), &sa.to_string_lossy(), None, &a, false, |_| {})).unwrap_err();
+        let e = rt.block_on(run(&cfg, &va.to_string_lossy(), &sa.to_string_lossy(), None, &a, false, true, |_| {})).unwrap_err();
         assert_eq!(e, "BUSY:OTHER");
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -13,9 +13,8 @@ export const BACKUP_DEFAULTS = {
   schedule: 'save',       // 'save' | '15' | '60' | '1440' | 'manual'
   onExit: true,
   maxFileMb: 50,          // 0 = no limit
-  includeTemp: true, includeHistory: true,
+  includeHistory: true,
   exclude: ['.git', 'node_modules', '*.tmp', '~$*'],
-  mirrorDeletes: false,
   savePass: false,        // passphrase kept in the OS keychain
   last: null,             // { time, ok, msg }
   deviceId: '',           // random id for this computer
@@ -46,8 +45,8 @@ const configured = () => { const b = cfg(); return !!(b.host && b.user && b.keyP
 const wire = (b = cfg()) => ({
   host: b.host.trim(), port: Number(b.port) || 22, user: b.user.trim(), keyPath: b.keyPath.trim(),
   remoteDir: b.remoteDir.trim(), hostKey: b.hostKey, maxFileMb: Number(b.maxFileMb) || 0,
-  includeTemp: false, includeHistory: b.includeHistory,
-  exclude: b.exclude.map((s) => s.trim()).filter(Boolean), mirrorDeletes: false
+  includeHistory: b.includeHistory,
+  exclude: b.exclude.map((s) => s.trim()).filter(Boolean)
 });
 const two = (n) => String(n).padStart(2, '0');
 const stampNow = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
@@ -153,7 +152,7 @@ const fmtBytes = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(
  * Runs a backup. quiet: started by the schedule, so it never pops a dialog; if it
  * needs the passphrase or a host key decision it says so in the status bar.
  */
-export function backupNow({ full = false, quiet = false, exiting = false } = {}) {
+export function backupNow({ full = false, quiet = false, exiting = false, allowDeletes = false } = {}) {
   if (running) return running;
   const b = cfg();
   if (!configured()) {
@@ -165,7 +164,7 @@ export function backupNow({ full = false, quiet = false, exiting = false } = {})
   running = (async () => {
     renderStatus();
     try {
-      const r = await withPrompts(quiet, (pass) => P.backupRun(wire(), ctx.settings.vault, ctx.configDir(), pass, full, device(), exiting));
+      const r = await withPrompts(quiet, (pass) => P.backupRun(wire(), ctx.settings.vault, ctx.configDir(), pass, full, device(), exiting, allowDeletes));
       if (!r) return false;
       if (r.hostKey && !b.hostKey) b.hostKey = r.hostKey;
       b.others = r.others || [];
@@ -179,6 +178,19 @@ export function backupNow({ full = false, quiet = false, exiting = false } = {})
       return true;
     } catch (e) {
       const msg = String(e);
+      if (msg.startsWith('MANY_DELETES:')) {
+        // Safety brake: the server says many files here were deleted elsewhere. Nothing
+        // has been changed yet; ask before moving them to this computer's trash.
+        const n = Number(msg.slice(13));
+        record(false, `Paused: the sync would delete ${n} files on this computer`);
+        if (exiting) return false;
+        const bin = P.isWindows ? 'Recycle Bin' : 'Trash';
+        const ok = await P.confirm(`The server says ${n} files in your vault were deleted on another computer.\n\n` +
+          `If that's what you did, continue and they'll be moved to this computer's ${bin}. ` +
+          `If not (for example the server folder was changed or emptied), cancel and nothing here is touched.`, `Delete ${n} files`);
+        if (ok) setTimeout(() => backupNow({ full, quiet, allowDeletes: true }), 0);
+        return false;
+      }
       if (msg.startsWith('BUSY:')) {
         // Another computer is syncing right now; try again shortly.
         if (!exiting) setTimeout(() => backupNow({ quiet: true }), 45 * 1000);
@@ -203,6 +215,7 @@ function friendly(e) {
   if (e.startsWith('HOSTKEY_UNKNOWN:')) return 'The server has not been trusted yet. Open Backup settings and press Test connection.';
   if (e === 'PASSPHRASE_NEEDED') return 'The key needs its passphrase. Choose File › Sync vault now to type it.';
   if (e.startsWith('PASSPHRASE_WRONG')) return 'The passphrase for the key was not accepted.';
+  if (e.startsWith('MANY_DELETES:')) return `Paused: the sync would delete ${e.slice(13)} files on this computer.`;
   return e;
 }
 

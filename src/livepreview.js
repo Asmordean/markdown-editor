@@ -20,8 +20,10 @@ function resolveSrc(src, dir) {
   try { return convertFileSrc(decodeURI(abs)); } catch { return src; }
 }
 
+// Widgets look up their position from the DOM when clicked: decorations are mapped
+// through edits rather than rebuilt, so a position stored at creation would go stale.
 class HtmlBlock extends WidgetType {
-  constructor(html, from) { super(); this.html = html; this.from = from; }
+  constructor(html) { super(); this.html = html; }
   eq(o) { return o.html === this.html; }
   toDOM(view) {
     const d = document.createElement('div');
@@ -29,7 +31,7 @@ class HtmlBlock extends WidgetType {
     d.innerHTML = this.html;
     d.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      view.dispatch({ selection: { anchor: this.from } });
+      view.dispatch({ selection: { anchor: view.posAtDOM(d) } });
       view.focus();
     });
     return d;
@@ -54,8 +56,8 @@ class Bullet extends WidgetType {
 }
 
 class Task extends WidgetType {
-  constructor(checked, pos) { super(); this.checked = checked; this.pos = pos; }
-  eq(o) { return o.checked === this.checked && o.pos === this.pos; }
+  constructor(checked) { super(); this.checked = checked; }
+  eq(o) { return o.checked === this.checked; }
   toDOM(view) {
     const b = document.createElement('input');
     b.type = 'checkbox';
@@ -63,17 +65,44 @@ class Task extends WidgetType {
     b.checked = this.checked;
     b.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      view.dispatch({ changes: { from: this.pos + 1, to: this.pos + 2, insert: this.checked ? ' ' : 'x' } });
+      const pos = view.posAtDOM(b);
+      view.dispatch({ changes: { from: pos + 1, to: pos + 2, insert: this.checked ? ' ' : 'x' } });
     });
     return b;
   }
   ignoreEvent() { return false; }
 }
 
+// Images from the internet: loaded straight away, or (Preferences) only when clicked,
+// so opening someone else's note doesn't tell their image host that you read it.
+let remoteOK = true, remoteGen = 0;
+export function setRemoteImages(on) {
+  if (on !== remoteOK) { remoteOK = on; remoteGen++; }
+}
+export const remoteImagesOK = () => remoteOK;
+
 class Img extends WidgetType {
-  constructor(src, alt) { super(); this.src = src; this.alt = alt; }
-  eq(o) { return o.src === this.src && o.alt === this.alt; }
+  constructor(src, alt) { super(); this.src = src; this.alt = alt; this.held = !remoteOK && /^https?:/i.test(src); }
+  eq(o) { return o.src === this.src && o.alt === this.alt && o.held === this.held; }
   toDOM() {
+    if (this.held) {
+      const b = document.createElement('span');
+      b.className = 'cm-lp-imgalt cm-lp-remote';
+      let host = this.src;
+      try { host = new URL(this.src).host; } catch { /* keep the URL */ }
+      b.textContent = `[image from ${host}${this.alt ? ': ' + this.alt : ''}, click to load]`;
+      b.title = this.src;
+      b.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        b.replaceWith(this.img());
+      });
+      return b;
+    }
+    return this.img();
+  }
+  ignoreEvent(e) { return this.held && e.type === 'mousedown'; }
+  img() {
     const i = document.createElement('img');
     i.className = 'cm-lp-img';
     i.src = this.src;
@@ -89,16 +118,38 @@ const mark = (cls) => Decoration.mark({ class: cls });
 // Markup characters shown on the line being edited (#8): own theme colours.
 const syn = Decoration.mark({ class: 'cm-lp-mark' });
 
-function build(state) {
-  const tree = ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
-  const doc = state.doc;
-  const dir = state.facet(docDir);
-  // Lines touched by any selection range show their raw markup.
-  const active = new Set();
+// Rendered tables, by their Markdown source: re-rendering every table on each
+// keystroke was the slowest part of a rebuild.
+const tableCache = new Map();
+function tableHtml(src) {
+  let h = tableCache.get(src);
+  if (h == null) {
+    h = md.render(src);
+    if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
+    tableCache.set(src, h);
+  }
+  return h;
+}
+
+const getTree = (state) => ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
+
+/** Line numbers touched by any selection range: they show their raw markup. */
+function activeLines(state) {
+  const doc = state.doc, active = new Set();
   for (const r of state.selection.ranges) {
     const a = doc.lineAt(r.from).number, b = doc.lineAt(r.to).number;
     for (let n = a; n <= b; n++) active.add(n);
   }
+  return active;
+}
+
+/**
+ * Decorations for the whole document, or (with `ranges`) only for the top-level
+ * blocks that start inside those ranges. Returns an unsorted array of ranges.
+ */
+function collect(state, tree, active, ranges = null) {
+  const doc = state.doc;
+  const dir = state.facet(docDir);
   const isActive = (pos) => active.has(doc.lineAt(pos).number);
   const blockActive = (from, to) => {
     const a = doc.lineAt(from).number, b = doc.lineAt(to).number;
@@ -116,9 +167,11 @@ function build(state) {
   };
   let listDepth = -1;
 
-  tree.iterate({
-    enter: (n) => {
+  let range = null;
+  const enter = (n) => {
       const name = n.name;
+      // Partial rebuild: only top-level blocks that start inside the range.
+      if (range && n.node.parent && !n.node.parent.parent && (n.from < range.from || n.from > range.to)) return false;
       let m;
       if ((m = /^ATXHeading(\d)$/.exec(name)) || (m = /^SetextHeading(\d)$/.exec(name))) {
         add(doc.lineAt(n.from).from, doc.lineAt(n.from).from, line('cm-lp-h' + m[1]));
@@ -192,7 +245,7 @@ function build(state) {
         case 'TaskMarker': {
           if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           const checked = /x/i.test(doc.sliceString(n.from, n.to));
-          add(n.from, n.to, Decoration.replace({ widget: new Task(checked, n.from) }));
+          add(n.from, n.to, Decoration.replace({ widget: new Task(checked) }));
           if (checked) {
             const end = doc.lineAt(n.from).to;
             if (n.to + 1 < end) add(n.to + 1, end, mark('cm-lp-done'));
@@ -228,29 +281,109 @@ function build(state) {
             return false;
           }
           const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
-          const html = md.render(doc.sliceString(from, to));
-          add(from, to, Decoration.replace({ widget: new HtmlBlock(html, from), block: true }));
+          add(from, to, Decoration.replace({ widget: new HtmlBlock(tableHtml(doc.sliceString(from, to))), block: true }));
           return false;
         }
       }
-    },
-    leave: (n) => { if (n.name === 'BulletList' || n.name === 'OrderedList') listDepth--; }
-  });
+  };
+  const leave = (n) => { if (n.name === 'BulletList' || n.name === 'OrderedList') listDepth--; };
+  if (!ranges) tree.iterate({ enter, leave });
+  else for (const r of ranges) { range = r; listDepth = -1; tree.iterate({ from: r.from, to: r.to, enter, leave }); }
+  return decos;
+}
 
+function toSet(decos) {
   decos.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
   const builder = new RangeSetBuilder();
   for (const d of decos) builder.add(d.from, d.to, d.value);
   return builder.finish();
 }
 
+/** The document's top-level blocks (paragraphs, lists, tables, ...). */
+function topBlocks(tree) {
+  const out = [];
+  for (let c = tree.topNode.firstChild; c; c = c.nextSibling) out.push({ name: c.name, from: c.from, to: c.to });
+  return out;
+}
+
+/** Sorts and merges [from, to] ranges that overlap or touch. */
+function merge(rs) {
+  rs.sort((a, b) => a.from - b.from);
+  const out = [];
+  for (const r of rs) {
+    const last = out[out.length - 1];
+    if (last && r.from <= last.to + 1) last.to = Math.max(last.to, r.to);
+    else out.push({ ...r });
+  }
+  return out;
+}
+
+/** Grows each range to cover every top-level block it touches, in whole lines. */
+function expand(rs, tops, doc) {
+  return merge(rs.map((r) => {
+    let { from, to } = r;
+    for (const b of tops) if (b.from <= r.to && b.to >= r.from) { from = Math.min(from, b.from); to = Math.max(to, b.to); }
+    from = Math.max(0, Math.min(from, doc.length)); to = Math.max(from, Math.min(to, doc.length));
+    return { from: doc.lineAt(from).from, to: doc.lineAt(to).to };
+  }));
+}
+
+function full(state) {
+  const tree = getTree(state);
+  const active = activeLines(state);
+  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen };
+}
+
+const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to: l.to }; };
+
+/**
+ * Typing or moving the cursor redoes only the blocks it touched: the rest of the
+ * decorations are mapped through the change. Falls back to a full rebuild when the
+ * edit changed how the rest of the document parses (say an unclosed code fence).
+ */
+function update(v, tr) {
+  const state = tr.state;
+  if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state);
+  const tree = getTree(state);
+  if (!tr.docChanged && tree !== v.tree) return full(state);
+  const active = activeLines(state);
+  const doc = state.doc;
+  const ranges = [];
+  for (const n of active) if (!v.active.has(n) || tr.docChanged) ranges.push(lineRange(doc, n));
+  if (!tr.docChanged) {
+    for (const n of v.active) if (!active.has(n) && n <= doc.lines) ranges.push(lineRange(doc, n));
+    if (!ranges.length) return { ...v, active };
+    const rs = expand(merge(ranges), v.tops, doc);
+    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen };
+  }
+  const ch = tr.changes;
+  const tops = topBlocks(tree);
+  const mapped = v.tops.map((b) => ({ name: b.name, from: ch.mapPos(b.from, 1), to: ch.mapPos(b.to, -1) }));
+  for (const n of v.active) {
+    if (n > tr.startState.doc.lines) continue;
+    const l = tr.startState.doc.line(n);
+    ranges.push({ from: ch.mapPos(l.from, -1), to: ch.mapPos(l.to, 1) });
+  }
+  ch.iterChangedRanges((fA, tA, fB, tB) => ranges.push({ from: fB, to: tB }));
+  // Cover old and new blocks around each change, then make sure the blocks
+  // outside those ranges are the same ones as before, just moved.
+  let rs = expand(expand(merge(ranges), mapped, doc), tops, doc);
+  rs = expand(rs, mapped, doc);
+  const outside = (b) => !rs.some((r) => b.from <= r.to && b.to >= r.from);
+  const a = tops.filter(outside), b = mapped.filter(outside);
+  if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state);
+  const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true });
+  return { decos, tree, active, tops, gen: v.gen };
+}
+
 const field = StateField.define({
-  create: (s) => build(s),
-  update(v, tr) {
-    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) return build(tr.state);
-    return v;
-  },
-  provide: (f) => EditorView.decorations.from(f)
+  create: full,
+  update,
+  provide: (f) => EditorView.decorations.from(f, (v) => v.decos)
 });
+
+/** For tests: the decorations a full rebuild gives. */
+export const _test = { field, full: (state) => full(state).decos };
 
 const theme = EditorView.theme({
   '&.cm-rendered .cm-scroller': { fontFamily: 'var(--prose)', lineHeight: 'var(--rd-lh, 1.7)' },

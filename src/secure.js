@@ -63,6 +63,7 @@ function askSetup() {
       <label class="fld"><span>Passphrase</span><input type="password" id="sp1" autocomplete="new-password"></label>
       <label class="fld"><span>Type it again</span><input type="password" id="sp2" autocomplete="new-password"></label>
       <label class="chk"><input type="checkbox" id="sp-rem"> <span>Remember it in ${store()}, so secure folders unlock when ForgePad starts</span></label>
+      <p class="hint">At least 12 characters. A few unrelated words (like “copper kettle river lamp”) are strong and easy to type. The locked key is also copied to your sync server, so a short passphrase could be guessed there.</p>
       <p class="hint"><b>Keep the passphrase somewhere safe.</b> Without it the files can’t be recovered, by ForgePad or anyone else.</p>
       <p class="hint" id="sp-err"></p>
       <div class="modal-actions"><button class="bt" id="sp-cancel">Cancel</button><button class="bt primary" id="sp-ok">Set passphrase</button></div>`);
@@ -72,7 +73,7 @@ function askSetup() {
     $('#sp-cancel').onclick = () => finish(false);
     $('#sp-ok').onclick = async () => {
       const a = $('#sp1').value, b = $('#sp2').value;
-      if (a.length < 8) { $('#sp-err').textContent = 'Use at least 8 characters. A few unrelated words make a strong passphrase.'; return; }
+      if (a.length < 12) { $('#sp-err').textContent = 'Use at least 12 characters. Four or five unrelated words make a strong passphrase that’s easy to remember.'; return; }
       if (a !== b) { $('#sp-err').textContent = 'The two passphrases don’t match.'; return; }
       $('#sp-ok').disabled = true;
       $('#sp-err').textContent = 'Setting up…';

@@ -30,22 +30,41 @@ fn read_text(path: String) -> Result<String, String> {
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
 /// The data is flushed to the disk before the rename, so a power cut can't leave
-/// an empty file in its place.
+/// an empty file in its place. A symlink is followed (the file it points to is
+/// replaced, the link stays), and the replaced file's permissions are kept.
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+    let e = |x: std::io::Error| format!("{}: {x}", path.display());
+    let is_link = fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    let target: PathBuf = if is_link { fs::canonicalize(path).map_err(e)? } else { path.to_path_buf() };
+    let old_perms = fs::metadata(&target).ok().map(|m| m.permissions());
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(".forgepad-tmp");
+    let tmp = PathBuf::from(tmp);
+    {
+        let mut f = fs::File::create(&tmp).map_err(e)?;
+        f.write_all(data).map_err(e)?;
+        f.sync_all().map_err(e)?;
+    }
+    // Unix: keep the mode (a private 600 file stays 600). On Windows the only
+    // permission is read-only, which a save over the file couldn't pass anyway.
+    #[cfg(unix)]
+    if let Some(p) = old_perms {
+        let _ = fs::set_permissions(&tmp, p);
+    }
+    #[cfg(not(unix))]
+    let _ = old_perms;
+    fs::rename(&tmp, &target).map_err(|x| {
+        let _ = fs::remove_file(&tmp);
+        e(x)
+    })
+}
+
 /// Files in a secure folder (or with `secure` set, for their temp copies) are encrypted.
 #[tauri::command]
 fn write_text(path: String, contents: String, secure: Option<bool>) -> Result<(), String> {
     ensure_parent(&path)?;
     let data = secure::for_disk(Path::new(&path), contents.as_bytes(), secure.unwrap_or(false))?;
-    let tmp = format!("{path}.forgepad-tmp");
-    {
-        let mut f = fs::File::create(&tmp).map_err(err(&path))?;
-        f.write_all(&data).map_err(err(&path))?;
-        f.sync_all().map_err(err(&path))?;
-    }
-    fs::rename(&tmp, &path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("{path}: {e}")
-    })
+    write_atomic(Path::new(&path), &data)
 }
 
 #[tauri::command]
@@ -98,8 +117,11 @@ fn reveal_path(path: String) -> Result<(), String> {
     let is_dir = p.is_dir();
     #[cfg(target_os = "windows")]
     {
-        let arg = if is_dir { path.clone() } else { format!("/select,{path}") };
-        Command::new("explorer").arg(arg).spawn().map_err(|e| e.to_string())?;
+        use std::os::windows::process::CommandExt;
+        // Explorer splits its arguments at commas, so the path must be quoted as one.
+        let q = path.replace('"', "");
+        let arg = if is_dir { format!("\"{q}\"") } else { format!("/select,\"{q}\"") };
+        Command::new("explorer").raw_arg(arg).spawn().map_err(|e| e.to_string())?;
         return Ok(());
     }
     #[cfg(target_os = "macos")]
@@ -276,7 +298,7 @@ fn gz_write(path: String, contents: String, original: String, secure: Option<boo
     enc.write_all(contents.as_bytes()).map_err(err(&path))?;
     let gz = enc.finish().map_err(err(&path))?;
     let data = if secure.unwrap_or(false) { secure::seal_bytes(&gz)? } else { gz };
-    fs::write(&path, data).map_err(err(&path))
+    write_atomic(Path::new(&path), &data)
 }
 
 #[tauri::command]
@@ -304,9 +326,10 @@ fn list_versions(dir: String, stem: String, original: String) -> Vec<Version> {
         .into_iter()
         .filter(|f| !f.dir && f.name.starts_with(&prefix) && f.name.ends_with(".gz"))
         .filter_map(|f| {
-            // Versions of secure files are encrypted; they're listed only while unlocked.
-            let bytes = secure::open_bytes(fs::read(&f.path).ok()?).ok()?;
-            let mut dec = GzDecoder::new(&bytes[..]);
+            // Only the gzip header is read (and, for secure files, only the first
+            // encrypted chunk decrypted). Secure versions are listed only while unlocked.
+            let reader = secure::open_reader(Path::new(&f.path)).ok()?;
+            let mut dec = GzDecoder::new(reader);
             let mut b = [0u8; 1];
             let _ = dec.read(&mut b);
             let orig = dec
@@ -315,7 +338,7 @@ fn list_versions(dir: String, stem: String, original: String) -> Vec<Version> {
                 .map(|n| String::from_utf8_lossy(n).into_owned())
                 .unwrap_or_default();
             let same = if cfg!(windows) { orig.eq_ignore_ascii_case(&original) } else { orig == original };
-            same.then(|| Version { path: f.path, name: f.name, original: orig, size: f.size, modified: f.modified })
+            same.then_some(Version { path: f.path, name: f.name, original: orig, size: f.size, modified: f.modified })
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -325,10 +348,11 @@ fn list_versions(dir: String, stem: String, original: String) -> Vec<Version> {
 /// Files passed on the command line (e.g. "Open with…").
 #[tauri::command]
 fn startup_files() -> Vec<String> {
-    std::env::args()
+    // Any argument that names an existing file, even one whose name starts with '-'.
+    std::env::args_os()
         .skip(1)
-        .filter(|a| !a.starts_with('-'))
         .filter_map(|a| fs::canonicalize(&a).ok())
+        .filter(|p| p.is_file())
         .map(|p| {
             let s = p.to_string_lossy().into_owned();
             // canonicalize on Windows returns \\?\C:\... ; strip that prefix.
@@ -410,7 +434,12 @@ struct SearchResult {
     total: usize,
     scanned: usize,
     truncated: bool,
+    /// A newer search started, so this one stopped early.
+    cancelled: bool,
 }
+
+/// Each search takes the next number; a running search stops when it sees a newer one.
+static SEARCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 const SKIP_DIRS: &[&str] = &["node_modules", "target", "vendor", "__pycache__"];
 
@@ -456,6 +485,9 @@ async fn search_files(
     exts: Vec<String>,
     max_hits: usize,
 ) -> Result<SearchResult, String> {
+    use std::sync::atomic::Ordering;
+    let gen = SEARCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let stale = move || SEARCH_GEN.load(Ordering::SeqCst) != gen;
     tauri::async_runtime::spawn_blocking(move || {
         let mut pat = if regex { query.clone() } else { regex::escape(&query) };
         if whole_word {
@@ -470,8 +502,16 @@ async fn search_files(
         let mut paths = Vec::new();
         collect_files(Path::new(&root), &exts, &mut paths, 50_000);
         paths.sort();
-        let mut res = SearchResult { files: vec![], total: 0, scanned: 0, truncated: false };
+        let mut res = SearchResult { files: vec![], total: 0, scanned: 0, truncated: false, cancelled: false };
+        if stale() {
+            res.cancelled = true;
+            return Ok(res);
+        }
         for p in paths {
+            if stale() {
+                res.cancelled = true;
+                break;
+            }
             let Ok(md) = fs::metadata(&p) else { continue };
             if md.len() > 4 * 1024 * 1024 {
                 continue;
@@ -698,6 +738,20 @@ mod tests {
         assert_eq!(gz_read(r("v/a_1.gz")).unwrap(), "hello");
         let v = list_versions(r("v"), "a".into(), "/x/a.md".into());
         assert_eq!(v.len(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Saving keeps a private file private and writes through a symlink.
+            let f = root.join("private.md");
+            fs::write(&f, "a").unwrap();
+            fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
+            write_text(r("private.md"), "b".into(), None).unwrap();
+            assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+            std::os::unix::fs::symlink(&f, root.join("link.md")).unwrap();
+            write_text(r("link.md"), "c".into(), None).unwrap();
+            assert!(fs::symlink_metadata(root.join("link.md")).unwrap().file_type().is_symlink());
+            assert_eq!(fs::read_to_string(&f).unwrap(), "c");
+        }
         assert!(looks_binary(&[0x4d, 0x5a, 0x90, 0x00]));
         assert!(!looks_binary("héllo\n".as_bytes()));
         let d = hex_dump(b"MZ\x90\x00hello world, this!");
