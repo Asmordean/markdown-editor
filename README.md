@@ -175,7 +175,7 @@ editors I use into a single application without going too far overboard.
   **Typewriter mode** keeps the line you're typing in the middle of the window.
 - **Tables you edit in place**: in Rendered mode, click a cell and type; the table stays drawn.
   Tab / Shift+Tab, the arrows and Enter move between cells, Ctrl+Enter adds a row, and Shift+Enter starts a
-  new line in the cell (Markdown writes it as `<br>`). The handles at
+  new line in the cell (Markdown writes it as `<br>`). Backspace twice in an empty row deletes it. The handles at
   the table's left and bottom edge belong to the row and column you're in: click one to add or delete,
   drag it to move (or Alt+Up / Down for rows, Alt+Shift+Left / Right for columns). The toolbar above
   the table aligns the column or shows the table's Markdown; Alt+T goes to it, and the arrow keys

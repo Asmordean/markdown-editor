@@ -5,7 +5,7 @@
 import { Annotation, EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { selectAll, standardKeymap } from '@codemirror/commands';
+import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { BR, docDir, docPath, livePreview, loadPicture, noPicture, startPressed } from './livepreview.js';
@@ -168,7 +168,7 @@ export function spannedTables(state) {
 
 // ---------------------------------------------------------------- the drawn table
 
-const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip'; // parts of a drawn table that handle their own events
+const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip, .cm-lp-hint'; // parts of a drawn table that handle their own events
 const htmlOf = new WeakMap(); // table element -> the HTML it shows
 
 const drawnAs = new WeakMap(); // cell -> the HTML it was drawn from; a missing picture may have been swapped since
@@ -354,6 +354,8 @@ const tableEditor = ViewPlugin.fromClass(class {
     this.queued = false;
     this.peek = false;   // a search hit in a table opens its cell without taking the focus
     this.gone = false;
+    this.held = false;   // Backspace is being held down
+    this.spent = false;  // the press that is held down has deleted a row
   }
 
   update(u) {
@@ -478,6 +480,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     c.inner.destroy();
     c.td.replaceChildren();
     drawnAs.delete(c.td);
+    c.hint?.remove();
     c.tools.remove();
     c.grips.remove();
     if (c.td.isConnected && htmlOf.has(c.dom)) paint(c.dom, htmlOf.get(c.dom));
@@ -528,6 +531,7 @@ const tableEditor = ViewPlugin.fromClass(class {
         drawSelection(), closeBrackets(), oneCell, breaks,
         wikiExtension(),
         EditorView.contentAttributes.of({ spellcheck: view.contentDOM.getAttribute('spellcheck') || 'false', 'aria-label': 'Table cell' }),
+        Prec.highest(EditorView.domEventHandlers({ keydown: (e) => this.backspaceHeld(e) })),
         Prec.high(keymap.of(this.keys())),
         keymap.of([...closeBracketsKeymap, ...standardKeymap]),
         Prec.lowest(EditorView.domEventHandlers({ keydown: (e) => this.otherKey(e) })),
@@ -650,7 +654,7 @@ const tableEditor = ViewPlugin.fromClass(class {
       { key: 'End', run: toLineEnd(false), shift: toLineEnd(true) },
       { key: 'Escape', run: () => this.leave(1) },
       // Never eat the bars around the cell.
-      { key: 'Backspace', run: first, shift: first }, { key: 'Mod-Backspace', run: first },
+      { key: 'Backspace', run: (v) => first(v) && this.emptyRow(), shift: first }, { key: 'Mod-Backspace', run: first },
       { key: 'Delete', run: last }, { key: 'Mod-Delete', run: last },
       // Once for the cell, twice for the whole note.
       { key: 'Mod-a', run: (v) => {
@@ -689,13 +693,49 @@ const tableEditor = ViewPlugin.fromClass(class {
     return true;
   }
 
-  deleteRow() {
+  deleteRow(up = false) {
     const { view } = this, doc = view.state.doc, c = this.cell;
     const t = tableAround(view.state, c.from);
     if (!t || c.row === 0 || t.rows.length < 3) return;
     const line = doc.lineAt(t.rows[c.row].from);
-    view.dispatch({ changes: { from: line.from - 1, to: line.to }, userEvent: 'delete' });
-    this.reopen(t.from, Math.min(c.row, t.rows.length - 2), c.col);
+    view.dispatch({ changes: { from: line.from - 1, to: line.to }, userEvent: 'delete', annotations: isolateHistory.of('full') });
+    if (up) this.reopen(t.from, c.row - 1, c.col, Infinity);
+    else this.reopen(t.from, Math.min(c.row, t.rows.length - 2), c.col);
+  }
+
+  /** Notes whether Backspace is held down. The rest of a press that deleted a row does nothing. */
+  backspaceHeld(e) {
+    this.held = e.key === 'Backspace' && e.repeat;
+    if (!this.held) this.spent = false;
+    return this.held && this.spent;
+  }
+
+  /** Backspace in an empty cell: in an empty row, one press asks and the next deletes the row. Holding it down does neither. */
+  emptyRow() {
+    const c = this.cell, t = tableAround(this.view.state, c.from);
+    if (this.held || !t || c.row === 0 || t.rows.length < 3 || t.rows[c.row].cells.some((x) => x.to > x.from)) return true;
+    if (c.hint) { this.spent = true; this.deleteRow(true); }
+    else c.hint = this.hint(c, 'Press Backspace again to delete this row');
+    return true;
+  }
+
+  /** A short message under the cell, until another key, a click or a few seconds. */
+  hint(c, text) {
+    const { dom, td } = c, el = document.createElement('div');
+    el.className = 'cm-lp-hint';
+    el.setAttribute('role', 'status');
+    el.textContent = text;
+    dom.append(el);
+    const o = dom.getBoundingClientRect(), a = td.getBoundingClientRect(), h = el.getBoundingClientRect(), s = this.view.scrollDOM.getBoundingClientRect();
+    const below = a.bottom + 5 + h.height < s.bottom;
+    el.style.left = `${Math.max(0, Math.min(a.left, s.right - h.width - 20) - o.left)}px`;
+    el.style.top = `${(below ? a.bottom + 5 : a.top - h.height - 5) - o.top}px`;
+    const stop = new AbortController(), on = { capture: true, signal: stop.signal };
+    const remove = () => { stop.abort(); clearTimeout(timer); el.remove(); if (c.hint?.el === el) c.hint = null; };
+    const timer = setTimeout(remove, 4000);
+    window.addEventListener('keydown', (e) => { if (e.key !== 'Backspace' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) remove(); }, on);
+    for (const type of ['mousedown', 'blur']) window.addEventListener(type, remove, on);
+    return { el, remove };
   }
 
   addCol(dir) {
@@ -982,6 +1022,10 @@ const theme = EditorView.theme({
   '.cm-lp-grip.fixed': { cursor: 'pointer' },
   '.cm-lp-grip:focus-visible, .cm-lp-tabletools button:focus-visible': { outline: '2px solid var(--ac)', outlineOffset: '1px' },
   '.cm-lp-grip:hover': { borderColor: 'var(--ac)', color: 'var(--ac)' },
+  '.cm-lp-hint': {
+    position: 'absolute', zIndex: '7', width: 'max-content', padding: '4px 9px', borderRadius: '6px', fontSize: '12.5px', lineHeight: '1.5', pointerEvents: 'none',
+    background: 'var(--pn)', color: 'var(--tx)', border: '1px solid var(--bd)', boxShadow: '0 4px 14px rgba(0,0,0,.25)'
+  },
   '.cm-lp-dragging, .cm-lp-dragging *': { cursor: 'grabbing !important' },
   '.cm-lp-dragging :is(td, th):not(.cm-lp-dragged)': { transition: 'transform .15s' },
   '.cm-lp-dragging .cm-lp-dragged': { position: 'relative', zIndex: '2', background: 'var(--ch)', boxShadow: '0 0 0 1px var(--ac)' },

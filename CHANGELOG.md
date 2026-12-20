@@ -20,6 +20,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   break.
 - Up and Down keep the caret's place across the line when they go to another table cell, or in or out of
   a table. It used to jump to the start or end of the cell.
+- Backspace in an empty table row offers to delete the row, and a second press does it. Holding Backspace
+  to clear text never deletes a row.
 - Alt+T in a table cell goes to the table's toolbar and handles. Alt+F10 still works, unless another
   program uses it.
 
