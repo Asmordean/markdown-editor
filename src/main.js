@@ -1264,6 +1264,7 @@ async function switchVault(dir) {
   await saveSettingsNow();
   await saveSessionNow();
   refreshSide();
+  NU.offerTemplateUpdate().catch((e) => console.warn('template update', e));
   return dir;
 }
 
@@ -2116,6 +2117,7 @@ async function start() {
   await restoreSession();
   restoring = false;
   saveSessionNow();
+  NU.offerTemplateUpdate().catch((e) => console.warn('template update', e));
   if (settings.checkUpdates) setTimeout(() => checkForUpdates(true), 5000);
 }
 

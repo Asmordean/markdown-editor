@@ -8,6 +8,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
 import { cardEditor } from './cardeditor.js';
+import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 md.use(mathPlugin);
@@ -234,7 +235,7 @@ export class CanvasView {
     P.readText(abs).then((t) => {
       const box = body.querySelector('.cv-fbody');
       if (!box) return;
-      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(t.slice(0, 20000));
+      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(withoutProperties(t.slice(0, 20000)));
       else { box.textContent = t.slice(0, 4000); box.classList.add('mono'); }
     }).catch((e) => {
       const box = body.querySelector('.cv-fbody');

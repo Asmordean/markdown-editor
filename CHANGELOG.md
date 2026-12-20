@@ -13,13 +13,16 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 ### Changed
 
 - Daily notes go into year and month folders, such as `Journal/2026/12/2026-12-20.md`. The folder
-  and name are now set at the top of the daily note template instead of in Preferences; an existing
-  template gets the lines added with your current folder. Notes you already have stay where they
-  are and are still found.
+  and name are now set at the top of the daily note template instead of in Preferences. Notes
+  you already have stay where they are and are still found.
+- The ready-made Meeting and Client note templates also set where their notes go. If you already
+  have the ready-made templates, ForgePad asks once whether to update them or keep your version.
 - New vaults use `Journal` for daily notes instead of `Daily`.
 
 ### Fixed
 
+- Properties at the top of a note (`key: value` lines between `---` lines) no longer show as a
+  heading, in the editor or the Outline, and are left out when printing and exporting.
 - A link to a day without a note, such as tomorrow, makes a proper daily note instead of a blank one.
 
 ### Security

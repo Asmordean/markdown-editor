@@ -320,6 +320,7 @@ the session lives in localStorage).
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
+| `src/frontmatter.js` | Properties at the top of a Markdown file |
 | `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |

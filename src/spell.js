@@ -19,7 +19,7 @@ const markCode = ViewPlugin.fromClass(class {
       syntaxTree(view.state).iterate({
         from, to,
         enter(n) {
-          if (n.name === 'FencedCode' || n.name === 'CodeBlock') {
+          if (n.name === 'FencedCode' || n.name === 'CodeBlock' || n.name === 'FrontMatter') {
             for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) ranges.push([doc.line(l).from, doc.line(l).from, noSpellLine]);
             return false;
           }

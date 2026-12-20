@@ -148,16 +148,75 @@ const EXAMPLES = {
   'Client note.md': '# {{title}}\n\n**Date:** {{date}}  \n**Visit:** \n\n## Subjective\n{{cursor}}\n\n## Objective\n\n## Assessment\n\n## Plan\n\n#client\n'
 };
 
-/** The settings block for daily notes: year and month folders inside the daily notes folder. */
-async function dailyBlock() {
+/**
+ * The lines that say where daily notes go: year and month folders inside the daily notes folder,
+ * or right in that folder (`flat`) for a template that doesn't have the lines.
+ */
+async function dailyBlock(flat = false) {
   const s = ctx.settings;
   // "Daily" was the default up to 1.4.2. Without such a folder, the new default is used.
   if (s.dailyFolder === 'Daily' && !(await P.exists(P.join(s.vault, 'Daily')))) { s.dailyFolder = 'Journal'; ctx.saveSettings?.(); }
   const parts = (s.dailyFormat || 'YYYY-MM-DD').split('/');
   const file = parts.pop();
   const base = (s.dailyFolder || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  const folder = [base, ...(parts.length ? parts : ['YYYY', 'MM']).map((x) => `{{date:${x}}}`)].filter(Boolean).join('/');
+  const folder = [base, ...(parts.length || flat ? parts : ['YYYY', 'MM']).map((x) => `{{date:${x}}}`)].filter(Boolean).join('/');
   return `---\nfolder: ${folder}\nfilename: {{date:${file}}}\n---\n`;
+}
+
+/** Where notes from the ready-made templates go, by template name. */
+const PLACES = {
+  'daily note': () => dailyBlock(),
+  meeting: () => '---\nfolder: Meetings/{{date:YYYY}}\nfilename: {{date:YYYY-MM-DD}} {{title}}\n---\n',
+  'client note': () => '---\nfolder: Clients\nfilename: {{title}} {{date:YYYY-MM-DD}}\n---\n'
+};
+
+/** Adds the folder and filename lines of `block` to a template, keeping everything in it. */
+function addPlace(src, block) {
+  const nl = src.includes('\r\n') ? '\r\n' : '\n';
+  const lines = block.split('\n').slice(1, 3).join(nl) + nl;
+  return BLOCK.test(src) ? src.replace(/^\uFEFF?---[ \t]*\r?\n/, (m) => m + lines) : '---' + nl + lines + '---' + nl + src.replace(/^\uFEFF/, '');
+}
+
+/**
+ * Templates from before 1.4.3 don't say where their notes go. Once per vault, offers to add
+ * that to the ready-made ones. Closing the question asks again at the next start.
+ */
+export async function offerTemplateUpdate() {
+  const s = ctx.settings, vault = s.vault;
+  if (!vault || s.templatePlacesAsked?.[vault] || !(await P.exists(templatesDir()))) return;
+  const old = [];
+  for (const t of await listTemplates()) {
+    const key = t.name.toLowerCase();
+    const place = key === (s.dailyTemplate || '').trim().toLowerCase() ? PLACES['daily note'] : PLACES[key];
+    if (!place || /\.canvas$/i.test(t.path)) continue;
+    const src = await P.readText(t.path), tpl = splitTemplate(src);
+    if (tpl.error || tpl.folder != null || tpl.filename != null) continue;
+    const block = await place();
+    const at = placeNote(splitTemplate(block), { title: 'Title' });
+    if (!at.error) old.push({ ...t, src, block, to: [...at.folders, at.name + (/\.\w+$/.exec(t.path) || ['.md'])[0]].join('/') });
+  }
+  const done = () => { (s.templatePlacesAsked ||= {})[vault] = true; ctx.saveSettings?.(); };
+  if (!old.length) { done(); return; }
+  const m = modal(`
+    <h2>Update your templates?</h2>
+    <p>Templates can now say where their notes are saved. <b>Update</b> adds two lines for that at the top of the ticked templates. Nothing else in them changes.</p>
+    ${old.map((t, i) => `<label class="chk"><input type="checkbox" data-i="${i}" checked> <span><b>${esc(t.name)}</b><br><span class="hint">New notes go to <code>${esc(t.to)}</code></span></span></label>`).join('')}
+    <p class="hint">With <b>Keep my version</b>, your templates work as before. You can add the lines later: Help in the Templates window (Settings menu) shows how.</p>
+    <div class="modal-actions"><button class="bt" id="tu-keep">Keep my version</button><button class="bt primary" id="tu-ok">Update</button></div>`);
+  m.el.querySelector('#tu-keep').onclick = () => { done(); m.close(); };
+  m.el.querySelector('#tu-ok').onclick = async () => {
+    const picked = old.filter((t, i) => m.el.querySelector(`[data-i="${i}"]`).checked);
+    m.close();
+    try {
+      for (const t of picked) {
+        // Synced or edited while the question was open: leave it alone.
+        if (await P.readText(t.path) === t.src) await P.writeText(t.path, addPlace(t.src, t.block));
+      }
+      done();
+      if (picked.length) ctx.flash(`Updated ${picked.length} template${picked.length === 1 ? '' : 's'}`);
+    } catch (e) { P.showError('The templates couldn’t be updated.\n\n' + e); }
+  };
+  m.el.querySelector('#tu-ok').focus();
 }
 
 // Templates live in the vault's hidden .template folder (#18): they sync with the
@@ -204,7 +263,7 @@ async function writeExamples() {
   await P.makeDir(dir);
   for (const [name, text] of Object.entries(EXAMPLES)) {
     const p = P.join(dir, name);
-    if (!(await P.exists(p))) await P.writeText(p, (name === 'Daily note.md' ? await dailyBlock() : '') + text);
+    if (!(await P.exists(p))) await P.writeText(p, await PLACES[name.replace('.md', '').toLowerCase()]() + text);
   }
 }
 
@@ -466,30 +525,16 @@ export async function insertTemplate() {
 // ---------------------------------------------------------------- daily notes
 
 /**
- * The daily note template: { path, folder, filename, body, error, dayName }. The first time, a
- * template from before 1.4.3 gets its folder and filename lines added.
+ * The daily note template: { path, folder, filename, body, error, dayName }. A template without
+ * folder and filename lines keeps daily notes together in the daily notes folder, as before 1.4.3.
  */
 async function dailyTemplate() {
   const s = ctx.settings;
-  const block = await dailyBlock();
   const want = (s.dailyTemplate || '').trim().toLowerCase();
   const t = want && (await listTemplates()).find((x) => x.name.toLowerCase() === want);
-  let src = t ? await P.readText(t.path) : '# {{date:dddd, MMMM D, YYYY}}\n\n{{cursor}}\n';
-  let tpl = splitTemplate(src);
-  const done = (s.dailyBlockAdded ||= {});
-  if (t && !done[s.vault]) {
-    if (!tpl.error && tpl.folder == null && tpl.filename == null) {
-      const nl = src.includes('\r\n') ? '\r\n' : '\n';
-      const lines = block.split('\n').slice(1, 3).join(nl) + nl;
-      src = BLOCK.test(src) ? src.replace(/^(\uFEFF?---[ \t]*\r?\n)/, (m) => m + lines) : '---' + nl + lines + '---' + nl + src;
-      await P.writeText(t.path, src);
-      tpl = splitTemplate(src);
-      ctx.flash('Added the folder and filename lines to the template ' + t.name);
-    }
-    done[s.vault] = true;
-    ctx.saveSettings?.();
-  }
-  const base = splitTemplate(block);
+  const src = t ? await P.readText(t.path) : '# {{date:dddd, MMMM D, YYYY}}\n\n{{cursor}}\n';
+  const tpl = splitTemplate(src);
+  const base = splitTemplate(await dailyBlock(!!t && tpl.folder == null && tpl.filename == null));
   const d = { ...tpl, path: t?.path || '', folder: tpl.folder ?? base.folder, filename: tpl.filename ?? base.filename };
   d.dayName = (date) => expand(d.filename, { date }).replace(/\.(md|markdown)$/i, '');
   return d;
