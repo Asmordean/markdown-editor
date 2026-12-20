@@ -11,11 +11,14 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 - Shift+Enter in a table cell starts a new line in that cell, where it used to go up a row. Markdown
   keeps a row on one line, so the file gets a `<br>`; in Rendered mode, tables now show that as a line
   break.
+- Up and Down keep the caret's place across the line when they go to another table cell, or in or out of
+  a table. It used to jump to the start or end of the cell.
 - Alt+T in a table cell goes to the table's toolbar and handles. Alt+F10 still works, unless another
   program uses it.
 
 ### Fixed
 
+- Up and Down from inline code in a table cell no longer go to the start or end of that cell first.
 - Pictures in tables are found from the note's folder, also when you're not editing their cell.
 - Web pictures in tables wait for a click when *Load images from the internet automatically* is off.
 - On Windows, pictures on your own computer no longer wait for a click when that is off.
