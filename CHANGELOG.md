@@ -8,6 +8,14 @@ Nothing yet.
 
 ## 1.4.6 (2026-12-20)
 
+### Added
+
+- Code blocks in Rendered mode have a header with their language and a Copy button. Click the
+  language to pick another from a list you can type to filter. (#25)
+- While you edit math or a Mermaid diagram in Rendered mode, a preview shows under the source and
+  follows your typing. A diagram keeps its last good drawing while the source has a mistake. Inline
+  `$…$` math shows a small preview above it. (#25)
+
 ## 1.4.5 (2026-12-20)
 
 ### Added
@@ -17,11 +25,6 @@ Nothing yet.
 - A box to make or edit a link, from the toolbar or with Ctrl+K. Hovering a link also offers Edit and
   Remove. Pasting a web address over selected text makes it a link. (#25)
 - Ctrl+Shift+X for strikethrough.
-- Code blocks in Rendered mode have a header with their language and a Copy button. Click the
-  language to pick another from a list you can type to filter. (#25)
-- While you edit math or a Mermaid diagram in Rendered mode, a preview shows under the source and
-  follows your typing. A diagram keeps its last good drawing while the source has a mistake. Inline
-  `$…$` math shows a small preview above it. (#25)
 
 ### Changed
 
