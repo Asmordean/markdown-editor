@@ -309,19 +309,36 @@ const toLineEnd = (select) => (v) => {
   return true;
 };
 
-/** Starts a new line in the cell. In code, an address or a picture <br> would be text, so there it goes after it. */
+/** The nearest place from here on where <br> is a line break: in code, an address or a picture it would be text. */
+function breakPlace(state, pos) {
+  const tree = ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
+  for (let x = tree.resolveInner(pos, 0); x; x = x.parent) {
+    const address = x.name === 'Link' && x.getChildren('LinkMark')[1]; // "](…)": past the link's text
+    if (pos > x.from && pos < x.to && (/^(InlineCode|Image|URL|Autolink)$/.test(x.name) || (address && pos > address.from))) pos = x.to;
+  }
+  return pos;
+}
+
+/** Starts a new line in the cell, in place of the selection. */
 function lineBreak(v) {
-  const { state } = v, text = state.doc.toString();
+  const { state } = v;
   let { from, to } = state.selection.main;
-  if (from === to) {
-    for (let x = syntaxTree(state).resolveInner(from, 0); x; x = x.parent) {
-      if (/^(InlineCode|Image|URL|LinkTitle|Autolink)$/.test(x.name) && from > x.from && from < x.to) from = to = (x.name !== 'Image' && x.parent?.name === 'Link' ? x.parent : x).to;
+  // With all of some code selected, its backticks go too: left empty they would take in the <br>.
+  if (from < to) {
+    for (let x = syntaxTree(state).resolveInner(from, 1); x; x = x.parent) {
+      if (x.name !== 'InlineCode' || to > x.to) continue;
+      const a = x.firstChild.to, b = x.lastChild.from;
+      if (from >= a && to <= b && !state.sliceDoc(a, from).trim() && !state.sliceDoc(to, b).trim()) ({ from, to } = x);
     }
   }
+  // What the place is in can change with the selection gone, so look then.
+  const cut = state.update({ changes: { from, to } }), text = cut.newDoc.toString();
+  let a = breakPlace(cut.state, cut.changes.mapPos(from)), b = a;
   // Spaces around a break don't show in the drawn table.
-  while (from > 0 && text[from - 1] === ' ') from--;
-  while (text[to] === ' ') to++;
-  v.dispatch({ changes: { from, to, insert: '<br>' }, selection: { anchor: from + 4 }, scrollIntoView: true, userEvent: 'input' });
+  while (a > 0 && text[a - 1] === ' ') a--;
+  while (text[b] === ' ') b++;
+  const put = cut.state.changes({ from: a, to: b, insert: '<br>' });
+  v.dispatch({ changes: cut.changes.compose(put), selection: { anchor: a + 4 }, scrollIntoView: true, userEvent: 'input' });
   return true;
 }
 
@@ -356,6 +373,9 @@ const tableEditor = ViewPlugin.fromClass(class {
     this.gone = false;
     this.held = false;   // Backspace is being held down
     this.spent = false;  // the press that is held down has deleted a row
+    // A web picture was loaded by clicking it elsewhere: the open cell may show it too.
+    this.redraw = () => this.cell?.inner.dispatch({});
+    window.addEventListener('fp-redraw', this.redraw);
   }
 
   update(u) {
@@ -368,7 +388,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.length) this.queue();
   }
 
-  destroy() { this.gone = true; this.close(); }
+  destroy() { this.gone = true; window.removeEventListener('fp-redraw', this.redraw); this.close(); }
 
   queue() {
     if (this.queued) return;
