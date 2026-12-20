@@ -956,6 +956,45 @@ function renderTabs() {
   tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPaneB();
 }
+// The tab strip's own scroll bar, below the tabs (#21).
+const tabsSb = $('tabs-sb'), tabsThumb = tabsSb.querySelector('.tabs-sb-thumb');
+function paintTabsBar() {
+  const { scrollWidth: sw, clientWidth: cw, scrollLeft: sl } = tabsEl;
+  tabsSb.hidden = sw <= cw + 1;
+  if (tabsSb.hidden) return;
+  const w = Math.max(30, cw * cw / sw);
+  tabsThumb.style.width = w + 'px';
+  tabsThumb.style.left = (sw > cw ? sl / (sw - cw) * (cw - w) : 0) + 'px';
+}
+tabsEl.addEventListener('scroll', paintTabsBar);
+new ResizeObserver(paintTabsBar).observe(tabsEl);
+new MutationObserver(paintTabsBar).observe(tabsEl, { childList: true });
+// A plain mouse wheel over the tabs scrolls them sideways.
+tabsEl.addEventListener('wheel', (e) => {
+  if (tabsEl.scrollWidth <= tabsEl.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  tabsEl.scrollLeft += e.deltaY;
+}, { passive: false });
+tabsSb.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  const cw = tabsEl.clientWidth, sw = tabsEl.scrollWidth, w = tabsThumb.offsetWidth;
+  const ratio = (sw - cw) / Math.max(1, cw - w);
+  if (e.target !== tabsThumb) {
+    // A click on the track pages toward it.
+    const r = tabsThumb.getBoundingClientRect();
+    tabsEl.scrollLeft += (e.clientX < r.left ? -1 : 1) * cw * 0.9;
+    return;
+  }
+  const x0 = e.clientX, s0 = tabsEl.scrollLeft;
+  tabsSb.classList.add('drag');
+  tabsSb.setPointerCapture(e.pointerId);
+  const move = (ev) => { tabsEl.scrollLeft = s0 + (ev.clientX - x0) * ratio; };
+  const up = () => { tabsSb.classList.remove('drag'); tabsSb.removeEventListener('pointermove', move); tabsSb.removeEventListener('pointerup', up); tabsSb.removeEventListener('pointercancel', up); };
+  tabsSb.addEventListener('pointermove', move);
+  tabsSb.addEventListener('pointerup', up);
+  tabsSb.addEventListener('pointercancel', up);
+});
+
 tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); });
 
 function refreshTitle() {
