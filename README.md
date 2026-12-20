@@ -189,9 +189,13 @@ editors I use into a single application without going too far overboard.
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
-  drawn with KaTeX in Rendered mode, print, PDF and HTML export.
+  drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
+  shows under it (or above it, for inline math) and follows your typing.
 - **Diagrams**: a ```` ```mermaid ```` code block is drawn as a flowchart, sequence diagram,
-  Gantt chart and so on ([Mermaid](https://mermaid.js.org) syntax). Click it to edit the source.
+  Gantt chart and so on ([Mermaid](https://mermaid.js.org) syntax). Click it to edit the source; the
+  drawing shows under it while you type, and keeps the last good one while the source has a mistake.
+- **Code blocks** in Rendered mode have a header: click the language to pick another (type to filter),
+  and Copy puts the code on the clipboard without the fences.
 - **Export as Word (.docx)** (File menu): headings, lists, task boxes, tables, links, code,
   local pictures and Mermaid diagrams (as pictures). Math goes in as its TeX text.
 

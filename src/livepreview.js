@@ -10,6 +10,7 @@ import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
+import { CodeHeader, LivePreview, codeBlocks, fenceInfo } from './codeblock.js';
 import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
@@ -514,6 +515,14 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
               return false;
             }
           }
+          if (name === 'FencedCode' && show && b > a) {
+            // Being edited: the drawing shows under its source and follows it.
+            const info = fenceInfo(doc.line(a).text);
+            if ((info === 'mermaid' || info === 'math') && /^\s*(```|~~~)/.test(doc.line(b).text)) {
+              const body = doc.sliceString(doc.line(a + 1).from, doc.line(b).from).replace(/\n$/, '');
+              add(doc.line(b).to, doc.line(b).to, Decoration.widget({ widget: new LivePreview(info, info === 'math' ? body.trim() : body, document.documentElement.dataset.theme || ''), block: true, side: 1 }));
+            }
+          }
           for (let l = a; l <= b; l++) {
             const ln = doc.line(l);
             const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text)));
@@ -521,8 +530,15 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             if (l === a) cls += ' cm-lp-pre-first';
             if (l === b) cls += ' cm-lp-pre-last';
             const raw = carets ? active.has(l) : show; // a fence shows when the caret is on it
-            if (fence && !raw) cls += ' cm-lp-fence';
+            // The opening fence becomes a header: the language (click to change it) and Copy.
+            const head = fence && !raw && l === a;
+            if (head) cls += ' cm-lp-codeline';
+            else if (fence && !raw) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
+            if (head) {
+              const ind = /^\s*/.exec(ln.text)[0].length;
+              add(ln.from + ind, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text)) }));
+            }
             if (fence && raw && ln.to > ln.from) add(ln.from, ln.to, syn);
           }
           return false;
@@ -581,6 +597,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
               const s2 = endLn.from + endLn.text.lastIndexOf('$$');
               if (s2 > s1) addX(s2, s2 + 2, syn);
               addX(ln.from, endLn.to, mark('cm-lp-mathsrc'));
+              addX(endLn.to, endLn.to, Decoration.widget({ widget: new LivePreview('math', src, ''), block: true, side: 1 }));
             } else addX(ln.from, endLn.to, Decoration.replace({ widget: new MathWidget(src, true), block: true }));
             l = e;
             continue;
@@ -785,5 +802,5 @@ const theme = EditorView.theme({
 });
 
 export function livePreview({ tables = false } = {}) {
-  return [tables ? tableEditing() : [], listKeys, field, pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
+  return [tables ? tableEditing() : [], listKeys, field, codeBlocks(), pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
 }
