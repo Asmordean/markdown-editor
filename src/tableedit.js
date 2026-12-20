@@ -3,12 +3,12 @@
 // every edit in the cell becomes an edit of just those characters in the main editor, whose
 // caret follows along, so undo, menus, search and the other pane work as usual.
 import { Annotation, EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { docDir, docPath, livePreview, loadPicture, noPicture, startPressed } from './livepreview.js';
+import { BR, docDir, docPath, livePreview, loadPicture, noPicture, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { highlight } from './editor.js';
 
@@ -254,6 +254,74 @@ const oneCell = EditorState.transactionFilter.of((tr) => {
   return changes.length ? [tr, { changes, sequential: true }] : tr;
 });
 
+class Break extends WidgetType {
+  eq() { return true; }
+  toDOM() { return document.createElement('br'); }
+}
+/** Holds the empty line after a break that ends the cell, so the caret can be drawn on it. */
+class LastLine extends WidgetType {
+  eq() { return true; }
+  toDOM() { const s = document.createElement('span'); s.textContent = '\u200b'; return s; }
+}
+/** Draws <br> as a line break. The caret steps over it and Backspace deletes it as one character. */
+const breaks = StateField.define({
+  create: findBreaks,
+  update: (v, tr) => (tr.docChanged ? findBreaks(tr.state) : v),
+  provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((v) => v.state.field(f)), EditorState.transactionFilter.of(lineEnds)]
+});
+function findBreaks(state) {
+  const out = [];
+  (ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state)).iterate({ enter: (n) => {
+    if (n.name === 'HTMLTag' && BR.test(state.sliceDoc(n.from, n.to))) out.push(Decoration.replace({ widget: new Break() }).range(n.from, n.to));
+  } });
+  const end = state.doc.length;
+  if (out.length && out[out.length - 1].to === end) out.push(Decoration.widget({ widget: new LastLine(), side: 1 }).range(end));
+  return Decoration.set(out);
+}
+/** The break that starts (or with `end`, ends) at this position. */
+function breakAt(state, pos, end = false) {
+  let hit = null;
+  state.field(breaks).between(pos, pos, (from, to) => { if (from < to && (end ? to : from) === pos) hit = { from, to }; });
+  return hit;
+}
+/** A caret sent to the end of a line by a click, Up or Down stops before the break, not after it. */
+function lineEnds(tr) {
+  const m = tr.newSelection.main;
+  if (!tr.selection || tr.docChanged || !m.empty || m.assoc >= 0) return tr;
+  const b = breakAt(tr.startState, m.head, true);
+  if (!b) return tr;
+  const past = tr.startState.selection.main.head === b.from; // Right: over the break
+  return [tr, { selection: EditorSelection.cursor(past ? b.to : b.from, 1, undefined, m.goalColumn), sequential: true }];
+}
+/** End, and Shift+End: to the break that ends this line. */
+const toLineEnd = (select) => (v) => {
+  const m = v.state.selection.main;
+  let head = m.head;
+  if (!breakAt(v.state, head)) {
+    head = v.moveToLineBoundary(m, true).head;
+    const b = breakAt(v.state, head, true);
+    if (b && b.from >= m.head) head = b.from;
+  }
+  v.dispatch({ selection: select ? EditorSelection.range(m.anchor, head) : EditorSelection.cursor(head, breakAt(v.state, head) ? 1 : -1), scrollIntoView: true, userEvent: 'select' });
+  return true;
+};
+
+/** Starts a new line in the cell. In code, an address or a picture <br> would be text, so there it goes after it. */
+function lineBreak(v) {
+  const { state } = v, text = state.doc.toString();
+  let { from, to } = state.selection.main;
+  if (from === to) {
+    for (let x = syntaxTree(state).resolveInner(from, 0); x; x = x.parent) {
+      if (/^(InlineCode|Image|URL|LinkTitle|Autolink)$/.test(x.name) && from > x.from && from < x.to) from = to = (x.name !== 'Image' && x.parent?.name === 'Link' ? x.parent : x).to;
+    }
+  }
+  // Spaces around a break don't show in the drawn table.
+  while (from > 0 && text[from - 1] === ' ') from--;
+  while (text[to] === ' ') to++;
+  v.dispatch({ changes: { from, to, insert: '<br>' }, selection: { anchor: from + 4 }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
 const ICONS = {
   l: '<path d="M4 6h16M4 12h10M4 18h13"/>', c: '<path d="M4 6h16M7 12h10M5.5 18h13"/>', r: '<path d="M4 6h16M10 12h10M7 18h13"/>',
   source: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>'
@@ -437,7 +505,7 @@ const tableEditor = ViewPlugin.fromClass(class {
         cellMode.of(true), startPressed.of(pressed),
         docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
-        drawSelection(), closeBrackets(), oneCell,
+        drawSelection(), closeBrackets(), oneCell, breaks,
         wikiExtension(),
         EditorView.contentAttributes.of({ spellcheck: view.contentDOM.getAttribute('spellcheck') || 'false', 'aria-label': 'Table cell' }),
         Prec.high(keymap.of(this.keys())),
@@ -539,7 +607,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     };
     return [
       { key: 'Tab', run: () => this.tab(1), shift: () => this.tab(-1) },
-      { key: 'Enter', run: () => (this.isLast() ? this.leave(1, true) : this.go(this.cell.row + 1, this.cell.col, 'end')), shift: () => this.go(this.cell.row - 1, this.cell.col, 'end') },
+      { key: 'Enter', run: () => (this.isLast() ? this.leave(1, true) : this.go(this.cell.row + 1, this.cell.col, 'end')), shift: lineBreak },
       { key: 'Mod-Enter', run: () => this.addRow(1) }, // in a link, wiki.js follows it first
       { key: 'ArrowUp', run: upDown(-1) }, { key: 'ArrowDown', run: upDown(1) },
       { key: 'ArrowLeft', run: side(-1) }, { key: 'ArrowRight', run: side(1) },
@@ -547,6 +615,7 @@ const tableEditor = ViewPlugin.fromClass(class {
       { key: 'Alt-Shift-ArrowLeft', run: () => this.moveBy('col', -1) }, { key: 'Alt-Shift-ArrowRight', run: () => this.moveBy('col', 1) },
       // Alt+F10 is the usual key for an editor's toolbar, but graphics drivers take it on many computers.
       ...['Alt-t', 'Alt-F10'].map((key) => ({ key, run: () => { this.controls()[0].focus(); return true; } })),
+      { key: 'End', run: toLineEnd(false), shift: toLineEnd(true) },
       { key: 'Escape', run: () => this.leave(1) },
       // Never eat the bars around the cell.
       { key: 'Backspace', run: first, shift: first }, { key: 'Mod-Backspace', run: first },

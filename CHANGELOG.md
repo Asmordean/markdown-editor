@@ -15,6 +15,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   change nothing or turn the item into plain text.
 - A picture that can't be found shows the address from the note, such as `[image not found: cat.png]`,
   instead of a long internal one. Hover it to see where ForgePad looked.
+- Shift+Enter in a table cell starts a new line in that cell, where it used to go up a row. Markdown
+  keeps a row on one line, so the file gets a `<br>`; in Rendered mode, tables now show that as a line
+  break.
 - Alt+T in a table cell goes to the table's toolbar and handles. Alt+F10 still works, unless another
   program uses it.
 
