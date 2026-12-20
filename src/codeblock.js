@@ -53,6 +53,9 @@ export function matchChoices(query) {
 
 /** The fenced block around `pos`: its opening and closing lines, and whether it has a closing fence. */
 function blockAt(state, pos) {
+  // A header covers the fence's indent too, and in a list the block starts after that indent.
+  const ln = state.doc.lineAt(pos);
+  pos = Math.max(pos, ln.from + /^[ \t]*/.exec(ln.text)[0].length);
   for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) {
     if (n.name !== 'FencedCode') continue;
     const first = state.doc.lineAt(n.from), last = state.doc.lineAt(n.to);

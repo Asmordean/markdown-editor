@@ -523,9 +523,15 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
               add(doc.line(b).to, doc.line(b).to, Decoration.widget({ widget: new LivePreview(info, info === 'math' ? body.trim() : body, document.documentElement.dataset.theme || ''), block: true, side: 1 }));
             }
           }
+          // Inside a list item: in line with the item's text, without the indent the Markdown needs.
+          const item = n.node.parent?.name === 'ListItem' && itemHang.has(n.node.parent.from) ? n.node.parent : null;
+          const nest = item ? Decoration.line({ attributes: { style: `margin-left:calc(6px + ${itemHang.get(item.from)} * var(--rd-size, 15.5px))` } }) : null;
+          const cut = item ? /^[ \t]*/.exec(doc.line(a).text)[0].length : 0;
           for (let l = a; l <= b; l++) {
             const ln = doc.line(l);
             const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text)));
+            const ws = nest ? Math.min(cut, /^[ \t]*/.exec(ln.text)[0].length) : 0;
+            if (nest) add(ln.from, ln.from, nest);
             let cls = 'cm-lp-pre';
             if (l === a) cls += ' cm-lp-pre-first';
             if (l === b) cls += ' cm-lp-pre-last';
@@ -539,12 +545,11 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             else if (foot) cls += ' cm-lp-fenceend';
             else if (fence && !raw) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
-            if (head) {
-              const ind = /^\s*/.exec(ln.text)[0].length;
-              add(ln.from + ind, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text, false)) }));
-            }
+            // The header covers the fence's indent too, or the bar wraps under the spaces.
+            if (head) add(ln.from, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text, false)) }));
             if (foot && ln.to > ln.from) add(ln.from, ln.to, Decoration.replace({}));
-            if (fence && raw && ln.to > ln.from) add(ln.from, ln.to, syn);
+            if (ws && !head && !foot) add(ln.from, ln.from + ws, hide);
+            if (fence && raw && ln.to > ln.from + ws) add(ln.from + ws, ln.to, syn);
           }
           return false;
         }
