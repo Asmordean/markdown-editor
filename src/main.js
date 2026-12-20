@@ -919,7 +919,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }

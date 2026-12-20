@@ -66,6 +66,18 @@ md.renderer.rules.image = (tokens, idx, options, env) => {
   return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}" data-src="${esc(src)}">`;
 };
 
+// A table cell can only hold a line break as <br>. (Other HTML in a note stays text.)
+export const BR = /^<br\s*\/?>$/i;
+md.inline.ruler.before('autolink', 'br', (state, silent) => {
+  const m = /^<br\s*\/?>/i.exec(state.src.slice(state.pos, state.pos + 12));
+  if (!m) return false;
+  state.pos += m[0].length;
+  // Browsers leave out a break that ends a cell: a second one shows the empty line it starts.
+  if (!silent) { state.push('hardbreak', 'br', 0); if (state.pos >= state.posMax) state.push('hardbreak', 'br', 0); }
+  return true;
+});
+md.renderer.rules.hardbreak = () => '<br>'; // the line feed after it would show as another line
+
 // Widgets look up their position from the DOM when clicked: decorations are mapped
 // through edits rather than rebuilt, so a position stored at creation would go stale.
 /** Clicking a drawn formula or diagram puts the caret in its source. */
