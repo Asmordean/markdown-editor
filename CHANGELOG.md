@@ -6,6 +6,13 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
+- In Rendered mode, Markdown symbols show only for the bold text, link, code or other markup the
+  caret is in, not for the whole line. Bullets, task boxes and quotes stay drawn while you type in
+  them, and pictures stay visible while you edit their link. Text no longer moves while you click or
+  drag to select. Preferences › *Stay rendered while editing* turns this off. (#25)
+- In Rendered mode, Tab puts a list item under the one above it and Shift+Tab moves it back out, one
+  level at a time. Its sub-items go along and numbers stay in order. Tab no longer adds spaces that
+  change nothing or turn the item into plain text.
 - A picture that can't be found shows the address from the note, such as `[image not found: cat.png]`,
   instead of a long internal one. Hover it to see where ForgePad looked.
 - Shift+Enter in a table cell starts a new line in that cell, where it used to go up a row. Markdown

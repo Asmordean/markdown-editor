@@ -1,15 +1,16 @@
 // Typora-style "Rendered" mode: the document stays plain Markdown in CodeMirror,
 // but markup is hidden and styled everywhere except the lines you're editing.
 // Tables, rules, images and task boxes become widgets until the cursor enters them.
-import { StateField, RangeSetBuilder, Facet } from '@codemirror/state';
-import { EditorView, Decoration, WidgetType } from '@codemirror/view';
+import { StateField, StateEffect, RangeSetBuilder, Facet } from '@codemirror/state';
+import { EditorView, ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import MarkdownIt from 'markdown-it';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
+import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
-import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing } from './tableedit.js';
+import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
@@ -210,6 +211,8 @@ export const remoteImagesOK = () => remoteOK;
 
 /** Stay rendered while editing (#25), or show a table's Markdown when the caret enters it. */
 export function setStayRendered(on) { setTablesInPlace(on); remoteGen++; }
+/** Do Markdown symbols show only where the caret is (true), or on its whole line? */
+export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(state);
 
 class Img extends WidgetType {
   /** `src` is the address in the note. Only that tells a web picture from a file: on Windows, files are served over http too. */
@@ -279,17 +282,54 @@ function activeLines(state) {
   return active;
 }
 
+/** The mouse button went down (true) or up (false) in the text. */
+const press = StateEffect.define();
+/** For an editor that opens under a mouse button that is already down. */
+export const startPressed = Facet.define({ combine: (v) => v.some(Boolean) });
+
+/**
+ * What to show as Markdown: { active: line numbers, carets: positions or null, spans: tables (see
+ * spannedTables), held }.
+ * With `carets`, only the markup a caret touches shows; otherwise all of the active lines do.
+ * While the mouse button is down nothing changes, so the text can't move away under the pointer.
+ */
+function reveal(state, v, tr) {
+  if (!stayRendered(state)) return { active: activeLines(state), carets: null, spans: [], held: false };
+  let held = v ? v.held : state.facet(startPressed);
+  if (tr) {
+    if (tr.docChanged || (tr.selection && !tr.isUserEvent('select.pointer'))) held = false;
+    for (const e of tr.effects) if (e.is(press)) held = e.value;
+  }
+  if (held) return v?.carets ? { active: v.active, carets: v.carets, spans: v.spans, held } : { active: new Set(), carets: [], spans: [], held };
+  const carets = state.selection.ranges.map((r) => r.head);
+  return { active: new Set(carets.map((p) => state.doc.lineAt(p).number)), carets, spans: spannedTables(state), held };
+}
+
+const pressing = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.up = () => { if (view.state.field(field, false)?.held) view.dispatch({ effects: press.of(false) }); };
+    for (const t of ['mouseup', 'dragend', 'blur']) window.addEventListener(t, this.up);
+  }
+  destroy() { for (const t of ['mouseup', 'dragend', 'blur']) window.removeEventListener(t, this.up); }
+}, {
+  eventObservers: {
+    mousedown(e, view) { if (e.button === 0 && stayRendered(view.state)) view.dispatch({ effects: press.of(true) }); }
+  }
+});
+
 /**
  * Decorations for the whole document, or (with `ranges`) only for the top-level
  * blocks that start inside those ranges. Returns an unsorted array of ranges.
  */
-function collect(state, tree, active, ranges = null) {
+function collect(state, tree, { active, carets, spans }, ranges = null) {
   const doc = state.doc;
   const dir = state.facet(docDir);
-  const spanned = spannedTables(state);
-  // In a table cell only the markup the caret is in shows; elsewhere, all of the caret's line.
   const cell = state.facet(cellMode);
-  const isActive = (pos, node) => (cell ? state.selection.ranges.some((r) => r.from <= node.to && r.to >= node.from) : active.has(doc.lineAt(pos).number));
+  const lineActive = (pos) => active.has(doc.lineAt(pos).number);
+  /** Does this piece of markup show? When a caret touches it, or is on its line (see reveal). */
+  const shows = (from, to) => (carets ? carets.some((p) => p >= from && p <= to) : lineActive(from));
+  /** The same for what starts a line ("- ", "> "): not with the caret right after it, where the text begins. */
+  const prefixShows = (from, to) => (carets ? carets.some((p) => p >= from && (p < to || (p === to && !/\s/.test(doc.sliceString(to - 1, to))))) : lineActive(from));
   const blockActive = (from, to) => {
     const a = doc.lineAt(from).number, b = doc.lineAt(to).number;
     for (let n = a; n <= b; n++) if (active.has(n)) return true;
@@ -321,20 +361,20 @@ function collect(state, tree, active, ranges = null) {
       }
       switch (name) {
         case 'HeaderMark': {
-          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
-          const parent = n.node.parent?.name || '';
-          if (parent.startsWith('SetextHeading')) { add(doc.lineAt(n.from).from, doc.lineAt(n.from).from, line('cm-lp-faint')); return; }
           let end = n.to;
           if (doc.sliceString(end, end + 1) === ' ') end++;
+          if (shows(n.from, end)) { add(n.from, n.to, syn); return; }
+          const parent = n.node.parent?.name || '';
+          if (parent.startsWith('SetextHeading')) { add(doc.lineAt(n.from).from, doc.lineAt(n.from).from, line('cm-lp-faint')); return; }
           add(n.from, end, hide);
           return;
         }
         case 'EmphasisMark': case 'StrikethroughMark':
-          add(n.from, n.to, isActive(n.from, n.node.parent) ? syn : hide);
+          add(n.from, n.to, shows(n.node.parent.from, n.node.parent.to) ? syn : hide);
           return;
         case 'CodeMark': {
           const p = n.node.parent?.name;
-          if (p === 'InlineCode') add(n.from, n.to, isActive(n.from, n.node.parent) ? syn : hide);
+          if (p === 'InlineCode') add(n.from, n.to, shows(n.node.parent.from, n.node.parent.to) ? syn : hide);
           return;
         }
         case 'StrongEmphasis': add(n.from, n.to, mark('cm-lp-strong')); return;
@@ -344,7 +384,7 @@ function collect(state, tree, active, ranges = null) {
         case 'Link': {
           // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
           if (doc.sliceString(n.from - 1, n.from) === '[' && doc.sliceString(n.to, n.to + 1) === ']') return false;
-          if (isActive(n.from, n)) { markup(n); return; }
+          if (shows(n.from, n.to)) { markup(n); return; }
           const marks = [], url = [];
           for (let c = n.node.firstChild; c; c = c.nextSibling) {
             if (c.name === 'LinkMark') marks.push(c);
@@ -358,13 +398,17 @@ function collect(state, tree, active, ranges = null) {
           return false;
         }
         case 'Escape':
-          if (cell && !isActive(n.from, n)) add(n.from, n.from + 1, hide); // \| is how a cell holds a |
+          if (cell && !shows(n.from, n.to)) add(n.from, n.from + 1, hide); // \| is how a cell holds a |
           return;
         case 'Image': {
-          if (isActive(n.from, n)) { markup(n); return; }
-          const text = doc.sliceString(n.from, n.to);
-          const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(text);
-          if (im) add(n.from, n.to, Decoration.replace({ widget: new Img(im[2], im[1], dir) }));
+          const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(doc.sliceString(n.from, n.to));
+          const img = im && new Img(im[2], im[1], dir);
+          if (shows(n.from, n.to)) {
+            markup(n);
+            if (img && carets) add(n.to, n.to, Decoration.widget({ widget: img, side: 1 })); // the picture stays, after its Markdown
+            return;
+          }
+          if (img) add(n.from, n.to, Decoration.replace({ widget: img }));
           return false;
         }
         case 'Blockquote': {
@@ -372,9 +416,9 @@ function collect(state, tree, active, ranges = null) {
           return;
         }
         case 'QuoteMark': {
-          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           let end = n.to;
           if (doc.sliceString(end, end + 1) === ' ') end++;
+          if (prefixShows(n.from, end)) { add(n.from, n.to, syn); return; }
           add(n.from, end, hide);
           return;
         }
@@ -407,7 +451,7 @@ function collect(state, tree, active, ranges = null) {
           const em = depth * LEVEL_EM + markerEm(kind, label, chars);
           itemHang.set(n.from, em);
           add(ln.from, ln.from, hang(em, true));
-          if (isActive(n.from)) {
+          if (prefixShows(ln.from, end)) {
             // Being edited: the raw "- [ ] " shows, in a box as wide as the drawn one.
             add(ln.from, end, Decoration.mark({ class: 'cm-lp-rawprefix', attributes: { style: `min-width:${em}em` } }));
             return;
@@ -428,13 +472,13 @@ function collect(state, tree, active, ranges = null) {
             const L = doc.line(l);
             add(L.from, L.from, hang(em, false));
             const ws = /^[ \t]*/.exec(L.text)[0].length;
-            if (ws && !active.has(l)) add(L.from, L.from + ws, hide);
+            if (ws && !prefixShows(L.from, L.from + ws)) add(L.from, L.from + ws, hide);
           }
           return;
         }
         case 'ListMark': {
           if (prefixed.has(n.from)) return;
-          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
+          if (prefixShows(n.from, n.to + (doc.sliceString(n.to, n.to + 1) === ' ' ? 1 : 0))) { add(n.from, n.to, syn); return; }
           if (n.node.parent?.parent?.name === 'BulletList') {
             const task = n.node.nextSibling?.name === 'Task';
             let end = n.to;
@@ -445,7 +489,7 @@ function collect(state, tree, active, ranges = null) {
         }
         case 'TaskMarker': {
           if (prefixed.has(n.from)) return;
-          if (isActive(n.from)) { add(n.from, n.to, syn); return; }
+          if (shows(n.from, n.to)) { add(n.from, n.to, syn); return; }
           const checked = /x/i.test(doc.sliceString(n.from, n.to));
           add(n.from, n.to, Decoration.replace({ widget: new Task(checked) }));
           if (checked) {
@@ -455,7 +499,7 @@ function collect(state, tree, active, ranges = null) {
           return;
         }
         case 'HorizontalRule':
-          add(n.from, n.to, isActive(n.from) ? syn : Decoration.replace({ widget: new Rule() }));
+          add(n.from, n.to, shows(n.from, n.to) ? syn : Decoration.replace({ widget: new Rule() }));
           return;
         case 'FencedCode': case 'CodeBlock': {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number;
@@ -476,15 +520,16 @@ function collect(state, tree, active, ranges = null) {
             let cls = 'cm-lp-pre';
             if (l === a) cls += ' cm-lp-pre-first';
             if (l === b) cls += ' cm-lp-pre-last';
-            if (fence && !show) cls += ' cm-lp-fence';
+            const raw = carets ? active.has(l) : show; // a fence shows when the caret is on it
+            if (fence && !raw) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
-            if (fence && show && ln.to > ln.from) add(ln.from, ln.to, syn);
+            if (fence && raw && ln.to > ln.from) add(ln.from, ln.to, syn);
           }
           return false;
         }
         case 'Table': {
           const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
-          if (spanned.includes(from) || (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to))) {
+          if (spans.includes(from) || (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to))) {
             for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) {
               const ln = doc.line(l);
               add(ln.from, ln.from, line('cm-lp-tablesrc'));
@@ -541,23 +586,21 @@ function collect(state, tree, active, ranges = null) {
             continue;
           }
         }
-        const act = active.has(l);
         for (const m of ln.text.matchAll(INLINE_MATH)) {
           const a = ln.from + m.index, b = a + m[0].length;
           if (inCode(a + 1)) continue;
           covered.push({ from: a, to: b });
-          if (act) { addX(a, a + 1, syn); addX(b - 1, b, syn); addX(a + 1, b - 1, mark('cm-lp-mathsrc')); }
+          if (shows(a, b)) { addX(a, a + 1, syn); addX(b - 1, b, syn); addX(a + 1, b - 1, mark('cm-lp-mathsrc')); }
           else addX(a, b, Decoration.replace({ widget: new MathWidget(m[1], false) }));
         }
       }
       if (ln.text.indexOf('[[') < 0 && ln.text.indexOf('#') < 0) continue;
-      const act = active.has(l);
       for (const m of ln.text.matchAll(WIKI_RE)) {
         const a = ln.from + m.index, b = a + m[0].length;
         if (inCode(a + 2)) continue;
         const w = splitWiki(m[1]);
         const missing = w.target && !notes.resolve(w.target, state.facet(docPath)) ? ' cm-lp-missing' : '';
-        if (act) {
+        if (shows(a, b)) {
           add(a, a + 2, syn); add(b - 2, b, syn);
           add(a + 2, b - 2, mark('cm-lp-wikisrc' + missing));
           continue;
@@ -620,10 +663,9 @@ function expand(rs, tops, doc) {
   }));
 }
 
-function full(state) {
+function full(state, r = reveal(state)) {
   const tree = getTree(state);
-  const active = activeLines(state);
-  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen, spans: String(spannedTables(state)) };
+  return { decos: toSet(collect(state, tree, r)), tree, ...r, tops: topBlocks(tree), gen: remoteGen };
 }
 
 const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to: l.to }; };
@@ -634,22 +676,22 @@ const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to
  * edit changed how the rest of the document parses (say an unclosed code fence).
  */
 function update(v, tr) {
-  const state = tr.state;
-  if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state);
-  if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state);
-  const spans = String(spannedTables(state));
-  if (spans || v.spans) { if (tr.docChanged || spans !== v.spans) return full(state); }
+  const state = tr.state, r = reveal(state, v, tr), { active, carets } = r;
+  if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state, r);
+  if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state, r);
+  if (r.spans.length || v.spans.length) { if (tr.docChanged || String(r.spans) !== String(v.spans)) return full(state, r); }
   const tree = getTree(state);
-  if (!tr.docChanged && tree !== v.tree) return full(state);
-  const active = activeLines(state);
+  if (!tr.docChanged && tree !== v.tree) return full(state, r);
+  // Within a line, moving the caret changes which of its symbols show.
+  const moved = !!carets && String(carets) !== String(v.carets);
   const doc = state.doc;
   const ranges = [];
-  for (const n of active) if (!v.active.has(n) || tr.docChanged) ranges.push(lineRange(doc, n));
+  for (const n of active) if (!v.active.has(n) || tr.docChanged || moved) ranges.push(lineRange(doc, n));
   if (!tr.docChanged) {
-    for (const n of v.active) if (!active.has(n) && n <= doc.lines) ranges.push(lineRange(doc, n));
-    if (!ranges.length) return { ...v, active };
+    for (const n of v.active) if ((!active.has(n) || moved) && n <= doc.lines) ranges.push(lineRange(doc, n));
+    if (!ranges.length) return { ...v, ...r };
     const rs = expand(merge(ranges), v.tops, doc);
-    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen, spans };
+    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, r, rs), sort: true }), tree, ...r, tops: v.tops, gen: v.gen };
   }
   const ch = tr.changes;
   const tops = topBlocks(tree);
@@ -666,13 +708,13 @@ function update(v, tr) {
   rs = expand(rs, mapped, doc);
   const outside = (b) => !rs.some((r) => b.from <= r.to && b.to >= r.from);
   const a = tops.filter(outside), b = mapped.filter(outside);
-  if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state);
-  const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true });
-  return { decos, tree, active, tops, gen: v.gen, spans };
+  if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state, r);
+  const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, r, rs), sort: true });
+  return { decos, tree, ...r, tops, gen: v.gen };
 }
 
 const field = StateField.define({
-  create: full,
+  create: (state) => full(state),
   update,
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos)
 });
@@ -740,5 +782,5 @@ const theme = EditorView.theme({
 });
 
 export function livePreview({ tables = false } = {}) {
-  return [tables ? tableEditing() : [], field, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
+  return [tables ? tableEditing() : [], listKeys, field, pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
 }
