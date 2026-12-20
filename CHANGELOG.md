@@ -16,6 +16,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
+- In Rendered mode, Markdown symbols show only for the bold text, link, code or other markup the
+  caret is in, not for the whole line. Bullets, task boxes and quotes stay drawn while you type in
+  them, and pictures stay visible while you edit their link. Text no longer moves while you click or
+  drag to select. Preferences › *Stay rendered while editing* turns this off. (#25)
 - Links and code in rendered tables have the same colours as in the rest of the note.
 
 ## 1.4.2 (2026-12-20)

@@ -8,7 +8,7 @@ import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/la
 import { selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { docDir, docPath, livePreview } from './livepreview.js';
+import { docDir, docPath, livePreview, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { highlight } from './editor.js';
 
@@ -327,7 +327,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     });
   }
 
-  open(t, cell, anchor, head, { focus = true, reveal = false } = {}) {
+  open(t, cell, anchor, head, { focus = true, reveal = false, pressed = false } = {}) {
     const { view } = this;
     const dom = [...view.contentDOM.querySelectorAll('.cm-lp-block')].find((d) => view.posAtDOM(d) === t.from);
     if (!dom) { this.close(); if (focus) view.focus(); return false; } // scrolled out of sight: opens when it's drawn
@@ -340,7 +340,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     const host = document.createElement('div');
     host.className = 'cm-lp-cell';
     const c = this.cell = { ...cell, td, dom, focused: focus, stale: false };
-    c.inner = new EditorView({ parent: host, state: this.cellState(view.state.sliceDoc(c.from, c.to), anchor - c.from, head - c.from) });
+    c.inner = new EditorView({ parent: host, state: this.cellState(view.state.sliceDoc(c.from, c.to), anchor - c.from, head - c.from, pressed) });
     td.replaceChildren(host);
     c.tools = this.toolbar(t);
     dom.append(c.tools);
@@ -393,7 +393,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     if (row >= t.rows.length || col >= t.cols) { this.source(t.from); return; }
     const cell = cellAt(t, row, col);
     view.contentDOM.focus({ preventScroll: true }); // tells the app which pane is in use
-    if (!this.open(t, cell, cell.to, cell.to)) return;
+    if (!this.open(t, cell, cell.to, cell.to, { pressed: e.button === 0 })) return;
     if (e.button !== 0) return;
     // Hand the press on, so dragging and double-clicking select text straight away.
     this.cell.inner.contentDOM.dispatchEvent(new MouseEvent('mousedown', {
@@ -401,13 +401,13 @@ const tableEditor = ViewPlugin.fromClass(class {
     }));
   }
 
-  cellState(doc, anchor, head) {
+  cellState(doc, anchor, head, pressed) {
     const { view } = this, outer = view.state;
     return EditorState.create({
       doc,
       selection: { anchor, head },
       extensions: [
-        cellMode.of(true),
+        cellMode.of(true), startPressed.of(pressed),
         docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
         drawSelection(), closeBrackets(), oneCell,

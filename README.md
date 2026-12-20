@@ -52,7 +52,8 @@ editors I use into a single application without going too far overboard.
   `<vault>/.versionhistory/<name>_<yyyy-mm-dd-hh-mm-ss>.gz`, keeping the last *X*
   versions of each file. File › Version history opens an old version in a new tab.
 - **Source / Rendered toggle** for Markdown (`Ctrl+/`). Rendered mode is editable:
-  markup hides and styles itself, and reappears on the line you're editing. Tables,
+  markup hides and styles itself, and reappears just for the bold text, link or code the caret is
+  in (or on the whole line, with Preferences › *Stay rendered while editing* off). Tables,
   rules, images and task boxes render in place. Click a table cell to type in it (below);
   click one of the others to edit its source.
 - **Syntax highlighting by extension.** `.md` (the default for new tabs), `.txt`,

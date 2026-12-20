@@ -5,7 +5,7 @@ import { EditorView, ViewPlugin, Decoration, hoverTooltip, closeHoverTooltips } 
 import { syntaxTree } from '@codemirror/language';
 import { autocompletion } from '@codemirror/autocomplete';
 import { notes, WIKI_RE, TAG_RE, splitWiki, tagHits, noteName } from './notes.js';
-import { docPath } from './livepreview.js';
+import { docPath, stayRendered } from './livepreview.js';
 import { linkAt, describeTarget } from './links.js';
 import { keymap } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
@@ -79,9 +79,10 @@ const clicks = EditorView.domEventHandlers({
   mousedown(e, view) {
     if (e.button !== 0 || e.shiftKey || e.altKey) return false;
     const ctrl = e.ctrlKey || e.metaKey;
-    // Rendered mode: a plain click on a finished link or tag (not on the line being edited).
+    // Rendered mode: a plain click on a finished link or tag (not on the line being edited, unless
+    // the link stays drawn there).
     const el = e.target.closest?.('.cm-lp-wiki, .cm-lp-tag');
-    const plain = el && !el.closest('.cm-activeLine') && view.dom.classList.contains('cm-rendered');
+    const plain = el && (!el.closest('.cm-activeLine') || (el.matches('.cm-lp-wiki') && stayRendered(view.state))) && view.dom.classList.contains('cm-rendered');
     if (!ctrl && !plain) return false;
     const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (pos == null) return false;
