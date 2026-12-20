@@ -21,6 +21,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Fixed
 
+- A picture that can't be found no longer has its link in the note overwritten with the text
+  “[image: …]” in Rendered mode. Clicking a web picture to load it no longer deletes its link. (#27)
 - Properties at the top of a note (`key: value` lines between `---` lines) no longer show as a
   heading, in the editor or the Outline, and are left out when printing and exporting.
 - A link to a day without a note, such as tomorrow, makes a proper daily note instead of a blank one.
