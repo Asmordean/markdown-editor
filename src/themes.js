@@ -129,6 +129,9 @@ const MD_SELECTORS = {
   table: '.cm-lp-block table', tableHeader: '.cm-lp-block th', tableCell: '.cm-lp-block th, .cm-editor.cm-rendered .cm-lp-block td'
 };
 
+// These paint their background on ::before, behind the selection (see livepreview.js).
+const BEHIND_SELECTION = new Set(['codeBlock', 'blockquote']);
+
 export const defaultMdStyle = {
   _help: 'How Markdown looks in Rendered mode. Each entry is a set of CSS properties. Colours can use theme variables such as var(--accent), var(--text), var(--muted), var(--border), var(--chrome), var(--heading). Save this file to apply it.',
   _elements: Object.keys(MD_SELECTORS).join(', '),
@@ -174,8 +177,14 @@ export function applyMdStyle(style) {
   for (const [el, props] of Object.entries(style)) {
     const sel = MD_SELECTORS[el];
     if (!sel || typeof props !== 'object') continue;
-    const body = Object.entries(props).map(([k, v]) => `${cssProp(k)}: ${cssValue(v)} !important;`).join(' ');
-    css += `.cm-editor.cm-rendered ${sel} { ${body} }\n`;
+    const rule = (s, entries) => {
+      const body = entries.map(([k, v]) => `${cssProp(k)}: ${cssValue(v)} !important;`).join(' ');
+      if (body) css += `.cm-editor.cm-rendered ${s} { ${body} }\n`;
+    };
+    const all = Object.entries(props);
+    const behind = ([k]) => BEHIND_SELECTION.has(el) && /^background/i.test(k);
+    rule(sel, all.filter((p) => !behind(p)));
+    rule(sel + '::before', all.filter(behind));
   }
   if (!mdStyleEl) { mdStyleEl = document.createElement('style'); mdStyleEl.id = 'md-style'; document.head.appendChild(mdStyleEl); }
   mdStyleEl.textContent = css;

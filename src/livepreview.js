@@ -649,7 +649,7 @@ const theme = EditorView.theme({
   '.cm-lp-strike': { textDecoration: 'line-through', color: 'var(--mu)' },
   '.cm-lp-code': { fontFamily: 'var(--mono)', fontSize: '.88em', background: 'var(--ch)', borderRadius: '4px', padding: '1px 4px' },
   '.cm-lp-link, .cm-lp-link *': { color: 'var(--ac)', textDecoration: 'underline' },
-  '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)', background: 'var(--ch)' },
+  '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)' },
   '.cm-lp-bullet': { color: 'var(--mu)', display: 'inline-block', width: '1.1em' },
   '.cm-line.cm-lp-li': { paddingLeft: 'calc(6px + var(--hang))', textIndent: 'calc(-1 * var(--hang-first))' },
   '.cm-lp-li *': { textIndent: '0' },
@@ -659,7 +659,13 @@ const theme = EditorView.theme({
   '.cm-lp-task': { margin: '0 .45em 0 0', verticalAlign: 'middle', accentColor: 'var(--ac)' },
   '.cm-lp-done': { textDecoration: 'line-through', color: 'var(--mu)' },
   '.cm-lp-hr': { borderTop: '2px solid var(--bd)', margin: '.8em 0' },
-  '.cm-lp-pre': { fontFamily: 'var(--mono)', fontSize: '.88em', background: 'var(--ch)', padding: '0 14px !important' },
+  '.cm-lp-pre': { fontFamily: 'var(--mono)', fontSize: '.88em', padding: '0 14px !important' },
+  // The selection is drawn behind the text, so a background on the line itself would hide it.
+  // These are painted further back still, behind the selection.
+  '.cm-lp-pre, .cm-lp-quote': { position: 'relative' },
+  '.cm-lp-pre::before, .cm-lp-quote::before': { content: '""', position: 'absolute', inset: '0', zIndex: '-10', background: 'var(--ch)', borderRadius: 'inherit', pointerEvents: 'none' },
+  // Inline backgrounds can wrap over lines, so there the browser's own selection shows instead.
+  '&.cm-rendered .cm-lp-code::selection, &.cm-rendered .cm-lp-code ::selection, &.cm-rendered .cm-lp-mark::selection, &.cm-rendered .cm-lp-mark ::selection': { backgroundColor: 'var(--sel) !important' },
   '.cm-lp-pre-first': { borderTopLeftRadius: '6px', borderTopRightRadius: '6px', paddingTop: '4px !important' },
   '.cm-lp-pre-last': { borderBottomLeftRadius: '6px', borderBottomRightRadius: '6px', paddingBottom: '4px !important' },
   '.cm-lp-fence': { color: 'var(--mu)', fontSize: '.75em', opacity: '.6' },
