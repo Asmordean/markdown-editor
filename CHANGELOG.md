@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.7 (2026-12-20)
+
 ### Added
 
 - Pasting into a Markdown note keeps the formatting: text from a web page, Word or Google Docs
