@@ -194,6 +194,9 @@ editors I use into a single application without going too far overboard.
 - **Diagrams**: a ```` ```mermaid ```` code block is drawn as a flowchart, sequence diagram,
   Gantt chart and so on ([Mermaid](https://mermaid.js.org) syntax). Click it to edit the source; the
   drawing shows under it while you type, and keeps the last good one while the source has a mistake.
+- **Paste with formatting**: in a Markdown note, text pasted from a web page, Word or Google Docs
+  becomes Markdown (headings, bold, italic, links, lists, quotes, code, tables), and spreadsheet
+  cells become a table. `Ctrl+Shift+V` pastes plain text; Preferences › Writing turns it off.
 - **Code blocks** in Rendered mode have a header: click the language to pick another (type to filter),
   and Copy puts the code on the clipboard without the fences.
 - **Export as Word (.docx)** (File menu): headings, lists, task boxes, tables, links, code,

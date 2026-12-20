@@ -20,6 +20,12 @@ Nothing yet.
 - While you edit math or a Mermaid diagram in Rendered mode, a preview shows under the source and
   follows your typing. A diagram keeps its last good drawing while the source has a mistake. Inline
   `$…$` math shows a small preview above it. (#25)
+- Pasting into a Markdown note keeps the formatting: text from a web page, Word or Google Docs
+  becomes Markdown headings, bold and italic, links, lists, quotes, code and tables, and cells
+  copied from a spreadsheet become a table. Text from code editors and terminals, and anything
+  without formatting, goes in as it is, and so does any paste into code. Ctrl+Shift+V
+  (Edit › Paste as plain text) always pastes plain text, and Preferences › Writing turns the
+  conversion off. (#25)
 
 ### Changed
 
