@@ -4,7 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
-Nothing yet.
+### Fixed
+
+- A picture that can't be found no longer has its link in the note overwritten with the text
+  “[image: …]” in Rendered mode. Clicking a web picture to load it no longer deletes its link.
 
 ## 1.4.2 (2026-12-20)
 
