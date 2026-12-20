@@ -35,11 +35,21 @@ class HtmlBlock extends WidgetType {
     const d = document.createElement('div');
     d.className = 'cm-lp-block';
     d.innerHTML = this.html;
+    const linkOf = (e) => e.target.closest?.('a[href]');
     d.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      // Ctrl+click follows a link in the table, like anywhere else; a plain click edits.
+      const a = e.button === 0 && (e.ctrlKey || e.metaKey) && linkOf(e);
+      if (a) {
+        e.stopPropagation(); // the editor would add a second caret
+        window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: a.getAttribute('href') } }));
+        return;
+      }
       view.dispatch({ selection: { anchor: view.posAtDOM(d) } });
       view.focus();
     });
+    // These are real links: never let the window itself go to one.
+    for (const type of ['click', 'auxclick']) d.addEventListener(type, (e) => { if (linkOf(e)) e.preventDefault(); });
     return d;
   }
   ignoreEvent() { return false; }

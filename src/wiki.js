@@ -1,7 +1,7 @@
 // [[Wiki links]] and #tags inside the editor: autocomplete, and opening them.
 // Ctrl+click opens a link or tag anywhere; in Rendered mode a plain click does too.
 // The app listens for the "fp-wiki" and "fp-tag" window events.
-import { EditorView, ViewPlugin, Decoration, hoverTooltip } from '@codemirror/view';
+import { EditorView, ViewPlugin, Decoration, hoverTooltip, closeHoverTooltips } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { autocompletion } from '@codemirror/autocomplete';
 import { notes, WIKI_RE, TAG_RE, splitWiki, tagHits, noteName } from './notes.js';
@@ -109,9 +109,12 @@ const linkKeys = Prec.high(keymap.of([{
 }]));
 
 // Rendered mode: hovering a link shows a Navigate button with where it goes.
+// A drawn table is one widget, so a link in it is found by its element, not its position.
+let tableLink = null;
 const linkHover = hoverTooltip((view, pos) => {
   if (!view.dom.classList.contains('cm-rendered') || !isMd(view.state)) return null;
-  const link = linkAt(view.state, pos);
+  const el = tableLink = view.contentDOM.querySelector('.cm-lp-block a[href]:hover');
+  const link = el ? { url: el.getAttribute('href'), from: pos, to: view.lineBlockAt(pos).to } : linkAt(view.state, pos);
   if (!link) return null;
   return {
     pos: link.from, end: link.to, above: false,
@@ -130,10 +133,19 @@ const linkHover = hoverTooltip((view, pos) => {
       t.className = 'lh-target';
       t.textContent = describeTarget(link.url, view.state.facet(docPath));
       dom.append(b, t);
-      return { dom };
+      return el ? { dom, getCoords: () => el.getBoundingClientRect() } : { dom };
     }
   };
 }, { hoverTime: 300 });
+// The tooltip's range is the whole table, so leaving the link has to close it.
+const tableLinkLeave = EditorView.domEventHandlers({
+  mouseover(e, view) {
+    if (!tableLink || tableLink.contains(e.target)) return false;
+    tableLink = null;
+    view.dispatch({ effects: closeHoverTooltips });
+    return false;
+  }
+});
 
 // Source mode: tags are underlined like links (Rendered mode draws them as chips).
 const tagMark = Decoration.mark({ class: 'cm-tagref' });
@@ -264,5 +276,5 @@ const theme = EditorView.baseTheme({
 });
 
 export function wikiExtension() {
-  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, linkKeys, linkHover, tagUnderline, tagHover, sourceHang, theme];
+  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, linkKeys, linkHover, tableLinkLeave, tagUnderline, tagHover, sourceHang, theme];
 }
