@@ -9,7 +9,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
-import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, tableEditing } from './tableedit.js';
+import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
@@ -230,6 +230,7 @@ function activeLines(state) {
 function collect(state, tree, active, ranges = null) {
   const doc = state.doc;
   const dir = state.facet(docDir);
+  const spanned = spannedTables(state);
   // In a table cell only the markup the caret is in shows; elsewhere, all of the caret's line.
   const cell = state.facet(cellMode);
   const isActive = (pos, node) => (cell ? state.selection.ranges.some((r) => r.from <= node.to && r.to >= node.from) : active.has(doc.lineAt(pos).number));
@@ -427,7 +428,7 @@ function collect(state, tree, active, ranges = null) {
         }
         case 'Table': {
           const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
-          if (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to)) {
+          if (spanned.includes(from) || (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to))) {
             for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) {
               const ln = doc.line(l);
               add(ln.from, ln.from, line('cm-lp-tablesrc'));
@@ -566,7 +567,7 @@ function expand(rs, tops, doc) {
 function full(state) {
   const tree = getTree(state);
   const active = activeLines(state);
-  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen };
+  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen, spans: String(spannedTables(state)) };
 }
 
 const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to: l.to }; };
@@ -580,6 +581,8 @@ function update(v, tr) {
   const state = tr.state;
   if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state);
   if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state);
+  const spans = String(spannedTables(state));
+  if (spans || v.spans) { if (tr.docChanged || spans !== v.spans) return full(state); }
   const tree = getTree(state);
   if (!tr.docChanged && tree !== v.tree) return full(state);
   const active = activeLines(state);
@@ -590,7 +593,7 @@ function update(v, tr) {
     for (const n of v.active) if (!active.has(n) && n <= doc.lines) ranges.push(lineRange(doc, n));
     if (!ranges.length) return { ...v, active };
     const rs = expand(merge(ranges), v.tops, doc);
-    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen };
+    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen, spans };
   }
   const ch = tr.changes;
   const tops = topBlocks(tree);
@@ -609,7 +612,7 @@ function update(v, tr) {
   const a = tops.filter(outside), b = mapped.filter(outside);
   if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state);
   const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true });
-  return { decos, tree, active, tops, gen: v.gen };
+  return { decos, tree, active, tops, gen: v.gen, spans };
 }
 
 const field = StateField.define({

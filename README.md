@@ -165,7 +165,8 @@ editors I use into a single application without going too far overboard.
   Tab / Shift+Tab, the arrows and Enter move between cells, and Ctrl+Enter adds a row. The handles at
   the table's left and bottom edge belong to the row and column you're in: click one to add or delete,
   drag it to move (or Alt+Up / Down for rows, Alt+Shift+Left / Right for columns). The toolbar above
-  the table aligns the column or shows the table's Markdown. Only what you edit changes in the file.
+  the table aligns the column or shows the table's Markdown; Alt+F10 goes to it, and the arrow keys
+  go on from there to the handles. Only what you edit changes in the file.
   Preferences › *Stay rendered while editing* turns this off.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,

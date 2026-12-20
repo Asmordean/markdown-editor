@@ -113,7 +113,7 @@ function colEdit(doc, t, fn, need = 0) {
     const parts = fn([...old, ...Array(Math.max(0, need - old.length)).fill('  ')], sep);
     if (parts.join('|') === old.join('|')) continue;
     // Without a bar at both ends, an empty cell at the edge would vanish.
-    const whole = parts.length && doc.sliceString(r.cells[0].s - 1, r.cells[0].s) === '|' && doc.sliceString(last.e, last.e + 1) === '|';
+    const whole = old.length && parts.length && doc.sliceString(r.cells[0].s - 1, r.cells[0].s) === '|' && doc.sliceString(last.e, last.e + 1) === '|';
     if (whole) changes.push({ from: r.cells[0].s, to: last.e, insert: parts.join('|') });
     else changes.push({ from: r.from, to: r.to, insert: `|${(parts.length ? parts : [' ']).map((x) => ` ${x.trim()} `).join('|')}|` });
   }
@@ -147,6 +147,23 @@ function locate(state, sel) {
   if (a.row !== c.row || a.col !== c.col) return null;
   const clamp = (p) => Math.max(c.from, Math.min(c.to, p));
   return { t, cell: c, anchor: clamp(sel.anchor), head: clamp(sel.head) };
+}
+
+/**
+ * Where the tables start that a selection is partly in without fitting in one cell, or that hold one of
+ * several carets. They show their Markdown, or you couldn't see what is selected.
+ */
+export function spannedTables(state) {
+  const { ranges } = state.selection, out = [];
+  if (!tablesInPlace(state) || (ranges.length === 1 && ranges[0].empty)) return out;
+  for (const r of ranges) {
+    for (const pos of r.empty ? [r.from] : [r.from, r.to]) {
+      const t = tableAround(state, pos);
+      if (!t || out.includes(t.from) || (r.from <= t.from && r.to >= t.to)) continue;
+      if (ranges.length > 1 || !locate(state, r)) out.push(t.from);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- the drawn table
@@ -309,7 +326,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     const changes = [];
     if (u.docChanged && c.missing) {
       const before = view.state.sliceDoc(view.state.doc.lineAt(c.from).from, c.from);
-      const lead = (/\|\s*$/.test(before) ? '' : ' |') + ' |'.repeat(c.missing - 1) + ' ';
+      const lead = (/(^|[^\\])\|\s*$/.test(before) ? '' : ' |') + ' |'.repeat(c.missing - 1) + ' ';
       changes.push({ from: c.from, insert: lead + text + ' |' });
       c.from += lead.length;
       c.missing = 0;
@@ -433,7 +450,7 @@ const tableEditor = ViewPlugin.fromClass(class {
   left() {
     const c = this.cell;
     if (!c || this.gone || c.inner.hasFocus || c.dom.contains(document.activeElement) || !c.td.isConnected) return;
-    if (document.activeElement === c.inner.contentDOM) return;
+    if (document.activeElement === c.inner.contentDOM || document.activeElement?.closest('.popup')) return; // in a handle's menu
     c.focused = false;
     if (!this.view.dom.contains(document.activeElement)) this.close();
   }
@@ -518,6 +535,7 @@ const tableEditor = ViewPlugin.fromClass(class {
       { key: 'ArrowLeft', run: side(-1) }, { key: 'ArrowRight', run: side(1) },
       { key: 'Alt-ArrowUp', run: () => this.moveBy('row', -1) }, { key: 'Alt-ArrowDown', run: () => this.moveBy('row', 1) },
       { key: 'Alt-Shift-ArrowLeft', run: () => this.moveBy('col', -1) }, { key: 'Alt-Shift-ArrowRight', run: () => this.moveBy('col', 1) },
+      { key: 'Alt-F10', run: () => { this.controls()[0].focus(); return true; } }, // the usual key for an editor's toolbar
       { key: 'Escape', run: () => this.leave(1) },
       // Never eat the bars around the cell.
       { key: 'Backspace', run: first, shift: first }, { key: 'Mod-Backspace', run: first },
@@ -550,8 +568,9 @@ const tableEditor = ViewPlugin.fromClass(class {
     const start = (header ? t.sep.from : t.rows[c.row].from) - line.from;
     const text = line.text.slice(start);
     // Same bars in the same places, so lined-up tables stay lined up.
-    const blank = header || !/^\s*\|.*\|\s*$/.test(text) ? '|' + '  |'.repeat(t.cols) : text.replace(/\\\||[^|]/g, (m) => ' '.repeat(m.length));
-    const row = line.text.slice(0, start) + (header && /^\s*\|.*\|\s*$/.test(text) ? text.replace(/[^|]/g, ' ') : blank);
+    const closed = /^\s*\|.*[^\\]\|\s*$/.test(text);
+    const blank = header || !closed ? '|' + '  |'.repeat(t.cols) : text.replace(/\\\||[^|]/g, (m) => ' '.repeat(m.length));
+    const row = line.text.slice(0, start) + (header && closed ? text.replace(/[^|]/g, ' ') : blank);
     const above = dir < 0 && !header;
     view.dispatch({ changes: above ? { from: line.from, insert: row + '\n' } : { from: line.to, insert: '\n' + row }, userEvent: 'input' });
     this.reopen(t.from, above ? c.row : c.row + 1, col);
@@ -587,8 +606,24 @@ const tableEditor = ViewPlugin.fromClass(class {
     if (t) view.dispatch({ changes: colAlign(view.state.doc, t, this.cell.col, to), userEvent: 'input.table' });
   }
 
+  /** The toolbar's buttons and the two handles, in the order the arrow keys go through them. */
+  controls() { return [...this.cell.dom.querySelectorAll('.cm-lp-tabletools button, .cm-lp-grip')]; }
+
+  /** Keys on a toolbar button or handle. Enter and Space press a button by themselves. */
+  controlKey(e, kind) {
+    const all = this.cell ? this.controls() : [], i = all.indexOf(e.currentTarget);
+    if (i < 0) return;
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) all[(to + all.length) % all.length].focus();
+    else if (e.key === 'Escape' || e.key === 'Tab') this.cell.inner.focus();
+    else if (kind && (e.key === 'Enter' || e.key === ' ')) this.menu(kind, e.currentTarget, true);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   /** The menu of a handle: what can be done with the row or column. */
-  menu(kind, anchor) {
+  menu(kind, anchor, byKey = false) {
     const c = this.cell, t = c && tableAround(this.view.state, c.from);
     if (!t) return;
     const item = (label, run, keys = '', off = false) => [label, () => { if (this.cell) run(); }, keys, null, off];
@@ -597,7 +632,7 @@ const tableEditor = ViewPlugin.fromClass(class {
         item('Delete row', () => this.deleteRow(), '', c.row === 0 || t.rows.length < 3)]
       : [item('Add column left', () => this.addCol(-1)), item('Add column right', () => this.addCol(1)), '-',
         item('Delete column', () => this.deleteCol(), '', t.cols < 2)];
-    window.dispatchEvent(new CustomEvent('fp-menu', { detail: { items, anchor } }));
+    window.dispatchEvent(new CustomEvent('fp-menu', { detail: { items, anchor, back: byKey ? () => anchor.focus() : null } }));
   }
 
   moveBy(kind, dir) {
@@ -625,6 +660,8 @@ const tableEditor = ViewPlugin.fromClass(class {
       g.className = `cm-lp-grip by${kind}${moves ? '' : ' fixed'}`;
       g.title = moves ? `Click for options, drag to move (${keys})` : 'Click for options';
       g.setAttribute('role', 'button');
+      g.tabIndex = -1; // Alt+F10 goes to the toolbar, the arrows from there to here
+      g.addEventListener('keydown', (e) => this.controlKey(e, kind));
       g.setAttribute('aria-label', kind === 'row' ? 'Row options' : 'Column options');
       g.setAttribute('aria-haspopup', 'menu');
       g.innerHTML = '<i></i><i></i><i></i>';
@@ -732,6 +769,7 @@ const tableEditor = ViewPlugin.fromClass(class {
       b.setAttribute('aria-label', label);
       b.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[icon]}</svg>`;
       b.addEventListener('click', run);
+      b.addEventListener('keydown', (e) => this.controlKey(e));
       bar.append(b);
     };
     const gap = () => bar.append(Object.assign(document.createElement('i'), { className: 'gap' }));
@@ -825,6 +863,7 @@ const theme = EditorView.theme({
   '.cm-lp-grip.bycol': { width: '24px', height: '11px', position: 'sticky', bottom: '1px' },
   '.cm-lp-grip i': { width: '2px', height: '2px', borderRadius: '1px', background: 'currentColor' },
   '.cm-lp-grip.fixed': { cursor: 'pointer' },
+  '.cm-lp-grip:focus-visible, .cm-lp-tabletools button:focus-visible': { outline: '2px solid var(--ac)', outlineOffset: '1px' },
   '.cm-lp-grip:hover': { borderColor: 'var(--ac)', color: 'var(--ac)' },
   '.cm-lp-dragging, .cm-lp-dragging *': { cursor: 'grabbing !important' },
   '.cm-lp-dragging :is(td, th):not(.cm-lp-dragged)': { transition: 'transform .15s' },

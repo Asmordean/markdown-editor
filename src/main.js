@@ -676,7 +676,7 @@ window.addEventListener('keydown', (e) => {
   const id = (e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + key;
   const name = shortcuts[id];
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
-  if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); closePopup(); } // only the menu, not what's behind it
+  if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); const back = menuBack; closePopup(); back?.(); } // only the menu, not what's behind it
 }, true);
 
 // Mouse back / forward buttons walk the link history, like a browser.
@@ -866,7 +866,13 @@ function openSub(item, items) {
 function closeSub() { subPopup?.remove(); subPopup = null; }
 
 // Menus opened from inside the editor (the handles of a table).
-window.addEventListener('fp-menu', (e) => showPopup(e.detail.items, e.detail.anchor));
+// With `back`, the menu was opened by keyboard: it takes the focus, and Esc hands it back.
+let menuBack = null;
+window.addEventListener('fp-menu', (e) => {
+  showPopup(e.detail.items, e.detail.anchor);
+  menuBack = e.detail.back;
+  if (menuBack) popup.querySelector('.mi:not(:disabled)')?.focus();
+});
 popup.addEventListener('mousedown', (e) => e.preventDefault()); // the editor keeps the focus
 
 function closePopup() {
@@ -874,6 +880,7 @@ function closePopup() {
   if (popup.hidden) return;
   popup.hidden = true;
   openMenuName = null;
+  menuBack = null;
   menusEl.querySelectorAll('.mb.open').forEach((m) => m.classList.remove('open'));
 }
 document.addEventListener('mousedown', (e) => { if ((!popup.hidden || subPopup) && !e.target.closest('.popup') && !e.target.closest('.mb')) closePopup(); });
@@ -2310,7 +2317,7 @@ async function uniquePath(dir, stem, ext) {
 const imageStem = (tab) => ((tab.path ? P.baseName(tab.path).replace(/\.[^.]+$/, '') : 'image').replace(/[^\w.-]+/g, '-') + '-' + S.stamp());
 
 function insertLinks(v, links) {
-  const text = links.map((l) => `![](${l})`).join('\n');
+  const text = links.map((l) => `![](${l})`).join(inTable(v.state) ? ' ' : '\n'); // a line break would split the row
   v.dispatch(v.state.replaceSelection(text));
   v.focus();
 }
