@@ -1,6 +1,6 @@
 # ForgePad
 
-*Written by Claude (Anthropic's AI model) using Claude Code, at the direction of Asmordean.*
+*Written by Claude (Anthropic's AI model) using Claude Code, at the direction of Asmordean and QuentinWolf.*
 
 A light, fast desktop editor for Markdown and code: Notepad++'s tabs, toolbar and
 hot exit, with Typora's outline and in-place rendered editing. Built with
