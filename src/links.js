@@ -212,7 +212,7 @@ export function remember() {
   const h = here();
   if (!h) return;
   const last = back[back.length - 1];
-  if (last && last.tab === h.tab && last.pos === h.pos) return;
+  if (last && last.tab === h.tab && last.pos === h.pos) back.pop(); // same place, maybe scrolled since
   back.push(h);
   if (back.length > MAX_HISTORY) back.shift();
   fwd.length = 0;
