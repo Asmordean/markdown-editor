@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.2 (2026-12-20)
+
 ### Added
 
 - Canvas: drag an arrowhead to move it to another card or another side. The other end of a selected
