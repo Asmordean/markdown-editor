@@ -22,12 +22,13 @@ const md = new MarkdownIt({ html: false, linkify: true });
 
 function resolveSrc(src, dir) {
   if (/^(https?:|data:)/i.test(src)) return src;
+  if (src.startsWith('//')) return 'https:' + src; // a web address without its scheme
   if (!isTauri || !dir) return src;
   const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : dir + '/' + src;
   try { return convertFileSrc(decodeURI(abs)); } catch { return src; }
 }
 
-const isWeb = (src) => /^https?:/i.test(src);
+const isWeb = (src) => /^(https?:|\/\/)/i.test(src);
 // Web pictures the user clicked to load, while they aren't loaded by themselves.
 const clicked = new Set();
 const waits = (src) => isWeb(src) && !remoteOK && !clicked.has(src);
@@ -46,7 +47,7 @@ const readable = (src) => { try { return decodeURI(src); } catch { return src; }
 
 const waitingText = (src, alt) => {
   let host = src;
-  try { host = new URL(src).host; } catch { /* keep the address */ }
+  try { host = new URL(resolveSrc(src)).host; } catch { /* keep the address */ }
   return `[image from ${host}${alt ? ': ' + alt : ''}, click to load]`;
 };
 
@@ -61,9 +62,9 @@ export function noPicture(src, alt, dir) {
 
 // Pictures in drawn tables: found from the note's folder, and from the web only when that's allowed.
 md.renderer.rules.image = (tokens, idx, options, env) => {
-  const t = tokens[idx], src = t.attrGet('src') || '', esc = md.utils.escapeHtml;
+  const t = tokens[idx], src = t.attrGet('src') || '', title = t.attrGet('title'), esc = md.utils.escapeHtml;
   if (waits(src)) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, t.content))}</span>`;
-  return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}" data-src="${esc(src)}">`;
+  return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
 };
 
 // A table cell can only hold a line break as <br>. (Other HTML in a note stays text.)
