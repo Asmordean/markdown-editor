@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.1 (2026-12-20)
+
 ### Added
 
 - Dialogs can be moved by their title bar and have a close button (X) in the upper right.
