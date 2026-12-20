@@ -4,7 +4,19 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
-Nothing yet.
+### Changed
+
+- A picture that can't be found shows the address from the note, such as `[image not found: cat.png]`,
+  instead of a long internal one. Hover it to see where ForgePad looked.
+- Alt+T in a table cell goes to the table's toolbar and handles. Alt+F10 still works, unless another
+  program uses it.
+
+### Fixed
+
+- Pictures in tables are found from the note's folder, also when you're not editing their cell.
+- Web pictures in tables wait for a click when *Load images from the internet automatically* is off.
+- On Windows, pictures on your own computer no longer wait for a click when that is off.
+- The *Navigate* button on a link in a table cell no longer breaks over two lines.
 
 ## 1.4.4 (2026-12-20)
 

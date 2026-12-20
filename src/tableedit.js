@@ -8,7 +8,7 @@ import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/la
 import { selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { docDir, docPath, livePreview } from './livepreview.js';
+import { docDir, docPath, livePreview, loadPicture, noPicture } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { highlight } from './editor.js';
 
@@ -171,6 +171,8 @@ export function spannedTables(state) {
 const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip'; // parts of a drawn table that handle their own events
 const htmlOf = new WeakMap(); // table element -> the HTML it shows
 
+const drawnAs = new WeakMap(); // cell -> the HTML it was drawn from; a missing picture may have been swapped since
+
 const sameShape = (a, b) => !!a && !!b && a.rows.length === b.rows.length && [...a.rows].every((r, i) => r.cells.length === b.rows[i].cells.length);
 
 /** Updates a drawn table cell by cell, leaving alone the one being edited. */
@@ -183,21 +185,28 @@ function paint(dom, html) {
   [...a.rows].forEach((r, i) => [...r.cells].forEach((td, j) => {
     const n = b.rows[i].cells[j];
     if (td.style.cssText !== n.style.cssText) td.style.cssText = n.style.cssText;
-    if (!td.querySelector('.cm-lp-cell') && td.innerHTML !== n.innerHTML) td.innerHTML = n.innerHTML;
+    if (!td.querySelector('.cm-lp-cell') && (drawnAs.get(td) ?? td.innerHTML) !== n.innerHTML) { drawnAs.set(td, n.innerHTML); td.innerHTML = n.innerHTML; }
   }));
 }
 
 export class TableWidget extends WidgetType {
-  constructor(html) { super(); this.html = html; }
+  constructor(html, dir) { super(); this.html = html; this.dir = dir; }
   eq(o) { return o.html === this.html; }
   toDOM(view) {
     const d = document.createElement('div');
     d.className = 'cm-lp-block';
     d.innerHTML = this.html;
     htmlOf.set(d, this.html);
+    for (const td of d.querySelectorAll('td, th')) drawnAs.set(td, td.innerHTML);
+    d.addEventListener('error', (e) => {
+      const i = e.target;
+      if (i.tagName === 'IMG' && !i.closest('.cm-lp-cell')) i.replaceWith(noPicture(i.dataset.src, i.alt, this.dir));
+    }, true);
     const linkOf = (e) => e.target.closest?.('a[href]');
     d.addEventListener('mousedown', (e) => {
       if (e.target.closest(CONTROLS)) return;
+      const web = e.button === 0 && e.target.closest('.cm-lp-remote');
+      if (web) { e.preventDefault(); e.stopPropagation(); loadPicture(view, web.dataset.src); return; }
       // Ctrl+click follows a link in the table, like anywhere else; a plain click edits.
       const a = e.button === 0 && (e.ctrlKey || e.metaKey) && linkOf(e);
       if (a) {
@@ -380,6 +389,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     c.dom.removeEventListener('fp-tablegone', c.onGone);
     c.inner.destroy();
     c.td.replaceChildren();
+    drawnAs.delete(c.td);
     c.tools.remove();
     c.grips.remove();
     if (c.td.isConnected && htmlOf.has(c.dom)) paint(c.dom, htmlOf.get(c.dom));
@@ -535,7 +545,8 @@ const tableEditor = ViewPlugin.fromClass(class {
       { key: 'ArrowLeft', run: side(-1) }, { key: 'ArrowRight', run: side(1) },
       { key: 'Alt-ArrowUp', run: () => this.moveBy('row', -1) }, { key: 'Alt-ArrowDown', run: () => this.moveBy('row', 1) },
       { key: 'Alt-Shift-ArrowLeft', run: () => this.moveBy('col', -1) }, { key: 'Alt-Shift-ArrowRight', run: () => this.moveBy('col', 1) },
-      { key: 'Alt-F10', run: () => { this.controls()[0].focus(); return true; } }, // the usual key for an editor's toolbar
+      // Alt+F10 is the usual key for an editor's toolbar, but graphics drivers take it on many computers.
+      ...['Alt-t', 'Alt-F10'].map((key) => ({ key, run: () => { this.controls()[0].focus(); return true; } })),
       { key: 'Escape', run: () => this.leave(1) },
       // Never eat the bars around the cell.
       { key: 'Backspace', run: first, shift: first }, { key: 'Mod-Backspace', run: first },
@@ -839,6 +850,8 @@ const theme = EditorView.theme({
     margin: '0 !important', padding: '0 !important', whiteSpace: 'pre-wrap', wordBreak: 'normal', overflowWrap: 'break-word'
   },
   [`${cellRoot} .cm-scroller .cm-content .cm-line`]: { padding: '0' },
+  // Popups in a cell are not part of the table: no bold from the header, no breaking inside words.
+  '.cm-lp-cell .cm-tooltip': { fontWeight: 'normal', fontSize: '14px', lineHeight: '1.4', textAlign: 'left', wordBreak: 'normal', overflowWrap: 'normal', whiteSpace: 'normal' },
   // The main editor's copy of the selection sits behind the whole table: the cell shows it instead.
   '&:has(.cm-lp-cell) > .cm-scroller > .cm-selectionLayer': { display: 'none' },
   '.cm-lp-block :is(td, th):has(.cm-lp-cell)': { boxShadow: 'inset 0 0 0 1px var(--ac)' },
