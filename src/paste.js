@@ -15,7 +15,9 @@ const isBlock = (n) => n.nodeType === 1 && (BLOCK.has(n.nodeName) || /^(block|fl
 
 /** Text that should read as itself in Markdown. */
 function escape(s) {
-  s = s.replace(/[\\`*]/g, '\\$&').replace(/[[\]]/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
+  s = s.replace(/[\\`*]/g, '\\$&')
+    // Brackets only where they could make a link: [a](b), [a][b], [a]: b. A plain [1] stays.
+    .replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
   // An underscore inside a word (snake_case) is never emphasis; elsewhere it could be.
   return s.replace(/_/g, (m, i) => (/\w/.test(s[i - 1] || '') && /\w/.test(s[i + 1] || '') ? '_' : '\\_'));
 }
@@ -80,8 +82,9 @@ function inline(node, ctx, inCode = false) {
 }
 
 /** Tidies one paragraph's Markdown: no stray spaces, no break at the end, no line read as a heading or list. */
-function paragraph(md) {
-  return md.replace(/[ \t]+/g, ' ').replace(/ ?\\\n ?/g, '\\\n').replace(/^(\\\n|\s)+|(\\\n|\s)+$/g, '').split('\n').map(escapeLineStart).join('\n');
+function paragraph(md, lineStarts = true) {
+  const t = md.replace(/[ \t]+/g, ' ').replace(/ ?\\\n ?/g, '\\\n').replace(/^(\\\n|\s)+|(\\\n|\s)+$/g, '');
+  return lineStarts ? t.split('\n').map(escapeLineStart).join('\n') : t;
 }
 
 // ---------------------------------------------------------------- blocks
@@ -107,7 +110,7 @@ function block(el, ctx) {
   const tag = el.nodeName;
   const h = /^H([1-6])$/.exec(tag);
   if (h) {
-    const t = paragraph(inline(el, ctx)).replace(/\\\n/g, ' ');
+    const t = paragraph(inline(el, ctx), false).replace(/\\\n/g, ' '); // "## 1. Install" is a heading, not a list
     if (!t) return [];
     ctx.rich = true;
     return ['#'.repeat(+h[1]) + ' ' + t];
