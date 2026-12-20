@@ -8,8 +8,8 @@ import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 
 const FENCE = /^(\s*)(`{3,}|~{3,})([ \t]*)([^\s`]*)/;
 
-/** The word a fence line names its language with ('' for none). */
-export const fenceInfo = (text) => (FENCE.exec(text)?.[4] || '').toLowerCase();
+/** The word a fence line names its language with ('' for none), lower-cased unless `lower` is false. */
+export const fenceInfo = (text, lower = true) => { const w = FENCE.exec(text)?.[4] || ''; return lower ? w.toLowerCase() : w; };
 
 /** The word to write in a fence for a language: short and plain, such as `python`, `cpp`, `js`. */
 function fenceWord(d) {
@@ -32,12 +32,11 @@ function allChoices() {
   return choices;
 }
 
-/** What the header shows for a fence word. */
-export function languageLabel(word) {
-  if (!word) return 'Plain text';
-  const own = allChoices().find((c) => c.word && (c.word === word || c.keys.includes(word)));
-  if (own) return own.label;
-  return LanguageDescription.matchLanguageName(extraLanguages, word, true)?.name || word;
+/** The language's name, for the header's tooltip. */
+function languageName(word) {
+  const w = word.toLowerCase();
+  const own = allChoices().find((c) => c.word && (c.word === w || c.keys.includes(w)));
+  return own?.label || LanguageDescription.matchLanguageName(extraLanguages, w, true)?.name || '';
 }
 
 /** Choices that match what was typed: a match at the start of a name or alias first. */
@@ -157,8 +156,10 @@ export class CodeHeader extends WidgetType {
     el.className = 'cm-lp-codehead';
     const lang = document.createElement('button');
     lang.className = 'lang';
-    lang.textContent = languageLabel(this.word);
-    lang.title = 'Change the language';
+    // The word as written in the note (`bash`, not Shell); the full name is in the tooltip.
+    lang.textContent = this.word || 'plain text';
+    const full = this.word && languageName(this.word);
+    lang.title = (full && full.toLowerCase() !== this.word.toLowerCase() ? full + ': ' : '') + 'click to change the language';
     const copy = document.createElement('button');
     copy.className = 'copy';
     copy.textContent = 'Copy';

@@ -529,16 +529,21 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             let cls = 'cm-lp-pre';
             if (l === a) cls += ' cm-lp-pre-first';
             if (l === b) cls += ' cm-lp-pre-last';
-            const raw = carets ? active.has(l) : show; // a fence shows when the caret is on it
+            // Both fences show while the caret is on either one (click the header's empty part);
+            // editing the code inside leaves them hidden.
+            const raw = carets ? active.has(a) || active.has(b) : show;
             // The opening fence becomes a header: the language (click to change it) and Copy.
-            const head = fence && !raw && l === a;
+            // The closing one shrinks to the block's bottom edge.
+            const head = fence && !raw && l === a, foot = fence && !raw && l === b;
             if (head) cls += ' cm-lp-codeline';
+            else if (foot) cls += ' cm-lp-fenceend';
             else if (fence && !raw) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
             if (head) {
               const ind = /^\s*/.exec(ln.text)[0].length;
-              add(ln.from + ind, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text)) }));
+              add(ln.from + ind, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text, false)) }));
             }
+            if (foot && ln.to > ln.from) add(ln.from, ln.to, Decoration.replace({}));
             if (fence && raw && ln.to > ln.from) add(ln.from, ln.to, syn);
           }
           return false;
@@ -777,6 +782,7 @@ const theme = EditorView.theme({
   '.cm-lp-pre-first': { borderTopLeftRadius: '6px', borderTopRightRadius: '6px', paddingTop: '4px !important' },
   '.cm-lp-pre-last': { borderBottomLeftRadius: '6px', borderBottomRightRadius: '6px', paddingBottom: '4px !important' },
   '.cm-lp-fence': { color: 'var(--mu)', fontSize: '.75em', opacity: '.6' },
+  '.cm-line.cm-lp-fenceend': { fontSize: '1px', lineHeight: '2px', paddingBottom: '6px !important' },
   '.cm-lp-mark, .cm-lp-mark *': { background: 'var(--renderedMdBackground)', color: 'var(--renderedMdForeground) !important', textDecoration: 'none !important' },
   '.cm-lp-mark': { borderRadius: '3px' },
   '.cm-lp-wiki': { color: 'var(--ac)', textDecoration: 'underline', textDecorationThickness: '1px', textUnderlineOffset: '3px', cursor: 'pointer' },
