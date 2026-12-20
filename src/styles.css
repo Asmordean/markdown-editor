@@ -65,7 +65,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .link-btn { all: unset; cursor: pointer; color: var(--ac); text-decoration: underline; margin-top: 6px; display: inline-block; }
 
 .docarea { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.tabs-wrap { position: relative; flex-shrink: 0; z-index: 5; }
+.tabs-wrap { position: relative; flex-shrink: 0; z-index: 6; } /* above .cv, so its scroll bar shows over a canvas */
 /* The tab strip scrolls without a native bar (on Linux it covered the tabs, #21); its own thin
    bar sits just below, over the top edge of the editor. */
 .tabs { display: flex; background: var(--ch); border-bottom: 1px solid var(--bd); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
@@ -282,7 +282,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 #pane-a { position: relative; }
 .cv { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); outline: none; }
 .cv[hidden] { display: none; }
-.cv-tools { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--bd); background: var(--pn); flex-wrap: wrap; }
+/* The extra 8px at the top is always there for the tab strip's scroll bar, so nothing jumps when it appears. */
+.cv-tools { display: flex; align-items: center; gap: 6px; padding: 14px 10px 6px; border-bottom: 1px solid var(--bd); background: var(--pn); flex-wrap: wrap; }
 .cv-sep { width: 1px; height: 18px; background: var(--bd); margin: 0 4px; }
 .cv-zoom { min-width: 44px; text-align: center; color: var(--mu); font-size: 12px; }
 .cv-board { position: relative; flex: 1; overflow: hidden; cursor: grab;

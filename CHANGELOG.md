@@ -8,6 +8,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - Copies built from source, which can't install updates, say so instead of offering one that fails
   with “Invalid encoding in minisign data”. Released versions were not affected.
+- The tab strip's scroll bar also shows while a canvas is open. The canvas buttons sit slightly
+  lower to leave room for it.
 
 ## 1.4.1 (2026-12-20)
 
