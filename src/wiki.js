@@ -112,6 +112,30 @@ const tagUnderline = ViewPlugin.fromClass(class {
   update(u) { if (u.docChanged || u.viewportChanged || u.transactions.some((t) => t.reconfigured)) this.decorations = tagDecos(u.view); }
 }, { decorations: (v) => v.decorations });
 
+// Source mode: a wrapped list line hangs under its text, not its "- " (#19).
+// Monospace, so the marker's width in ch is exact.
+const LIST_RE = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)/;
+function hangDecos(view) {
+  if (!isMd(view.state) || view.dom.classList.contains('cm-rendered')) return Decoration.none;
+  const out = [];
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to;) {
+      const line = view.state.doc.lineAt(pos);
+      const m = LIST_RE.exec(line.text);
+      if (m && !inCode(view.state, line.from + m[1].length - 1)) {
+        const ch = m[1].replace(/\t/g, '    ').length;
+        out.push(Decoration.line({ class: 'cm-src-li', attributes: { style: `--src-hang:${ch}ch` } }).range(line.from));
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(out);
+}
+const sourceHang = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = hangDecos(view); }
+  update(u) { if (u.docChanged || u.viewportChanged || u.transactions.some((t) => t.reconfigured)) this.decorations = hangDecos(u.view); }
+}, { decorations: (v) => v.decorations });
+
 /** Where a tag is used: this document (live text) first, then the other notes. */
 function tagPlaces(view, tag) {
   const path = view.state.facet(docPath);
@@ -172,6 +196,8 @@ const tagHover = hoverTooltip((view, pos) => {
 }, { hoverTime: 350 });
 
 const theme = EditorView.baseTheme({
+  '&:not(.cm-rendered) .cm-line.cm-src-li': { paddingLeft: 'calc(6px + var(--src-hang))', textIndent: 'calc(-1 * var(--src-hang))' },
+  '&:not(.cm-rendered) .cm-src-li *': { textIndent: '0' },
   '&:not(.cm-rendered) .cm-tagref': { color: 'var(--ac)', textDecoration: 'underline', textUnderlineOffset: '2px' },
   '.cm-tooltip.cm-tooltip-hover:has(.cm-taghover)': { padding: 0, border: '1px solid var(--border)', borderRadius: '6px', overflow: 'hidden', background: 'var(--panel, var(--bg))' },
   '.cm-taghover': { fontFamily: 'var(--ui)', fontSize: '13px', minWidth: '260px', maxWidth: '520px' },
@@ -188,5 +214,5 @@ const theme = EditorView.baseTheme({
 });
 
 export function wikiExtension() {
-  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, tagUnderline, tagHover, theme];
+  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, tagUnderline, tagHover, sourceHang, theme];
 }

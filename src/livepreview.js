@@ -98,6 +98,54 @@ class Bullet extends WidgetType {
   }
 }
 
+// A list item's start (indent, bullet or number, checkbox) drawn as one box of a
+// known width, so the line can hang: wrapped text lines up under the item's text (#19).
+const LEVEL_EM = 1.6;
+const numEm = (chars) => chars * 0.62;
+function markerEm(kind, label, chars = label.length) {
+  if (kind === 'bullet') return 1.1;
+  const num = label ? numEm(chars) + 0.45 : 0;
+  return num + (kind === 'task' || kind === 'otask' ? 1.55 : 0);
+}
+class ListPrefix extends WidgetType {
+  constructor(depth, kind, label, checked, taskAt, chars) { super(); Object.assign(this, { depth, kind, label, checked, taskAt, chars }); }
+  eq(o) { return o.depth === this.depth && o.kind === this.kind && o.label === this.label && o.checked === this.checked && o.taskAt === this.taskAt && o.chars === this.chars; }
+  toDOM(view) {
+    const s = document.createElement('span');
+    s.className = 'cm-lp-prefix';
+    s.style.paddingLeft = this.depth * LEVEL_EM + 'em';
+    s.style.width = (this.depth * LEVEL_EM + markerEm(this.kind, this.label, this.chars)) + 'em';
+    if (this.kind === 'bullet') {
+      const b = document.createElement('span');
+      b.className = 'cm-lp-bullet';
+      b.textContent = ['•', '◦', '▪'][this.depth % 3];
+      s.append(b);
+    }
+    if (this.label) {
+      const n = document.createElement('span');
+      n.className = 'cm-lp-num';
+      n.textContent = this.label;
+      n.style.width = numEm(this.chars) + 'em';
+      s.append(n);
+    }
+    if (this.kind === 'task' || this.kind === 'otask') {
+      const b = document.createElement('input');
+      b.type = 'checkbox';
+      b.className = 'cm-lp-task';
+      b.checked = this.checked;
+      b.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const pos = view.posAtDOM(s) + this.taskAt;
+        view.dispatch({ changes: { from: pos + 1, to: pos + 2, insert: this.checked ? ' ' : 'x' } });
+      });
+      s.append(b);
+    }
+    return s;
+  }
+  ignoreEvent(e) { return e.type === 'mousedown' && e.target?.tagName === 'INPUT'; }
+}
+const hang = (em, first) => Decoration.line({ class: 'cm-lp-li', attributes: { style: `--hang:${em}em;--hang-first:${first ? em : 0}em` } });
+
 class Task extends WidgetType {
   constructor(checked) { super(); this.checked = checked; }
   eq(o) { return o.checked === this.checked; }
@@ -209,6 +257,9 @@ function collect(state, tree, active, ranges = null) {
     }
   };
   let listDepth = -1;
+  // List items drawn with a ListPrefix: their marks need no decorations of their own.
+  const prefixed = new Set();
+  const itemHang = new Map();
 
   let range = null;
   const enter = (n) => {
@@ -277,7 +328,61 @@ function collect(state, tree, active, ranges = null) {
           return;
         }
         case 'BulletList': case 'OrderedList': listDepth++; return;
+        case 'ListItem': {
+          const ln = doc.lineAt(n.from);
+          const lead = doc.sliceString(ln.from, n.from);
+          const mk = n.node.firstChild;
+          if (!/^[ \t]*$/.test(lead) || !mk || mk.name !== 'ListMark') return;
+          const bullet = n.node.parent?.name === 'BulletList';
+          let end = mk.to;
+          if (doc.sliceString(end, end + 1) === ' ') end++;
+          const task = mk.nextSibling?.name === 'Task' ? mk.nextSibling.firstChild : null;
+          let taskAt = 0, checked = false;
+          if (task && task.name === 'TaskMarker' && doc.lineAt(task.from).number === ln.number) {
+            taskAt = task.from - ln.from;
+            checked = /x/i.test(doc.sliceString(task.from, task.to));
+            end = task.to;
+            if (doc.sliceString(end, end + 1) === ' ') end++;
+          }
+          const depth = Math.max(0, listDepth);
+          const label = bullet ? '' : doc.sliceString(mk.from, mk.to);
+          // Numbers line up on the right, sized for the longest in the list ("9." and "10.").
+          let chars = label.length;
+          if (!bullet) for (let c = n.node.parent.firstChild; c; c = c.nextSibling) {
+            const m2 = c.firstChild;
+            if (c.name === 'ListItem' && m2?.name === 'ListMark') chars = Math.max(chars, m2.to - m2.from);
+          }
+          const kind = task && taskAt ? (bullet ? 'task' : 'otask') : bullet ? 'bullet' : 'num';
+          const em = depth * LEVEL_EM + markerEm(kind, label, chars);
+          itemHang.set(n.from, em);
+          add(ln.from, ln.from, hang(em, true));
+          if (isActive(n.from)) {
+            // Being edited: the raw "- [ ] " shows, in a box as wide as the drawn one.
+            add(ln.from, end, Decoration.mark({ class: 'cm-lp-rawprefix', attributes: { style: `min-width:${em}em` } }));
+            return;
+          }
+          prefixed.add(mk.from);
+          if (task && taskAt) prefixed.add(task.from);
+          add(ln.from, end, Decoration.replace({ widget: new ListPrefix(depth, kind, label, checked, taskAt, chars) }));
+          if (checked) { const e2 = ln.to; if (end < e2) add(end, e2, mark('cm-lp-done')); }
+          return;
+        }
+        case 'Paragraph': {
+          // Lines after the first in a list item: in line with the item's text.
+          const item = n.node.parent;
+          if (item?.name !== 'ListItem' || !itemHang.has(item.from)) return;
+          const em = itemHang.get(item.from);
+          const first = doc.lineAt(item.from).number;
+          for (let l = Math.max(first + 1, doc.lineAt(n.from).number); l <= doc.lineAt(n.to).number; l++) {
+            const L = doc.line(l);
+            add(L.from, L.from, hang(em, false));
+            const ws = /^[ \t]*/.exec(L.text)[0].length;
+            if (ws && !active.has(l)) add(L.from, L.from + ws, hide);
+          }
+          return;
+        }
         case 'ListMark': {
+          if (prefixed.has(n.from)) return;
           if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           if (n.node.parent?.parent?.name === 'BulletList') {
             const task = n.node.nextSibling?.name === 'Task';
@@ -288,6 +393,7 @@ function collect(state, tree, active, ranges = null) {
           return;
         }
         case 'TaskMarker': {
+          if (prefixed.has(n.from)) return;
           if (isActive(n.from)) { add(n.from, n.to, syn); return; }
           const checked = /x/i.test(doc.sliceString(n.from, n.to));
           add(n.from, n.to, Decoration.replace({ widget: new Task(checked) }));
@@ -535,6 +641,11 @@ const theme = EditorView.theme({
   '.cm-lp-link, .cm-lp-link *': { color: 'var(--ac)', textDecoration: 'underline' },
   '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)', background: 'var(--ch)' },
   '.cm-lp-bullet': { color: 'var(--mu)', display: 'inline-block', width: '1.1em' },
+  '.cm-line.cm-lp-li': { paddingLeft: 'calc(6px + var(--hang))', textIndent: 'calc(-1 * var(--hang-first))' },
+  '.cm-lp-li *': { textIndent: '0' },
+  '.cm-lp-prefix': { display: 'inline-block', boxSizing: 'border-box', whiteSpace: 'nowrap', verticalAlign: 'baseline' },
+  '.cm-lp-num': { display: 'inline-block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: 'var(--mu)', marginRight: '.45em' },
+  '.cm-lp-rawprefix': { display: 'inline-block', whiteSpace: 'pre' },
   '.cm-lp-task': { margin: '0 .45em 0 0', verticalAlign: 'middle', accentColor: 'var(--ac)' },
   '.cm-lp-done': { textDecoration: 'line-through', color: 'var(--mu)' },
   '.cm-lp-hr': { borderTop: '2px solid var(--bd)', margin: '.8em 0' },
