@@ -9,7 +9,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
-import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, tableEditing, tablesInPlace } from './tableedit.js';
+import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
@@ -231,20 +231,21 @@ const press = StateEffect.define();
 export const startPressed = Facet.define({ combine: (v) => v.some(Boolean) });
 
 /**
- * What to show as Markdown: { active: line numbers, carets: positions or null, held }.
+ * What to show as Markdown: { active: line numbers, carets: positions or null, spans: tables (see
+ * spannedTables), held }.
  * With `carets`, only the markup a caret touches shows; otherwise all of the active lines do.
  * While the mouse button is down nothing changes, so the text can't move away under the pointer.
  */
 function reveal(state, v, tr) {
-  if (!stayRendered(state)) return { active: activeLines(state), carets: null, held: false };
+  if (!stayRendered(state)) return { active: activeLines(state), carets: null, spans: [], held: false };
   let held = v ? v.held : state.facet(startPressed);
   if (tr) {
     if (tr.docChanged || (tr.selection && !tr.isUserEvent('select.pointer'))) held = false;
     for (const e of tr.effects) if (e.is(press)) held = e.value;
   }
-  if (held) return v?.carets ? { active: v.active, carets: v.carets, held } : { active: new Set(), carets: [], held };
+  if (held) return v?.carets ? { active: v.active, carets: v.carets, spans: v.spans, held } : { active: new Set(), carets: [], spans: [], held };
   const carets = state.selection.ranges.map((r) => r.head);
-  return { active: new Set(carets.map((p) => state.doc.lineAt(p).number)), carets, held };
+  return { active: new Set(carets.map((p) => state.doc.lineAt(p).number)), carets, spans: spannedTables(state), held };
 }
 
 const pressing = ViewPlugin.fromClass(class {
@@ -263,7 +264,7 @@ const pressing = ViewPlugin.fromClass(class {
  * Decorations for the whole document, or (with `ranges`) only for the top-level
  * blocks that start inside those ranges. Returns an unsorted array of ranges.
  */
-function collect(state, tree, { active, carets }, ranges = null) {
+function collect(state, tree, { active, carets, spans }, ranges = null) {
   const doc = state.doc;
   const dir = state.facet(docDir);
   const cell = state.facet(cellMode);
@@ -471,7 +472,7 @@ function collect(state, tree, { active, carets }, ranges = null) {
         }
         case 'Table': {
           const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
-          if (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to)) {
+          if (spans.includes(from) || (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to))) {
             for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) {
               const ln = doc.line(l);
               add(ln.from, ln.from, line('cm-lp-tablesrc'));
@@ -621,6 +622,7 @@ function update(v, tr) {
   const state = tr.state, r = reveal(state, v, tr), { active, carets } = r;
   if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state, r);
   if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state, r);
+  if (r.spans.length || v.spans.length) { if (tr.docChanged || String(r.spans) !== String(v.spans)) return full(state, r); }
   const tree = getTree(state);
   if (!tr.docChanged && tree !== v.tree) return full(state, r);
   // Within a line, moving the caret changes which of its symbols show.
