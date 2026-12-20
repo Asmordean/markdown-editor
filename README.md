@@ -142,8 +142,19 @@ editors I use into a single application without going too far overboard.
   into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
   `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
 - **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
-  `Daily/2026-12-19.md`, creating it from the *Daily note* template. Folder, name format and
-  template are in Preferences › Notes.
+  `Journal/2026/12/2026-12-19.md`, creating it and its folders from the *Daily note* template. A
+  link to a day without a note, such as tomorrow, makes that day's note the same way. Notes from
+  before the year folders are still found. The template is chosen in Preferences › Notes.
+- **Where a template's notes go**: start any template with these lines. They take the same
+  fill-ins, stay out of the note, and are checked as you edit; a template with a mistake in them
+  isn't saved. Notes can only go inside the vault.
+
+  ```
+  ---
+  folder: Journal/{{date:YYYY}}/{{date:MM}}
+  filename: {{date:YYYY-MM-DD}}
+  ---
+  ```
 
 ## Writing and Markdown extras
 

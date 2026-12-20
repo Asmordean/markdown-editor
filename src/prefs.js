@@ -108,10 +108,8 @@ export function openPreferences(s, themes, apply, actions) {
       <section>
         <h3>Notes</h3>
         <p class="hint help" data-about="Templates">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
-        <label class="fld"><span>Daily notes folder</span><input data-k="dailyFolder" value="${esc(s.dailyFolder)}" spellcheck="false"></label>
-        <label class="fld"><span>Daily note name</span><input data-k="dailyFormat" value="${esc(s.dailyFormat)}" spellcheck="false"></label>
-        <label class="fld"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>
-        <p class="hint help" data-about="Daily note name">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
+        <label class="fld"><span>Daily note template</span><span class="inline"><input data-k="dailyTemplate" class="grow" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"><button class="bt" data-act="editDaily">Edit…</button></span></label>
+        <p class="hint help" data-about="Daily notes">The calendar button on the toolbar opens today's note. The lines at the top of its template say where daily notes go, such as <code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code> and <code>filename: {{date:YYYY-MM-DD}}</code>. Codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name.</p>
       </section>
       <section>
         <h3>Writing</h3>

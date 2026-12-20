@@ -53,7 +53,7 @@ const settings = {
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true,
-  templatesFolder: 'Templates', dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
+  templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
 let configDir = '';
@@ -164,6 +164,7 @@ view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSess
 function onEditorUpdate(tab, u) {
   if (tabs[active] !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(scrollRestore);
+  checkTemplateLine(u);
   if (u.docChanged && viewB && tabB === tab && !u.transactions.some((t) => t.annotation(syncAnn))) {
     viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
   }
@@ -244,6 +245,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!path) return false;
   }
   const text = docText(tab);
+  const problem = NU.templateStatus(path, text)?.error;
+  if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
   // Saving it somewhere new that isn't secure writes plain text, so ask first.
   const keepEncrypted = !!tab.secure && path === cameFrom;
@@ -1890,11 +1893,22 @@ function setDiff(tab, original) {
   if (tab === cur()) refreshChrome();
 }
 
+/** A template's folder and filename lines are checked when the caret moves to another line. */
+let templateLine = 0;
+function checkTemplateLine(u) {
+  if (u.view !== view || !(u.selectionSet || u.docChanged) || !NU.templateName(cur()?.path)) return;
+  const n = u.state.doc.lineAt(u.state.selection.main.head).number;
+  if (n === templateLine) return;
+  templateLine = n;
+  renderBanner();
+}
+
 /** The bar's text when `path` is a template, a theme or the Markdown appearance file; '' otherwise. */
-function editingNote(path) {
+function editingNote(path, status) {
   if (!path) return '';
   const template = NU.templateName(path);
-  if (template) return `You are editing the template “${template}”. Saved changes are used for new notes made from it.`;
+  if (template) return status?.error ? `⚠ ${status.error} Fix this to save the template “${template}”.`
+    : `You are editing the template “${template}”. ${status?.note || 'Saved changes are used for new notes made from it.'}`;
   if (T.themesDir && /\.json$/i.test(path) && P.inside(path, T.themesDir)) {
     const id = P.baseName(path).replace(/\.json$/i, '');
     return `You are editing the theme “${T.themes[id]?.name || id}”. Save to apply your changes.`;
@@ -1906,7 +1920,9 @@ function editingNote(path) {
 function renderBanner() {
   const t = cur();
   const b = t?.banner;
-  const note = b ? '' : editingNote(t?.path);
+  const status = b || !NU.templateName(t?.path) ? null : NU.templateStatus(t.path, view.state.doc.toString());
+  const note = b ? '' : editingNote(t?.path, status);
+  bannerEl.classList.toggle('bad', !!status?.error);
   bannerEl.hidden = !b && !note;
   bannerEl.classList.toggle('alert', !!note);
   if (note) {
@@ -2020,6 +2036,7 @@ function showPreferences() {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
     editTheme, newTheme, editMdStyle, themeWindow: showThemeWindow,
     changeVault: chooseVault,
+    editDaily: NU.editDailyTemplate,
     checkUpdates: () => checkForUpdates(false),
     backupSettings: openBackupSettings
   });

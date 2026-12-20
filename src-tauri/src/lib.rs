@@ -739,6 +739,21 @@ async fn open_file(path: String) -> Result<Opened, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Whether `path` (which may not exist yet) is really inside `vault`, with links followed: the
+/// nearest part that exists has to be in the vault. A broken link counts as outside.
+#[tauri::command]
+fn inside_vault(vault: String, path: String) -> bool {
+    let Ok(root) = fs::canonicalize(&vault) else { return false };
+    let path = Path::new(&path);
+    if !path.is_absolute() || path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return false;
+    }
+    path.ancestors()
+        .find(|p| fs::symlink_metadata(p).is_ok())
+        .and_then(|p| fs::canonicalize(p).ok())
+        .is_some_and(|real| real.starts_with(&root))
+}
+
 /// Whether this copy can install updates. Only release builds carry the key that updates
 /// are checked with; without it every download is refused.
 #[tauri::command]
@@ -791,6 +806,7 @@ pub fn run() {
             sync::device_name,
             open_url,
             can_update,
+            inside_vault,
             backup::backup_save_passphrase,
             backup::backup_forget_passphrase,
             backup::backup_has_passphrase,
@@ -812,6 +828,36 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inside_vault_follows_links() {
+        let root = std::env::temp_dir().join(format!("forgepad-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (vault, out) = (root.join("vault"), root.join("vault-other"));
+        fs::create_dir_all(vault.join("Journal")).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        let ok = |p: PathBuf| inside_vault(vault.to_string_lossy().into_owned(), p.to_string_lossy().into_owned());
+        assert!(ok(vault.join("a.md")));
+        assert!(ok(vault.join("Journal/2026/12/a.md")));
+        assert!(!ok(out.join("a.md")), "a folder whose name starts like the vault's");
+        assert!(!ok(vault.join("../vault-other/a.md")));
+        assert!(!ok(vault.join("Journal/../../vault-other/a.md")));
+        assert!(!ok(PathBuf::from("Journal/a.md")), "relative");
+        assert!(!ok(PathBuf::from("/etc/a.md")));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&out, vault.join("link")).unwrap();
+            symlink(root.join("missing"), vault.join("broken")).unwrap();
+            symlink(vault.join("Journal"), vault.join("fine")).unwrap();
+            symlink(&vault, root.join("vault-link")).unwrap();
+            assert!(!ok(vault.join("link/2026/a.md")));
+            assert!(!ok(vault.join("broken/a.md")));
+            assert!(ok(vault.join("fine/a.md")), "a link that stays in the vault");
+            let v = root.join("vault-link").to_string_lossy().into_owned();
+            assert!(inside_vault(v.clone(), format!("{v}/a.md")), "the vault itself may be a link");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
     #[test]
     fn search_and_gzip() {
         let root = std::env::temp_dir().join("forgepad-test");

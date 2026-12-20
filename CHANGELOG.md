@@ -4,7 +4,28 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
-Nothing yet.
+### Added
+
+- Templates can say where their notes go, with `folder:` and `filename:` lines at the top. Missing
+  folders are made. The bar shows where new notes will be saved, or what's wrong, and a template
+  with a mistake in those lines isn't saved.
+
+### Changed
+
+- Daily notes go into year and month folders, such as `Journal/2026/12/2026-12-20.md`. The folder
+  and name are now set at the top of the daily note template instead of in Preferences; an existing
+  template gets the lines added with your current folder. Notes you already have stay where they
+  are and are still found.
+- New vaults use `Journal` for daily notes instead of `Daily`.
+
+### Fixed
+
+- A link to a day without a note, such as tomorrow, makes a proper daily note instead of a blank one.
+
+### Security
+
+- Notes made from templates and links can't be written outside the vault, even through a link
+  (symlink) inside it.
 
 ## 1.4.2 (2026-12-20)
 
