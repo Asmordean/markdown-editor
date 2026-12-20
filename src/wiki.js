@@ -6,6 +6,9 @@ import { syntaxTree } from '@codemirror/language';
 import { autocompletion } from '@codemirror/autocomplete';
 import { notes, WIKI_RE, TAG_RE, splitWiki, tagHits, noteName } from './notes.js';
 import { docPath } from './livepreview.js';
+import { linkAt, describeTarget } from './links.js';
+import { keymap } from '@codemirror/view';
+import { Prec } from '@codemirror/state';
 
 const isMd = (state) => syntaxTree(state).type.name === 'Document';
 const inCode = (state, pos) => {
@@ -82,13 +85,55 @@ const clicks = EditorView.domEventHandlers({
     if (!ctrl && !plain) return false;
     const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (pos == null) return false;
+    if (!isMd(view.state)) return false;
     const ref = refAt(view.state, pos);
-    if (!ref || !isMd(view.state)) return false;
-    e.preventDefault();
-    fire(ref);
-    return true;
+    if (ref) { e.preventDefault(); fire(ref); return true; }
+    // Ctrl+click on a Markdown link follows it (#20); a plain click still edits it.
+    const link = ctrl && linkAt(view.state, pos);
+    if (link) { e.preventDefault(); window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } })); return true; }
+    return false;
   }
 });
+
+// Ctrl+Enter with the caret in a link follows it.
+const linkKeys = Prec.high(keymap.of([{
+  key: 'Mod-Enter',
+  run(view) {
+    if (!isMd(view.state)) return false;
+    const r = view.state.selection.main;
+    const link = linkAt(view.state, r.head);
+    if (!link) return false;
+    window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } }));
+    return true;
+  }
+}]));
+
+// Rendered mode: hovering a link shows a Navigate button with where it goes.
+const linkHover = hoverTooltip((view, pos) => {
+  if (!view.dom.classList.contains('cm-rendered') || !isMd(view.state)) return null;
+  const link = linkAt(view.state, pos);
+  if (!link) return null;
+  return {
+    pos: link.from, end: link.to, above: false,
+    create() {
+      const dom = document.createElement('div');
+      dom.className = 'cm-linkhover';
+      const b = document.createElement('button');
+      b.className = 'lh-go';
+      b.textContent = 'Navigate';
+      b.title = 'Follow the link (Ctrl+click, or Ctrl+Enter with the caret in it)';
+      b.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } }));
+      });
+      const t = document.createElement('span');
+      t.className = 'lh-target';
+      t.textContent = describeTarget(link.url, view.state.facet(docPath));
+      dom.append(b, t);
+      return { dom };
+    }
+  };
+}, { hoverTime: 300 });
 
 // Source mode: tags are underlined like links (Rendered mode draws them as chips).
 const tagMark = Decoration.mark({ class: 'cm-tagref' });
@@ -196,6 +241,11 @@ const tagHover = hoverTooltip((view, pos) => {
 }, { hoverTime: 350 });
 
 const theme = EditorView.baseTheme({
+  '.cm-tooltip.cm-tooltip-hover:has(.cm-linkhover)': { border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--panel, var(--bg))', padding: '0' },
+  '.cm-linkhover': { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 8px 4px 4px', fontFamily: 'var(--ui)', fontSize: '12px', maxWidth: '520px' },
+  '.cm-linkhover .lh-go': { font: 'inherit', fontWeight: '600', border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--sel)', color: 'var(--tx)', padding: '2px 8px', cursor: 'pointer' },
+  '.cm-linkhover .lh-go:hover': { borderColor: 'var(--ac)' },
+  '.cm-linkhover .lh-target': { color: 'var(--mu)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--mono)' },
   '&:not(.cm-rendered) .cm-line.cm-src-li': { paddingLeft: 'calc(6px + var(--src-hang))', textIndent: 'calc(-1 * var(--src-hang))' },
   '&:not(.cm-rendered) .cm-src-li *': { textIndent: '0' },
   '&:not(.cm-rendered) .cm-tagref': { color: 'var(--ac)', textDecoration: 'underline', textUnderlineOffset: '2px' },
@@ -214,5 +264,5 @@ const theme = EditorView.baseTheme({
 });
 
 export function wikiExtension() {
-  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, tagUnderline, tagHover, sourceHang, theme];
+  return [autocompletion({ override: [wikiSource, tagSource], icons: false, activateOnTyping: true }), clicks, linkKeys, linkHover, tagUnderline, tagHover, sourceHang, theme];
 }

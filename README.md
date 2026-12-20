@@ -140,6 +140,15 @@ ForgePad exists for the things it doesn't do, or that are rare in any single edi
 
 ## Writing and Markdown extras
 
+- **Following links**: in Rendered mode, hovering a link shows a **Navigate** button and where it
+  goes; Ctrl+click (either mode) or Ctrl+Enter with the caret in a link follows it. `file.md`,
+  `sub/file.md`, `../file.md`, `<My Notes.md>` and `My%20Notes.md` work, relative to the note's
+  folder, with a case-insensitive fallback. `file.md#heading` scrolls to the heading (GitHub-style
+  ids, duplicates as `#heading-1`) and briefly highlights it (Preferences can turn that off);
+  `#heading` alone stays in the note. Web links open in the browser and other files (images,
+  PDFs) in their default app; program and script files are never opened. **Alt+← / Alt+→** (or
+  the mouse's back/forward buttons, or Search › Back / Forward) return through where links took you.
+- **Lists** hang: wrapped lines of a bullet, numbered or task item line up under its text.
 - **Word count** in the status bar for Markdown and plain text (and for the selection); hover
   for characters and reading time.
 - **Focus mode** (`Ctrl+Alt+F`, View menu) fades every paragraph but the one you're in.
@@ -297,6 +306,7 @@ the session lives in localStorage).
 | `src/canvas.js` | Canvas board (JSON Canvas) |
 | `src/themepicker.js` | Settings › Theme… window (preview, apply, import, export) |
 | `src/notes.js`, `src/notesui.js`, `src/wiki.js` | Wiki links, backlinks, tags, templates, daily notes, quick switcher |
+| `src/links.js` | Following Markdown links to files and headings, Back / Forward |
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |

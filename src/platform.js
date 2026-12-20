@@ -370,3 +370,8 @@ export async function openUrl(url) {
   if (!isTauri) { window.open(url, '_blank', 'noopener'); return; }
   return invoke('open_url', { url });
 }
+/** Opens a document (image, PDF, ...) in the system's default app. Program files are refused. */
+export async function openFileDefault(path) {
+  if (!isTauri) { console.log('open default', path); return; }
+  return invoke('open_file_default', { path });
+}

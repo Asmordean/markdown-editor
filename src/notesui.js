@@ -4,6 +4,7 @@ import * as P from './platform.js';
 import { notes, noteName, tagHits } from './notes.js';
 import { openPalette } from './palette.js';
 import { modal } from './prefs.js';
+import { remember } from './links.js';
 
 let ctx; // { settings, openPaths(paths), cur(), view(), refreshVault(), askName(title, value, ok), saveSettings(), sideTab(name) }
 
@@ -323,6 +324,7 @@ export async function openWiki({ target, heading }) {
     const direct = P.join(ctx.settings.vault, target);
     if (/\.\w+$/.test(target) && !/\.(md|markdown)$/i.test(target) && await P.exists(direct)) { await ctx.openPaths([direct]); return; }
   }
+  remember();
   if (!path) {
     const rel = target.replace(/\.(md|markdown)$/i, '');
     if (rel.split('/').some((x) => BAD.test(x) || x === '..' || !x.trim())) { P.showError(`“${target}” can’t be used as a note name.`); return; }
@@ -341,6 +343,7 @@ export async function openWiki({ target, heading }) {
 
 /** Opens a note at the nth use of a tag (the file may have changed since it was indexed). */
 async function openTagPlace({ path, tag, nth, pos }) {
+  remember();
   await ctx.openPaths([path]);
   const v = ctx.view();
   if (!v || !P.samePath(ctx.cur()?.path || '', path)) return;

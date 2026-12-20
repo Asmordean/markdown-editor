@@ -92,6 +92,7 @@ export function openPreferences(s, themes, apply, actions) {
           <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
         <label class="chk"><input type="checkbox" data-k="remoteImages"${s.remoteImages !== false ? ' checked' : ''}> Load images from the internet automatically</label>
         <p class="hint">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
+        <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>
       </section>
       <section>
         <h3>Notes</h3>

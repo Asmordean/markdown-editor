@@ -110,6 +110,54 @@ fn file_url(path: &str) -> String {
 }
 
 /// Shows a file or folder in the system file manager (Explorer, Dolphin, Nautilus...).
+/// Extensions that run code when "opened": links never open these (#20).
+const NEVER_OPEN: &[&str] = &[
+    "exe", "com", "bat", "cmd", "msi", "msp", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "scr", "pif",
+    "cpl", "lnk", "url", "reg", "jar", "appimage", "sh", "bash", "zsh", "fish", "csh", "run", "bin", "desktop", "command",
+    "app", "py", "pyw", "pl", "rb", "php", "deb", "rpm", "dll", "so", "msc", "gadget", "inf", "application", "appref-ms",
+];
+
+/// Opens a document (image, PDF, ...) in the system's default app, for links in notes.
+#[tauri::command]
+fn open_file_default(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    let p = fs::canonicalize(p).map_err(|_| format!("File not found: {path}"))?;
+    if !p.is_file() {
+        return Err(format!("Not a file: {path}"));
+    }
+    let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if ext.is_empty() || NEVER_OPEN.contains(&ext.as_str()) {
+        return Err(format!("ForgePad doesn't open program or script files from links ({}).", p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::metadata(&p).map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false) {
+            return Err("ForgePad doesn't open executable files from links.".into());
+        }
+    }
+    let s = p.to_string_lossy().into_owned();
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let s = s.trim_start_matches(r"\\?\").to_string();
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", &s])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&s).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(&s).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn reveal_path(path: String) -> Result<(), String> {
     use std::process::Command;
@@ -716,6 +764,7 @@ pub fn run() {
             startup_files,
             print_window,
             list_notes,
+            open_file_default,
             search_files,
             stat_files,
             write_base64,

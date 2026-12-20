@@ -31,6 +31,7 @@ import { docDir, docPath, setRemoteImages } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
+import * as LK from './links.js';
 import * as MAC from './macro.js';
 import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { buildOutline, isJson } from './outline.js';
@@ -50,7 +51,7 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false,
+  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true,
   templatesFolder: 'Templates', dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -110,7 +111,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     readOnly: binary,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
-    extensions: [imagePaste, wikiExtension()]
+    extensions: [imagePaste, wikiExtension(), LK.linkNavExtension()]
   });
   if (selection) {
     const len = tab.state.doc.length;
@@ -598,6 +599,8 @@ const commands = {
   'note.fromTemplate': () => NU.newFromTemplate(),
   'note.insertTemplate': () => NU.insertTemplate(),
   'file.saveTemplate': () => NU.saveAsTemplate(),
+  'nav.back': () => LK.goBack(),
+  'nav.forward': () => LK.goForward(),
   'settings.templates': () => NU.openTemplatesWindow(),
   'side.tags': () => { setSetting('side', true); setSetting('sideTab', 'tags'); },
   'line.duplicate': () => { copyLineDown(ev()); ev().focus(); },
@@ -655,7 +658,8 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine'
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine',
+  'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
 window.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -664,6 +668,12 @@ window.addEventListener('keydown', (e) => {
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
   if (e.key === 'Escape') closePopup();
 }, true);
+
+// Mouse back / forward buttons walk the link history, like a browser.
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 3) { e.preventDefault(); run('nav.back'); }
+  else if (e.button === 4) { e.preventDefault(); run('nav.forward'); }
+});
 
 // ---------------------------------------------------------------- menus
 
@@ -694,6 +704,7 @@ const menus = {
     ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
   Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+    ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.hasRendered(cur()?.lang)], '-',
@@ -2004,6 +2015,7 @@ async function start() {
     onChange: () => { $('st-rec').hidden = !MAC.isRecording(); },
     flash
   });
+  LK.initLinks({ settings, openPaths, cur, view: () => view, tabs: () => tabs, activate, flash });
   NU.initNotesUI({
     settings, openPaths, cur, view: () => view, refreshVault, askName, flash, saveSettings: scheduleSettings,
     sideTab: (k) => { setSetting('side', true); setSetting('sideTab', k); }
@@ -2132,7 +2144,7 @@ async function stateForB(tab, mode) {
     langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell, writing: writingOpts(),
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
-    extensions: [imagePaste, wikiExtension()],
+    extensions: [imagePaste, wikiExtension(), LK.linkNavExtension()],
     onUpdate: (u) => {
       if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
       const t = tabB;
