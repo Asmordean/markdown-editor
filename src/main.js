@@ -30,6 +30,8 @@ import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, setRemoteImages, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
+import { editLink, formatSelection, pasteLink } from './formatbar.js';
+import { cellView } from './tableedit.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
@@ -359,9 +361,11 @@ function setMode(mode) {
 
 // ---------------------------------------------------------------- formatting (Markdown)
 
+const MARK_KIND = { '**': 'strong', '*': 'em', '~~': 'strike', '`': 'code' };
 function wrapSelection(mark, view = ev()) {
   const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
+  if (formatSelection(cellView(view) || view, MARK_KIND[mark])) return true; // Rendered mode
   view.dispatch(view.state.changeByRange((r) => {
     const doc = view.state.doc;
     const before = doc.sliceString(r.from - mark.length, r.from);
@@ -412,6 +416,7 @@ const insertLink = (v) => {
   const view = v instanceof EditorView ? v : ev();
   const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
+  if (editLink(cellView(view) || view)) return true; // Rendered mode: a box asks for the address
   const r = view.state.selection.main;
   const text = view.state.sliceDoc(r.from, r.to) || 'link text';
   const insert = `[${text}](url)`;
@@ -427,6 +432,7 @@ const formatKeys = [
   ...tableKeys,
   { key: 'Mod-b', run: (v) => wrapSelection('**', v) },
   { key: 'Mod-i', run: (v) => wrapSelection('*', v) },
+  { key: 'Mod-Shift-x', run: (v) => wrapSelection('~~', v) },
   { key: 'Mod-`', run: (v) => wrapSelection('`', v) },
   // Notepad++ line keys
   { key: 'Mod-d', run: copyLineDown },
@@ -494,6 +500,7 @@ async function clip(kind) {
   if (kind === 'paste') {
     try {
       const text = await navigator.clipboard.readText();
+      if (pasteLink(cellView(view) || view, text)) return;
       const ranges = view.state.selection.ranges;
       const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
       // A copied column pastes one line per caret, as in Notepad++.
@@ -642,6 +649,7 @@ const commands = {
   'fmt.italic': () => wrapSelection('*'),
   'fmt.strike': () => wrapSelection('~~'),
   'fmt.code': () => wrapSelection('`'),
+  'fmt.clear': () => { if (!formatSelection(cellView(ev()) || ev(), 'clear')) flash('Select the text to clear, in Rendered mode'); },
   'fmt.heading': () => cycleHeading(),
   'fmt.link': () => insertLink(),
   'fmt.list': toggleList,
@@ -729,8 +737,8 @@ const menus = {
   ],
   Format: () => {
     const off = !L.isMarkdown(cur()?.lang);
-    return [['Bold', 'fmt.bold', 'Ctrl+B', false, off], ['Italic', 'fmt.italic', 'Ctrl+I', false, off], ['Strikethrough', 'fmt.strike', '', false, off],
-      ['Inline code', 'fmt.code', 'Ctrl+`', false, off], ['Link', 'fmt.link', 'Ctrl+K', false, off], '-',
+    return [['Bold', 'fmt.bold', 'Ctrl+B', false, off], ['Italic', 'fmt.italic', 'Ctrl+I', false, off], ['Strikethrough', 'fmt.strike', 'Ctrl+Shift+X', false, off],
+      ['Inline code', 'fmt.code', 'Ctrl+`', false, off], ['Link', 'fmt.link', 'Ctrl+K', false, off], ['Clear formatting', 'fmt.clear', '', false, off], '-',
       ['Heading level', 'fmt.heading', 'Ctrl+Shift+H', false, off], ['Bulleted list', 'fmt.list', '', false, off], ['Task list', 'fmt.task', '', false, off], ['Quote', 'fmt.quote', '', false, off], '-',
       ['Table', { sub: () => {
         const t = !off && inTable(view.state);
@@ -868,6 +876,7 @@ function openSub(item, items) {
 
 function closeSub() { subPopup?.remove(); subPopup = null; }
 
+window.addEventListener('fp-flash', (e) => flash(e.detail));
 // A web picture was loaded by clicking it.
 window.addEventListener('fp-redraw', () => { for (const v of [view, viewB]) if (v) v.dispatch({}); });
 // Menus opened from inside the editor (the handles of a table).
@@ -919,7 +928,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }

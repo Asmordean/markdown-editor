@@ -173,6 +173,10 @@ editors I use into a single application without going too far overboard.
   for characters and reading time.
 - **Focus mode** (`Ctrl+Alt+F`, View menu) fades every paragraph but the one you're in.
   **Typewriter mode** keeps the line you're typing in the middle of the window.
+- **Formatting toolbar**: select text in Rendered mode, also in a table cell, for bold, italic,
+  strikethrough, code, link and clear formatting. Link (`Ctrl+K`) asks for the address in a small box.
+  Paste a web address over selected text to make it a link, and hover a link to open, edit or remove it.
+  `Esc` hides the toolbar. Preferences › *Stay rendered while editing* turns this off.
 - **Tables you edit in place**: in Rendered mode, click a cell and type; the table stays drawn.
   Tab / Shift+Tab, the arrows and Enter move between cells, Ctrl+Enter adds a row, and Shift+Enter starts a
   new line in the cell (Markdown writes it as `<br>`). Backspace twice in an empty row deletes it. The handles at
@@ -340,6 +344,7 @@ the session lives in localStorage).
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
 | `src/lists.js` | Tab and Shift+Tab in lists in Rendered mode |
+| `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |
