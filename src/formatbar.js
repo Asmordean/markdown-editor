@@ -156,7 +156,7 @@ function toolbar(view) {
     all.link.setAttribute('aria-pressed', String(!!linkPartsAt(state, m.from, m.to)));
   };
   refresh(view.state);
-  return { dom, update: (u) => refresh(u.state), getCoords: () => selectionBox(view), offset: { x: 0, y: 5 } };
+  return { dom, update: (u) => refresh(u.state), getCoords: () => selectionBox(view), offset: { x: 0, y: 6 } };
 }
 
 function linkBox(view) {
@@ -195,12 +195,12 @@ function linkBox(view) {
     if (dom.contains(e.relatedTarget) || !document.hasFocus()) return;
     setTimeout(() => { if (dom.isConnected && !dom.contains(document.activeElement)) view.dispatch({ effects: closeBox.of(null) }); }, 0);
   });
-  return { dom, mount() { input.focus(); input.select(); }, offset: { x: 0, y: 5 }, ...(isNew ? { getCoords: () => selectionBox(view) } : {}) };
+  return { dom, mount() { input.focus(); input.select(); }, offset: { x: 0, y: 6 }, ...(isNew ? { getCoords: () => selectionBox(view) } : {}) };
 }
 
 const theme = EditorView.theme({
   '.cm-tooltip:has(> .cm-formatbar), .cm-tooltip.cm-formatbar, .cm-tooltip.cm-linkbox': {
-    background: 'var(--pn)', border: '1px solid var(--bd)', borderRadius: '6px', boxShadow: '0 4px 14px rgba(0,0,0,.25)', zIndex: '60', fontFamily: 'var(--ui)', fontWeight: 'normal'
+    background: 'var(--pn)', border: '1px solid var(--bd)', borderRadius: '6px', boxShadow: '0 1px 4px rgba(0,0,0,.3)', zIndex: '60', fontFamily: 'var(--ui)', fontWeight: 'normal'
   },
   '.cm-formatbar': { display: 'flex', alignItems: 'center', gap: '1px', padding: '2px', cursor: 'default', userSelect: 'none', whiteSpace: 'nowrap' },
   '.cm-formatbar button': {
