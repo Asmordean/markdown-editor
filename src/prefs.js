@@ -81,7 +81,7 @@ export function openPreferences(s, themes, apply, actions) {
         <p class="hint help">Preview, apply, import, export and edit themes, and the Markdown appearance.</p>
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Code and Source mode font</span><input data-k="editorFont" list="font-list" placeholder="Default (JetBrains Mono / Cascadia Code)" value="${esc(s.editorFont)}"></label>
-        <p class="hint help">Any font installed on your system works. Type its exact name.</p>
+        <p class="hint help" data-about="Fonts">Any font installed on your system works. Type its exact name.</p>
       </section>
       <section>
         <h3>Spacing</h3>
@@ -107,11 +107,11 @@ export function openPreferences(s, themes, apply, actions) {
       </section>
       <section>
         <h3>Notes</h3>
-        <p class="hint help">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
+        <p class="hint help" data-about="Templates">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
         <label class="fld"><span>Daily notes folder</span><input data-k="dailyFolder" value="${esc(s.dailyFolder)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note name</span><input data-k="dailyFormat" value="${esc(s.dailyFormat)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>
-        <p class="hint help">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
+        <p class="hint help" data-about="Daily note name">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
       </section>
       <section>
         <h3>Writing</h3>
@@ -139,7 +139,7 @@ export function openPreferences(s, themes, apply, actions) {
         <div class="row"><button class="bt" data-act="changeVault">Change…</button></div>
         <label class="chk"><input type="checkbox" data-k="historyEnabled"${s.historyEnabled ? ' checked' : ''}> Keep a version history when saving</label>
         <label class="fld"><span>Keep last</span><span class="inline"><input type="number" min="1" max="500" data-k="historyKeep" value="${s.historyKeep}"> versions of each file</span></label>
-        <p class="hint help">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>
+        <p class="hint help" data-about="Version history">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>
       </section>
     </div>
     ${fontList}

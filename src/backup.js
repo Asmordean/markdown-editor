@@ -332,7 +332,7 @@ export function openBackupSettings() {
         <label class="fld"><span>Private key file</span><span class="inline"><input data-b="keyPath" class="grow" value="${esc(b.keyPath)}" placeholder="${esc(keyHint)}" spellcheck="false"><button class="bt" id="bk-browse">Browse…</button></span></label>
         <p class="hint help">An OpenSSH key (ed25519, ECDSA or RSA). Its public half must be in <code>~/.ssh/authorized_keys</code> on the server.</p>
         <label class="chk"><input type="checkbox" id="bk-savepass"${b.savePass ? ' checked' : ''}> Remember the key’s passphrase in ${store}</label>
-        <p class="hint help" id="bk-passinfo">Leave this off for a key without a passphrase. If it’s off and the key has one, ForgePad asks once per session.</p>
+        <p class="hint help" data-about="Key passphrase" id="bk-passinfo">Leave this off for a key without a passphrase. If it’s off and the key has one, ForgePad asks once per session.</p>
         <label class="fld"><span>Folder on the server</span><input data-b="remoteDir" value="${esc(b.remoteDir)}" placeholder="ForgePad-vault" spellcheck="false"></label>
         <p class="hint help">A path without a leading <code>/</code> is inside your home folder on the server.</p>
         <p class="hint" id="bk-fp">${b.hostKey ? `Trusted server key: <code>${esc(b.hostKey)}</code> <button class="link" id="bk-forget-fp">Forget</button>` : 'The server’s key is checked and trusted the first time you connect.'}</p>
@@ -346,9 +346,9 @@ export function openBackupSettings() {
         <h3>What</h3>
         <label class="fld"><span>Skip files larger than</span><span class="inline"><input type="number" min="0" step="1" data-b="maxFileMb" value="${esc(b.maxFileMb)}"> MB (0 = no limit)</span></label>
         <label class="chk"><input type="checkbox" data-b="includeHistory"${b.includeHistory ? ' checked' : ''}> <span>Include version history (<code>.versionhistory</code>)</span></label>
-        <p class="hint help">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
+        <p class="hint help" data-about="Unsaved drafts">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
         <label class="fld"><span>Leave out (one per line; * and ? work, a name matches files and folders anywhere)</span><textarea data-b="exclude" rows="4" spellcheck="false">${esc(b.exclude.join('\n'))}</textarea></label>
-        <p class="hint help">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Server files.</p>
+        <p class="hint help" data-about="Deleted files">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Server files.</p>
       </section>
       <p class="hint" id="bk-last"></p>
     </div>

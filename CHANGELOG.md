@@ -4,6 +4,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+### Changed
+
+- The Help button in dialogs opens a panel to the right of the dialog, which moves with it, instead
+  of adding text between the settings.
+
 ### Fixed
 
 - Copies built from source, which can't install updates, say so instead of offering one that fails
