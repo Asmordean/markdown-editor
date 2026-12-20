@@ -79,7 +79,8 @@ editors I use into a single application without going too far overboard.
   to preview it, then Apply (or Cancel to go back). The same window imports, exports and
   edits themes (saving the JSON applies it) and opens the Markdown appearance file. Themes
   also set the colours of Markdown symbols on the line you're editing
-  (`renderedMdBackground`, `renderedMdForeground`) and of canvas cards (`canvasNoteBackground`).
+  (`renderedMdBackground`, `renderedMdForeground`) of canvas cards (`canvasNoteBackground`) and
+  of the bar shown while editing a template or theme (`alertBackground`).
 - **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
   CSS for headings, code, quotes, links, tables and so on in Rendered mode.
 - **Column editing like Notepad++**: Alt+drag, Alt+Shift+click or Alt+Shift+arrows for a
@@ -135,8 +136,9 @@ editors I use into a single application without going too far overboard.
   In Source mode tags are underlined; hovering a tag in either mode lists every place it's used
   (a short snippet and the note's name), and clicking one goes there.
 - **Templates**: kept in the vault's hidden `.template` folder (they sync with the vault but stay
-  out of the vault list). Settings › Templates… lists them to edit, add, rename or delete, and can
-  add Daily note, Meeting and Client note examples. File › Save as Template… turns the current tab
+  out of the vault list). Settings › Templates… lists them: click one to edit it, or use New,
+  Import, Rename and Delete. The first time, it offers ready-made Daily note, Meeting and Client
+  note templates. A coloured bar under the tabs shows when you're editing a template. File › Save as Template… turns the current tab
   into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
   `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
 - **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
@@ -195,12 +197,12 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
   changes banner if you have unsaved edits); changed on both, **both copies are kept**, the
   server's as `name (from LAPTOP, 2026-12-17 21-40).md`. Nothing is overwritten.
 - **Deletes** go to the server's trash (`.forgepad-sync/trash`) and to the other computers'
-  Recycle Bin / Trash. Browse server (in Remote Vault Sync) shows the server's files and its trash, opens a
+  Recycle Bin / Trash. Server files (in Remote Vault Sync) shows the server's files and its trash, opens a
   read-only copy, or restores a file.
 - **Two computers open at once** is fine: a short lock stops them syncing at the same moment
   (it expires by itself if a computer dies mid-sync), and the status bar says
   "also open on DESKTOP" when another computer has ForgePad open.
-- **Restore vault…** in Remote Vault Sync downloads everything into a folder you pick (for a new
+- **Restore** in Remote Vault Sync downloads everything into a folder you pick (for a new
   computer, or after a disk failure) and offers to use it as the vault.
 - Unsaved drafts (`.temp`) and each computer's `.forgepad/origins.json` never sync. Files over
   the size limit and patterns you leave out (`.git`, `node_modules`…) are skipped.
@@ -307,6 +309,7 @@ the session lives in localStorage).
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
+| `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |
 | `src/themepicker.js` | Settings › Theme… window (preview, apply, import, export) |
@@ -317,7 +320,7 @@ the session lives in localStorage).
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |
 | `src/cardeditor.js` | The live-preview editor inside canvas cards |
-| `src/backup.js` | Sync settings, schedule, status, Browse server, Restore |
+| `src/backup.js` | Sync settings, schedule, status, Server files, Restore |
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |
 | `src-tauri/src/secure.rs`, `src/secure.js` | Secure folders (age encryption) |

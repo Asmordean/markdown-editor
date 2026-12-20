@@ -3,6 +3,7 @@
 // what they last agreed on, then uploads, downloads or keeps both copies of a
 // file changed in two places. This file holds the settings dialog, the schedule,
 // the status bar, Browse server / Restore, and the passphrase / host key prompts.
+import { frameDialog } from './dialog.js';
 import * as P from './platform.js';
 import { modal } from './prefs.js';
 
@@ -292,7 +293,8 @@ export async function backupOnExit(seconds = 30) {
   veil.innerHTML = '<div class="modal backup-exit"><h2>Syncing your vault…</h2><p class="bx-msg">Sending changes to the server before ForgePad closes.</p><div class="modal-actions"><button class="bt">Skip</button></div></div>';
   let skip;
   const skipped = new Promise((r) => { skip = r; });
-  veil.querySelector('button').onclick = () => skip();
+  veil.querySelector('.modal-actions button').onclick = () => skip();
+  frameDialog(veil.firstChild, () => skip());
   const show = setTimeout(() => document.body.appendChild(veil), 400);
   const timeout = new Promise((r) => setTimeout(r, seconds * 1000));
   await Promise.race([backupNow({ quiet: true, exiting: true }), skipped, timeout]);
@@ -309,7 +311,15 @@ export function openBackupSettings() {
   const store = P.isWindows ? 'Windows Credential Manager' : 'the system keyring (Secret Service)';
   const m = modal(`
     <h2>Remote Vault Sync</h2>
-    <p class="hint">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>
+    <div class="dlg-tools">
+      <button class="bt" id="bk-now">Sync now</button>
+      <button class="bt" id="bk-test" title="Check that ForgePad can reach the server">Test</button>
+      <button class="bt" id="bk-browse-srv" title="See, open and restore the files on the server">Server files</button>
+      <button class="bt" id="bk-restore" title="Download the whole vault into a folder">Restore</button>
+      <button class="bt" id="bk-full" title="Compare every file by content, not just the ones that look changed">Check all</button>
+      <button class="bt" data-help>Help</button>
+    </div>
+    <p class="hint help">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>
     <div class="prefs">
       <label class="chk"><input type="checkbox" data-b="enabled"${b.enabled ? ' checked' : ''}> Sync the vault automatically</label>
       <section>
@@ -320,12 +330,12 @@ export function openBackupSettings() {
         </div>
         <label class="fld"><span>User name</span><input data-b="user" value="${esc(b.user)}" spellcheck="false"></label>
         <label class="fld"><span>Private key file</span><span class="inline"><input data-b="keyPath" class="grow" value="${esc(b.keyPath)}" placeholder="${esc(keyHint)}" spellcheck="false"><button class="bt" id="bk-browse">Browse…</button></span></label>
-        <p class="hint">An OpenSSH key (ed25519, ECDSA or RSA). Its public half must be in <code>~/.ssh/authorized_keys</code> on the server.</p>
+        <p class="hint help">An OpenSSH key (ed25519, ECDSA or RSA). Its public half must be in <code>~/.ssh/authorized_keys</code> on the server.</p>
         <label class="chk"><input type="checkbox" id="bk-savepass"${b.savePass ? ' checked' : ''}> Remember the key’s passphrase in ${store}</label>
-        <p class="hint" id="bk-passinfo">Leave this off for a key without a passphrase. If it’s off and the key has one, ForgePad asks once per session.</p>
+        <p class="hint help" id="bk-passinfo">Leave this off for a key without a passphrase. If it’s off and the key has one, ForgePad asks once per session.</p>
         <label class="fld"><span>Folder on the server</span><input data-b="remoteDir" value="${esc(b.remoteDir)}" placeholder="ForgePad-vault" spellcheck="false"></label>
-        <p class="hint">A path without a leading <code>/</code> is inside your home folder on the server.</p>
-        <p class="hint" id="bk-fp">${b.hostKey ? `Trusted server key: <code>${esc(b.hostKey)}</code> <button class="link" id="bk-forget-fp">Forget server</button>` : 'The server’s key is checked and trusted the first time you connect.'}</p>
+        <p class="hint help">A path without a leading <code>/</code> is inside your home folder on the server.</p>
+        <p class="hint" id="bk-fp">${b.hostKey ? `Trusted server key: <code>${esc(b.hostKey)}</code> <button class="link" id="bk-forget-fp">Forget</button>` : 'The server’s key is checked and trusted the first time you connect.'}</p>
       </section>
       <section>
         <h3>When</h3>
@@ -336,22 +346,17 @@ export function openBackupSettings() {
         <h3>What</h3>
         <label class="fld"><span>Skip files larger than</span><span class="inline"><input type="number" min="0" step="1" data-b="maxFileMb" value="${esc(b.maxFileMb)}"> MB (0 = no limit)</span></label>
         <label class="chk"><input type="checkbox" data-b="includeHistory"${b.includeHistory ? ' checked' : ''}> <span>Include version history (<code>.versionhistory</code>)</span></label>
-        <p class="hint">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
+        <p class="hint help">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
         <label class="fld"><span>Leave out (one per line; * and ? work, a name matches files and folders anywhere)</span><textarea data-b="exclude" rows="4" spellcheck="false">${esc(b.exclude.join('\n'))}</textarea></label>
-        <p class="hint">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Browse server.</p>
+        <p class="hint help">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Server files.</p>
       </section>
       <p class="hint" id="bk-last"></p>
     </div>
     <div class="modal-actions">
-      <button class="bt" id="bk-test">Test connection</button>
-      <button class="bt" id="bk-browse-srv">Browse server…</button>
-      <button class="bt" id="bk-restore">Restore vault…</button>
-      <button class="bt" id="bk-full" title="Compare every file by content, not just the ones that look changed">Check all files</button>
-      <button class="bt" id="bk-now">Sync now</button>
       <button class="bt primary" id="bk-done">Done</button>
     </div>`);
   const $ = (s) => m.el.querySelector(s);
-  const busy = (on) => m.el.querySelectorAll('.modal-actions .bt').forEach((x) => { x.disabled = on; });
+  const busy = (on) => m.el.querySelectorAll('.dlg-tools .bt, .modal-actions .bt').forEach((x) => { x.disabled = on; });
   const showLast = () => {
     const l = cfg().last;
     $('#bk-last').textContent = l ? `Last sync ${new Date(l.time).toLocaleString()}: ${l.ok ? '' : 'failed. '}${friendly(l.msg || '')}` : '';
@@ -359,7 +364,7 @@ export function openBackupSettings() {
   showLast();
   const showFp = () => {
     $('#bk-fp').innerHTML = cfg().hostKey
-      ? `Trusted server key: <code>${esc(cfg().hostKey)}</code> <button class="link" id="bk-forget-fp">Forget server</button>`
+      ? `Trusted server key: <code>${esc(cfg().hostKey)}</code> <button class="link" id="bk-forget-fp">Forget</button>`
       : 'The server’s key is checked and trusted the first time you connect.';
     const f = $('#bk-forget-fp');
     if (f) f.onclick = () => { cfg().hostKey = ''; ctx.saveSettings(); showFp(); };
@@ -417,7 +422,7 @@ export function openBackupSettings() {
       const fp = await withPrompts(false, (pass) => P.backupTest(wire(), pass));
       if (fp) { showFp(); P.showInfo(`Connected to ${b.host} and the folder “${b.remoteDir || 'ForgePad-vault'}” is ready.\n\nThis computer is “${deviceName}”.`); }
     } catch (err) { P.showError('Could not connect.\n\n' + friendly(String(err))); }
-    $('#bk-test').textContent = 'Test connection';
+    $('#bk-test').textContent = 'Test';
     busy(false);
   };
   const go = async (full) => {

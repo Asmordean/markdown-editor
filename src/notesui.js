@@ -77,7 +77,7 @@ async function moveOldTemplates() {
   if (!files.length) return;
   asked[s.vault] = true;
   ctx.saveSettings?.();
-  const ok = await P.confirm(`Templates now live in the vault's hidden “${TEMPLATE_DIR}” folder, out of the vault list.\n\nMove the folder “${P.baseName(old)}” (${files.length} template${files.length === 1 ? '' : 's'}) there?`, 'Move templates');
+  const ok = await P.confirm(`Templates now live in the vault's hidden “${TEMPLATE_DIR}” folder, out of the vault list.\n\nMove the folder “${P.baseName(old)}” (${files.length} template${files.length === 1 ? '' : 's'}) there?`, 'Move');
   if (!ok) return;
   try { await P.renamePath(old, templatesDir()); ctx.flash('Templates moved to ' + TEMPLATE_DIR); ctx.refreshVault(); }
   catch (e) { P.showError('Couldn’t move the templates: ' + e); }
@@ -109,13 +109,26 @@ async function writeExamples() {
   }
 }
 
+/** Remembers, per vault, that the ready-made templates were offered. */
+function setupDone() {
+  (ctx.settings.templatesSetup ||= {})[ctx.settings.vault] = true;
+  ctx.saveSettings?.();
+}
+
+/** The name of the template at `path`, or '' when it isn't one. */
+export function templateName(path) {
+  if (!path || !ctx?.settings.vault || !P.inside(path, templatesDir())) return '';
+  return P.baseName(path).replace(/\.(md|markdown)$/i, '');
+}
+
 /** The templates, creating the folder with examples the first time. */
 async function templatesOrSetup() {
   const list = await listTemplates();
   if (list.length) return list;
-  const ok = await P.confirm('There are no templates yet. Add three examples (Daily note, Meeting, Client note)?\n\nEdit them, or add your own, in Settings › Templates… or with File › Save as Template….', 'Add examples');
+  const ok = await P.confirm('There are no templates yet. Add three examples (Daily note, Meeting, Client note)?\n\nEdit them, or add your own, in Settings › Templates… or with File › Save as Template….', 'Add defaults');
   if (!ok) return [];
   await writeExamples();
+  setupDone();
   return listTemplates();
 }
 
@@ -138,82 +151,131 @@ export async function saveAsTemplate() {
   ctx.flash('Saved template ' + name.replace(/\.(md|markdown)$/i, ''));
 }
 
-/** Settings › Templates…: the installed templates, to open, add, rename or delete. */
+/** Asks for a template's file name, adding `ext` if none is typed. Null when canceled or not usable. */
+async function askTemplateName(title, value, ok, ext) {
+  let name = (await ctx.askName(title, value, ok))?.trim();
+  if (!name) return null;
+  if (BAD.test(name) || name.startsWith('.')) { P.showError('A name can’t start with a dot or contain \\ / : * ? " < > |'); return null; }
+  if (!TEMPLATE_EXT.test(name)) name += ext;
+  return name;
+}
+
+/** Copies files into the template folder; a name already in use gets a number. */
+async function importTemplates() {
+  const files = await P.pickFiles([{ name: 'Templates', extensions: ['md', 'markdown', 'txt', 'canvas'] }]);
+  if (files.length) await P.makeDir(templatesDir());
+  for (const f of files) {
+    const name = P.baseName(f);
+    if (!TEMPLATE_EXT.test(name)) { P.showError(`${name} can’t be a template. Use a Markdown, text or canvas file.`); continue; }
+    try {
+      // Templates aren't encrypted, so an encrypted note must not end up here as plain text.
+      if (await P.isSecure(f)) { P.showError(`${name} is encrypted, so it wasn’t imported.`); continue; }
+      const [, stem, ext] = /^(.*)(\.\w+)$/.exec(name);
+      let to = P.join(templatesDir(), name);
+      for (let n = 2; await P.exists(to); n++) to = P.join(templatesDir(), `${stem} ${n}${ext}`);
+      await P.writeText(to, await P.readText(f));
+    } catch (e) { P.showError(`Couldn’t import ${name}: ${e}`); }
+  }
+}
+
+/** Settings › Templates…: the installed templates. A click opens one to edit. */
 export async function openTemplatesWindow() {
   if (!ctx.settings.vault) { P.showError('Templates are kept in the vault. Choose a vault in Preferences first.'); return; }
   let list = await listTemplates();
-  let picked = list[0]?.path || '';
+  let action = ''; // 'rename' or 'delete' while waiting for a template to be picked
   const m = modal(`
     <h2>Templates</h2>
-    <p class="hint">Kept in the vault's hidden <code>${TEMPLATE_DIR}</code> folder. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
-    <div class="th-list tp-list" role="listbox" tabindex="0"></div>
-    <div class="row th-tools">
-      <button class="bt" data-t="edit" title="Open the template in a tab; save it as usual">Edit</button>
-      <button class="bt" data-t="new" title="A new, empty template">New…</button>
-      <button class="bt" data-t="rename">Rename…</button>
-      <button class="bt" data-t="delete" title="Move the template to the Trash">Delete</button>
-      <button class="bt" data-t="examples" title="Add Daily note, Meeting and Client note (existing ones are kept)">Add examples</button>
-      <button class="bt" data-t="folder" title="Show the folder in your file manager">Show folder</button>
+    <div class="dlg-tools">
+      <button class="bt" data-t="new" title="Create an empty template and open it">New</button>
+      <button class="bt" data-t="import" title="Add Markdown, text or canvas files as templates">Import</button>
+      <button class="bt" data-t="rename" title="Then click the template to rename">Rename</button>
+      <button class="bt" data-t="delete" title="Then click the template to move to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}">Delete</button>
+      <button class="bt" data-help>Help</button>
     </div>
-    <div class="modal-actions"><button class="bt primary" id="tp-close">Close</button></div>`);
-  m.el.querySelector('.modal').classList.add('th-modal');
-  const box = m.el.querySelector('.tp-list');
-  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    <div class="help hint">
+      <p>Click a template to edit it. Use one with File › New Note from Template… or Edit › Insert Template…. File › Save as Template… turns the current tab into one.</p>
+      <p>These are filled in when a template is used: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>. <code>{{cursor}}</code> is where the caret goes.</p>
+      <p>Templates are kept in the vault's hidden <code>${TEMPLATE_DIR}</code> folder.</p>
+    </div>
+    <p class="tp-note" role="status" hidden></p>
+    <div class="tp-setup" hidden>
+      <p>Would you like to start with some ready-made templates?</p>
+      <p class="hint">Daily note, Meeting and Client note. You can change or delete them at any time.</p>
+      <div class="row"><button class="bt primary" data-t="defaults">Add defaults</button><button class="bt" data-t="none">Start empty</button></div>
+    </div>
+    <div class="th-list tp-list"></div>`);
+  const $ = (q) => m.el.querySelector(q);
+  $('.modal').classList.add('th-modal');
+  const box = $('.tp-list');
   const kind = (f) => /\.canvas$/i.test(f) ? 'Canvas' : /\.txt$/i.test(f) ? 'Text' : 'Markdown';
   const draw = () => {
+    const setup = !list.length && !ctx.settings.templatesSetup?.[ctx.settings.vault];
+    $('.tp-setup').hidden = !setup;
+    $('.dlg-tools').hidden = box.hidden = setup;
+    if (!list.length) action = '';
     box.innerHTML = list.length
-      ? list.map((t) => `<button class="th-item${t.path === picked ? ' sel' : ''}" role="option" aria-selected="${t.path === picked}" data-p="${esc(t.path)}">
-          <span class="th-check">${t.path === picked ? '✓' : ''}</span><span class="th-name">${esc(t.name)}</span><span class="th-kind">${kind(t.file)}</span></button>`).join('')
-      : '<p class="hint" style="padding:10px">No templates yet. Use <b>New…</b>, <b>Add examples</b>, or File › Save as Template….</p>';
-    for (const b of m.el.querySelectorAll('[data-t=edit],[data-t=rename],[data-t=delete]')) b.disabled = !picked;
+      ? list.map((t) => `<button class="th-item" data-p="${esc(t.path)}"><span class="th-name">${esc(t.name)}</span><span class="th-kind">${kind(t.file)}</span></button>`).join('')
+      : '<div class="tp-empty"><p class="hint">No templates yet. Use <b>New</b> or <b>Import</b>, or start with the ready-made ones.</p><button class="bt" data-t="defaults">Add defaults</button></div>';
+    for (const k of ['rename', 'delete']) {
+      const b = $(`[data-t=${k}]`);
+      b.disabled = !list.length;
+      b.setAttribute('aria-pressed', String(action === k));
+    }
+    $('.tp-note').hidden = !action;
+    $('.tp-note').textContent = action ? `Click the template to ${action}, or press Esc to cancel.` : '';
   };
-  const reload = async (keep) => { list = await listTemplates(); picked = keep && list.some((t) => t.path === keep) ? keep : list[0]?.path || ''; draw(); };
-  draw();
-  const edit = async () => { if (!picked) return; m.close(); await ctx.openPaths([picked]); };
-  box.addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) { picked = b.dataset.p; draw(); } });
-  box.addEventListener('dblclick', (e) => { if (e.target.closest('[data-p]')) edit(); });
-  box.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); edit(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const i = list.findIndex((t) => t.path === picked) + (e.key === 'ArrowDown' ? 1 : -1);
-    if (list[i]) { picked = list[i].path; draw(); box.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }); }
-  });
-  m.el.querySelector('#tp-close').onclick = () => m.close();
-  m.el.querySelector('.th-tools').addEventListener('click', async (e) => {
+  const reload = async () => { action = ''; list = await listTemplates(); draw(); };
+  const open = async (path) => { m.close(); await ctx.openPaths([path]); };
+
+  const create = async () => {
+    const name = await askTemplateName('New template', 'My template', 'Create', '.md');
+    if (!name) return;
+    const path = P.join(templatesDir(), name);
+    if (await P.exists(path)) { P.showError('That template already exists.'); return; }
+    await P.makeDir(templatesDir());
+    await P.writeText(path, /\.canvas$/i.test(name) ? '{\n\t"nodes": [],\n\t"edges": []\n}\n' : '# {{title}}\n\n{{cursor}}\n');
+    await open(path);
+  };
+  const rename = async (t) => {
+    const folder = t.name.slice(0, t.name.lastIndexOf('/') + 1); // a template in a subfolder stays there
+    const old = t.name.slice(folder.length);
+    const name = await askTemplateName('Rename template', old, 'Rename', (/\.\w+$/.exec(t.path) || ['.md'])[0]);
+    if (!name || name === P.baseName(t.path)) return;
+    const to = P.join(P.dirName(t.path), name);
+    if (await P.exists(to)) { P.showError('That template already exists.'); return; }
+    await P.renamePath(t.path, to);
+    if (ctx.settings.dailyTemplate === t.name) { ctx.settings.dailyTemplate = folder + name.replace(/\.(md|markdown)$/i, ''); ctx.saveSettings?.(); }
+  };
+  const remove = async (t) => {
+    if (await P.confirm(`Move the template “${t.name}” to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}?`, 'Delete')) await P.trashPath(t.path);
+  };
+
+  m.el.addEventListener('click', async (e) => {
+    const item = list.find((t) => t.path === e.target.closest('[data-p]')?.dataset.p);
     const t = e.target.closest('[data-t]')?.dataset.t;
-    const cur = list.find((x) => x.path === picked);
-    if (t === 'edit') edit();
-    else if (t === 'new') {
-      let name = await ctx.askName('New template', 'My template', 'Create');
-      if (!name) return;
-      name = name.trim();
-      if (BAD.test(name) || name.startsWith('.')) { P.showError('A name can’t start with a dot or contain \\ / : * ? " < > |'); return; }
-      if (!TEMPLATE_EXT.test(name)) name += '.md';
-      const path = P.join(templatesDir(), name);
-      if (await P.exists(path)) { P.showError('That template already exists.'); return; }
-      await P.makeDir(templatesDir());
-      await P.writeText(path, /\.canvas$/i.test(name) ? '{\n\t"nodes": [],\n\t"edges": []\n}\n' : '# {{title}}\n\n{{cursor}}\n');
-      picked = path; m.close(); await ctx.openPaths([path]);
-    } else if (t === 'rename' && cur) {
-      let name = await ctx.askName('Rename template', cur.name, 'Rename');
-      if (!name || name.trim() === cur.name) return;
-      name = name.trim();
-      if (BAD.test(name) || name.startsWith('.')) { P.showError('A name can’t start with a dot or contain \\ / : * ? " < > |'); return; }
-      const ext = (/\.\w+$/.exec(cur.path) || ['.md'])[0];
-      if (!TEMPLATE_EXT.test(name)) name += ext;
-      const to = P.join(P.dirName(cur.path), name);
-      if (await P.exists(to)) { P.showError('That template already exists.'); return; }
-      try { await P.renamePath(cur.path, to); } catch (err) { P.showError(String(err)); return; }
-      if (ctx.settings.dailyTemplate === cur.name) { ctx.settings.dailyTemplate = name.replace(/\.(md|markdown)$/i, ''); ctx.saveSettings?.(); }
-      await reload(to);
-    } else if (t === 'delete' && cur) {
-      if (!(await P.confirm(`Move the template “${cur.name}” to the Trash?`, 'Delete'))) return;
-      try { await P.trashPath(cur.path); } catch (err) { P.showError(String(err)); return; }
-      await reload();
-    } else if (t === 'examples') { await writeExamples(); await reload(picked); }
-    else if (t === 'folder') { await P.makeDir(templatesDir()); P.revealPath(templatesDir()); }
+    try {
+      if (item) {
+        if (!action) { await open(item.path); return; }
+        await (action === 'rename' ? rename(item) : remove(item));
+        await reload();
+      } else if (t === 'rename' || t === 'delete') { action = action === t ? '' : t; draw(); }
+      else if (t === 'new') await create();
+      else if (t === 'import') { await importTemplates(); await reload(); }
+      else if (t === 'defaults') { await writeExamples(); setupDone(); await reload(); }
+      else if (t === 'none') { setupDone(); draw(); }
+    } catch (err) { P.showError(String(err)); }
   });
+  $('.modal').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && action) { e.stopPropagation(); action = ''; draw(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const items = [...box.querySelectorAll('[data-p]')];
+    const i = items.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    items[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+  });
+  draw();
+  setTimeout(() => ($('.tp-setup:not([hidden]) .primary') || $('[data-p]') || $('[data-t=new]')).focus(), 0);
 }
 
 function pickTemplate(list, placeholder) {

@@ -1,5 +1,6 @@
 // Preferences dialog and the first-run "choose your vault" dialog.
 import * as P from './platform.js';
+import { frameDialog } from './dialog.js';
 
 const FONT_SUGGESTIONS = [
   'Inter', 'Segoe UI', 'Noto Sans', 'Ubuntu', 'Cantarell', 'Arial', 'Georgia', 'Charter', 'Cambria', 'Merriweather',
@@ -7,17 +8,26 @@ const FONT_SUGGESTIONS = [
   'Fira Code', 'Source Code Pro', 'Hack', 'DejaVu Sans Mono', 'Noto Sans Mono', 'Ubuntu Mono'
 ];
 
-export function modal(html, { dismissable = true } = {}) {
+/** `onDismiss` runs when the dialog is closed with the X, Esc or a click outside it. */
+export function modal(html, { dismissable = true, onDismiss } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-wrap';
   wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(wrap);
   const close = () => wrap.remove();
+  const dismiss = () => { close(); onDismiss?.(); };
+  frameDialog(wrap.firstChild, dismissable ? dismiss : null);
   if (dismissable) {
-    wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) close(); });
-    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+    wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) dismiss(); });
+    wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } });
+    // Focus falls back to the page when the focused control is redrawn; Esc still has to work.
+    const onKey = (e) => {
+      if (!wrap.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      if (e.key === 'Escape' && e.target === document.body && [...document.querySelectorAll('.modal-wrap')].at(-1) === wrap) dismiss();
+    };
+    document.addEventListener('keydown', onKey);
   }
-  setTimeout(() => wrap.querySelector('button, input, select')?.focus(), 0);
+  setTimeout(() => wrap.querySelector('button:not(.dlg-x), input, select')?.focus(), 0);
   return { el: wrap, close };
 }
 
@@ -36,8 +46,8 @@ export function chooseVaultFirstRun(defaultVault) {
       <label class="fld"><span>Keep last</span><span class="inline"><input type="number" id="fr-keep" min="1" max="500" value="5"> versions of each file</span></label>
       <p class="hint">Older versions are kept as small compressed files and can be reopened from File › Version history. You can change this later in Preferences.</p>
       <div class="modal-actions">
-        <button class="bt" id="fr-browse">Choose another folder…</button>
-        <button class="bt primary" id="fr-ok">Use this folder</button>
+        <button class="bt" id="fr-browse">Browse…</button>
+        <button class="bt primary" id="fr-ok">Use folder</button>
       </div>`, { dismissable: false });
     const input = m.el.querySelector('#fr-path');
     m.el.querySelector('#fr-browse').onclick = async () => {
@@ -63,20 +73,21 @@ export function openPreferences(s, themes, apply, actions) {
   const fontList = `<datalist id="font-list">${FONT_SUGGESTIONS.map((f) => `<option value="${esc(f)}">`).join('')}</datalist>`;
   const m = modal(`
     <h2>Preferences</h2>
+    <div class="dlg-tools"><button class="bt" data-help>Help</button></div>
     <div class="prefs">
       <section>
         <h3>Appearance</h3>
         <label class="fld"><span>Theme</span><span class="inline"><input readonly value="${esc(themes[s.theme]?.name || s.theme)}"><button class="bt" data-act="themeWindow">Theme…</button></span></label>
-        <p class="hint">Preview, apply, import, export and edit themes, and the Markdown appearance.</p>
+        <p class="hint help">Preview, apply, import, export and edit themes, and the Markdown appearance.</p>
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Code and Source mode font</span><input data-k="editorFont" list="font-list" placeholder="Default (JetBrains Mono / Cascadia Code)" value="${esc(s.editorFont)}"></label>
-        <p class="hint">Any font installed on your system works. Type its exact name.</p>
+        <p class="hint help">Any font installed on your system works. Type its exact name.</p>
       </section>
       <section>
         <h3>Spacing</h3>
         <label class="fld"><span>Text line spacing: <b id="ls-val">${s.lineSpacing}</b></span>
           <input type="range" min="1" max="2.4" step="0.05" data-k="lineSpacing" value="${s.lineSpacing}"></label>
-        <p class="hint">Rendered Markdown uses a little more (this value + 0.1).</p>
+        <p class="hint help">Rendered Markdown uses a little more (this value + 0.1).</p>
         <label class="fld"><span>Outline and Vault list spacing: <b id="ss-val">${s.sideSpacing} px</b></span>
           <input type="range" min="0" max="8" step="1" data-k="sideSpacing" value="${s.sideSpacing}"></label>
       </section>
@@ -91,16 +102,16 @@ export function openPreferences(s, themes, apply, actions) {
           <option value="source"${s.defaultMode === 'source' ? ' selected' : ''}>Source mode</option>
           <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
         <label class="chk"><input type="checkbox" data-k="remoteImages"${s.remoteImages !== false ? ' checked' : ''}> Load images from the internet automatically</label>
-        <p class="hint">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
+        <p class="hint help">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
         <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>
       </section>
       <section>
         <h3>Notes</h3>
-        <p class="hint">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
+        <p class="hint help">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>
         <label class="fld"><span>Daily notes folder</span><input data-k="dailyFolder" value="${esc(s.dailyFolder)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note name</span><input data-k="dailyFormat" value="${esc(s.dailyFormat)}" spellcheck="false"></label>
         <label class="fld"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>
-        <p class="hint">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
+        <p class="hint help">Name codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name. The calendar button on the toolbar opens today's note.</p>
       </section>
       <section>
         <h3>Writing</h3>
@@ -108,7 +119,7 @@ export function openPreferences(s, themes, apply, actions) {
         <label class="fld"><span>Spelling</span><select data-k="spellLang">
           ${[['', 'System default'], ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)']]
             .map(([v, t]) => `<option value="${v}"${(s.spellLang || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <p class="hint">${P.isWindows
+        <p class="hint help">${P.isWindows
           ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
           : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>
       </section>
@@ -120,7 +131,7 @@ export function openPreferences(s, themes, apply, actions) {
       <section>
         <h3>Remote Vault Sync</h3>
         <p class="hint">${s.backup?.enabled ? `Syncing the vault with <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Keep your vault in step with your own server over SSH (SFTP), for every computer you use.'}</p>
-        <div class="row"><button class="bt" data-act="backupSettings">Remote Vault Sync…</button></div>
+        <div class="row"><button class="bt" data-act="backupSettings">Sync…</button></div>
       </section>
       <section>
         <h3>Vault</h3>
@@ -128,7 +139,7 @@ export function openPreferences(s, themes, apply, actions) {
         <div class="row"><button class="bt" data-act="changeVault">Change…</button></div>
         <label class="chk"><input type="checkbox" data-k="historyEnabled"${s.historyEnabled ? ' checked' : ''}> Keep a version history when saving</label>
         <label class="fld"><span>Keep last</span><span class="inline"><input type="number" min="1" max="500" data-k="historyKeep" value="${s.historyKeep}"> versions of each file</span></label>
-        <p class="hint">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>
+        <p class="hint help">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>
       </section>
     </div>
     ${fontList}

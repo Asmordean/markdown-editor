@@ -16,26 +16,28 @@ export function openThemeWindow(ctx) {
   let picked = original;
   const m = modal(`
     <h2>Theme</h2>
-    <p class="hint">Click a theme to try it. <b>Apply</b> keeps it; Cancel goes back to the one you had.</p>
+    <div class="dlg-tools">
+      <button class="bt" data-t="new" title="Copy the selected theme to a new file and open it">New</button>
+      <button class="bt" data-t="edit" title="Open the selected theme's JSON in a tab; saving it applies the changes">Edit</button>
+      <button class="bt" data-t="import" title="Add a theme .json file">Import</button>
+      <button class="bt" data-t="export" title="Save a copy of the selected theme">Export</button>
+      <button class="bt" data-t="folder" title="Open the themes folder">Folder</button>
+      <button class="bt" data-t="md" title="Fonts, sizes and colours of headings, quotes, code and more in Rendered mode">Markdown</button>
+      <button class="bt" data-help>Help</button>
+    </div>
+    <div class="help hint">
+      <p>Click a theme to try it. <b>Apply</b> keeps it; <b>Cancel</b> goes back to the one you had.</p>
+      <p><b>New</b> copies the selected theme to a new file. <b>Edit</b> opens the selected theme as JSON; saving it applies the changes. <b>Markdown</b> opens the file that sets how headings, quotes, code and more look in Rendered mode.</p>
+    </div>
     <div class="th-list" role="listbox" tabindex="0"></div>
-    <div class="row th-tools">
-      <button class="bt" data-t="new" title="Copy the selected theme to a new file and open it">New from selected…</button>
-      <button class="bt" data-t="edit" title="Open the selected theme's JSON in a tab; saving it applies the changes">Edit (JSON)</button>
-      <button class="bt" data-t="import" title="Add a theme .json file">Import…</button>
-      <button class="bt" data-t="export" title="Save a copy of the selected theme">Export…</button>
-      <button class="bt" data-t="folder" title="Open the themes folder">Themes folder</button>
-    </div>
-    <div class="row th-tools">
-      <button class="bt" data-t="md" title="Fonts, sizes and colours of headings, quotes, code and more in Rendered mode">Markdown appearance (JSON)…</button>
-    </div>
     <div class="modal-actions">
       <button class="bt" id="th-cancel">Cancel</button>
       <button class="bt primary" id="th-apply">Apply</button>
-    </div>`);
+    </div>`, { onDismiss: () => finish(false) }); // the X, Esc and a click outside count as Cancel
   m.el.querySelector('.modal').classList.add('th-modal');
   const list = m.el.querySelector('.th-list');
 
-  const preview = (id) => { picked = id; T.applyTheme(id); draw(); };
+  const preview = (id) => { picked = id; T.applyTheme(id); draw(); list.focus(); };
   const draw = () => {
     list.innerHTML = Object.entries(T.themes)
       .sort((a, b) => a[1].name.localeCompare(b[1].name))
@@ -69,9 +71,6 @@ export function openThemeWindow(ctx) {
   };
   m.el.querySelector('#th-apply').onclick = () => finish(true);
   m.el.querySelector('#th-cancel').onclick = () => finish(false);
-  // Esc or a click outside counts as Cancel.
-  m.el.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); }, true);
-  m.el.addEventListener('mousedown', (e) => { if (e.target === m.el) finish(false); }, true);
 
   const reload = async (select) => {
     T.themeErrors.length = 0;
@@ -80,7 +79,7 @@ export function openThemeWindow(ctx) {
     preview(T.themes[select] ? select : T.themes[picked] ? picked : Object.keys(T.themes)[0]);
   };
 
-  m.el.querySelector('.th-tools').parentElement.addEventListener('click', async (e) => {
+  m.el.querySelector('.dlg-tools').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-t]');
     if (!b) return;
     const t = T.themes[picked];

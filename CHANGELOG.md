@@ -4,6 +4,23 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+### Added
+
+- Dialogs can be moved by their title bar and have a close button (X) in the upper right.
+- A coloured bar under the tabs tells you when you're editing a template, a theme or the Markdown
+  appearance file. Themes set its colour with the new `alertBackground`, which is added to
+  existing theme files automatically.
+- Templates can be imported from Markdown, text and canvas files.
+
+### Changed
+
+- Settings › Templates… is simpler. The first time, it offers the ready-made templates or an
+  empty start. After that, clicking a template opens it; New, Import, Rename, Delete and Help
+  are above the list.
+- The Theme and Remote Vault Sync windows also have their buttons at the top, and their help
+  text, like the one in Preferences, is behind a Help button.
+- Shorter button names in dialogs.
+
 ### Fixed
 
 - On Linux, the help text for buttons and other controls appears when the pointer rests on them,

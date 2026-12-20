@@ -66,7 +66,7 @@ function askSetup() {
       <p class="hint">At least 12 characters. A few unrelated words (like “copper kettle river lamp”) are strong and easy to type. The locked key is also copied to your sync server, so a short passphrase could be guessed there.</p>
       <p class="hint"><b>Keep the passphrase somewhere safe.</b> Without it the files can’t be recovered, by ForgePad or anyone else.</p>
       <p class="hint" id="sp-err"></p>
-      <div class="modal-actions"><button class="bt" id="sp-cancel">Cancel</button><button class="bt primary" id="sp-ok">Set passphrase</button></div>`);
+      <div class="modal-actions"><button class="bt" id="sp-cancel">Cancel</button><button class="bt primary" id="sp-ok">Set up</button></div>`);
     const $ = (s) => m.el.querySelector(s);
     let done = false;
     const finish = (v) => { if (!done) { done = true; m.close(); resolve(v); } };

@@ -1,6 +1,7 @@
 // Thin wrapper over Tauri so the rest of the app never touches it directly.
 // In a plain browser (npm run dev, for UI work) a small localStorage-backed
 // fake file system stands in, so every feature can be clicked through.
+import { frameDialog } from './dialog.js';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
@@ -193,6 +194,7 @@ function box(msg, buttons, { kind = 'info', title = 'ForgePad' } = {}) {
     document.addEventListener('keydown', key, true);
     wrap.appendChild(m);
     document.body.appendChild(wrap);
+    frameDialog(m, () => done(cancel.value));
     (primary || acts.lastChild).focus();
   });
 }

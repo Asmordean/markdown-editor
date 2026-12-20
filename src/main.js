@@ -248,7 +248,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   // Saving it somewhere new that isn't secure writes plain text, so ask first.
   const keepEncrypted = !!tab.secure && path === cameFrom;
   if (tab.secure && path !== cameFrom && !(await P.isSecure(path).catch(() => false))) {
-    const ok = await P.confirm(`${tab.name} is encrypted, but ${P.baseName(path)} is not in a secure folder.\n\nSave an unencrypted copy there?`, 'Save unencrypted');
+    const ok = await P.confirm(`${tab.name} is encrypted, but ${P.baseName(path)} is not in a secure folder.\n\nSave an unencrypted copy there?`, 'Save anyway');
     if (!ok) return false;
   }
   try {
@@ -273,7 +273,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   notes.update(path, text);
   if (renamed && cameFrom) notes.remove(cameFrom);
   if (renamed && !tab.langLocked) await setLanguage(tab, L.detect(tab.name), false);
-  if (renamed) reconfigureDocDir(tab);
+  if (renamed) { reconfigureDocDir(tab); renderBanner(); }
   renderTabs();
   refreshChrome();
   scheduleSession(0);
@@ -1447,7 +1447,7 @@ $('side-vault').addEventListener('contextmenu', (e) => {
 function askName(title, value = '', okLabel = 'OK') {
   return new Promise((resolve) => {
     const m = modal(`<h2></h2><label class="fld"><input id="an-name" spellcheck="false"></label>
-      <div class="modal-actions"><button class="bt" id="an-cancel">Cancel</button><button class="bt primary" id="an-ok"></button></div>`);
+      <div class="modal-actions"><button class="bt" id="an-cancel">Cancel</button><button class="bt primary" id="an-ok"></button></div>`, { onDismiss: () => resolve(null) });
     m.el.querySelector('h2').textContent = title;
     m.el.querySelector('#an-ok').textContent = okLabel;
     const input = m.el.querySelector('#an-name');
@@ -1466,7 +1466,7 @@ const badName = (n) => /[\\/:*?"<>|]/.test(n) || n === '.' || n === '..';
 
 async function makeFolderSecure(dir) {
   if (!(await SEC.ensureUnlocked())) return;
-  if (!(await P.confirm(`Make “${P.baseName(dir)}” a secure folder?\n\nEvery file in it, and anything added later, will be encrypted. Other programs won’t be able to open them; ForgePad opens them while secure folders are unlocked.`, 'Encrypt folder'))) return;
+  if (!(await P.confirm(`Make “${P.baseName(dir)}” a secure folder?\n\nEvery file in it, and anything added later, will be encrypted. Other programs won’t be able to open them; ForgePad opens them while secure folders are unlocked.`, 'Encrypt'))) return;
   try { const n = await P.makeSecureDir(dir); flash(`Encrypted ${n} file${n === 1 ? '' : 's'} in ${P.baseName(dir)}`); }
   catch (e) { P.showError('Could not make the folder secure.\n\n' + e); }
   for (const t of tabs) if (t.path && P.inside(t.path, dir)) t.secure = true;
@@ -1659,7 +1659,7 @@ async function saveToOriginal(path) {
   } else {
     msg += 'The original file is no longer there. Saving will create it again.';
   }
-  if (!(await P.confirm(msg, 'Save to Original'))) return;
+  if (!(await P.confirm(msg, 'Save'))) return;
   try {
     if (text != null) await P.writeText(o.source, text);
     else await P.writeText(o.source, await SEC.withUnlock(() => P.readText(path)));
@@ -1890,10 +1890,30 @@ function setDiff(tab, original) {
   if (tab === cur()) refreshChrome();
 }
 
+/** The bar's text when `path` is a template, a theme or the Markdown appearance file; '' otherwise. */
+function editingNote(path) {
+  if (!path) return '';
+  const template = NU.templateName(path);
+  if (template) return `You are editing the template “${template}”. Saved changes are used for new notes made from it.`;
+  if (T.themesDir && /\.json$/i.test(path) && P.inside(path, T.themesDir)) {
+    const id = P.baseName(path).replace(/\.json$/i, '');
+    return `You are editing the theme “${T.themes[id]?.name || id}”. Save to apply your changes.`;
+  }
+  if (T.mdStylePath && P.samePath(path, T.mdStylePath)) return 'You are editing the Markdown appearance used in Rendered mode. Save to apply your changes.';
+  return '';
+}
+
 function renderBanner() {
   const t = cur();
   const b = t?.banner;
-  bannerEl.hidden = !b;
+  const note = b ? '' : editingNote(t?.path);
+  bannerEl.hidden = !b && !note;
+  bannerEl.classList.toggle('alert', !!note);
+  if (note) {
+    bannerEl.innerHTML = '<span class="msg"></span>';
+    bannerEl.firstChild.textContent = note;
+    return;
+  }
   if (!b) { bannerEl.innerHTML = ''; return; }
   const btn = (label, fn, primary) => {
     const e = document.createElement('button');
@@ -2027,6 +2047,7 @@ async function afterConfigSave(path) {
     await T.loadThemes(configDir);
     if (!T.themes[settings.theme]) settings.theme = Object.keys(T.themes)[0];
     applySettings();
+    renderBanner(); // the theme's name may have changed
   } else if (P.samePath(path, T.mdStylePath)) {
     await T.loadMdStyle(configDir);
   } else return;
