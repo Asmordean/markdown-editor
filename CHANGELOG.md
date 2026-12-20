@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.4 (2026-12-20)
+
 ### Added
 
 - Tables are edited in place in Rendered mode: click a cell and type, and the table stays drawn.
