@@ -97,6 +97,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Hover card for vault files */
 .ftip { position: fixed; z-index: 60; max-width: 520px; padding: 6px 9px; border-radius: 6px; background: var(--pn); color: var(--tx); border: 1px solid var(--bd); box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 12px; line-height: 1.45; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ftip .sub { color: var(--mu); }
+.title-tip { z-index: 9998; max-width: 420px; white-space: pre-line; overflow-wrap: anywhere; }
 .tab .x { all: unset; width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; opacity: .55; }
 .tab .x:hover { opacity: 1; background: var(--sel); }
 .tab .x svg { width: 12px; height: 12px; stroke-width: 2; }

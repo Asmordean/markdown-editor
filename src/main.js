@@ -13,6 +13,7 @@ import * as SEC from './secure.js';
 import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
+import { initTips } from './tips.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf } from './editor.js';
 import { writingModes } from './focus.js';
@@ -1308,6 +1309,7 @@ async function fileTipLines(path) {
 
 const tipEl = Object.assign(document.createElement('div'), { className: 'ftip', hidden: true });
 document.body.appendChild(tipEl);
+if (!P.isWindows) initTips();
 let tipTimer = 0, tipFor = null;
 function hideTip() { clearTimeout(tipTimer); tipFor = null; tipEl.hidden = true; }
 function attachFileTip(el, path, extra) {
