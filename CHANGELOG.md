@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.5 (2026-12-20)
+
 ### Added
 
 - Selecting text in Rendered mode shows a small toolbar: bold, italic, strikethrough, code, link and
