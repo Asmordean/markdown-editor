@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+Nothing yet.
+
+## 1.4.3 (2026-12-20)
+
 ### Added
 
 - Templates can say where their notes go, with `folder:` and `filename:` lines at the top. Missing
