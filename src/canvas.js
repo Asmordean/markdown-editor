@@ -37,6 +37,14 @@ const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 const SIDES = ['top', 'right', 'bottom', 'left'];
+const OUT = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] }; // away from the card
+const HEAD = 13; // length of an arrowhead
+const svgEl = (tag, cls, attrs = {}) => {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  el.setAttribute('class', cls);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+};
 
 /** Outline entries for a canvas: groups, with the cards inside them indented. */
 export function canvasOutline(text) {
@@ -75,7 +83,7 @@ export class CanvasView {
     this.el.hidden = true;
     this.el.innerHTML = `
       <div class="cv-tools">
-        <button class="bt sm" data-a="text" title="Drag on the board to draw a new card (or double-click the board)">+ Card</button>
+        <button class="bt sm" data-a="text" title="Drag on the board to draw a new card">+ Card</button>
         <button class="bt sm" data-a="file" title="A card showing a vault file or image">+ File…</button>
         <button class="bt sm" data-a="link" title="A card for a web link">+ Link…</button>
         <button class="bt sm" data-a="group" title="A labelled box: wraps the selected cards, or drag on the board to draw one">+ Group</button>
@@ -88,17 +96,16 @@ export class CanvasView {
         <span class="cv-zoom">100%</span>
         <button class="bt sm" data-a="zoomin" title="Zoom in (Ctrl+=)">+</button>
       </div>
-      <div class="cv-board"><div class="cv-world"><svg class="cv-edges"><defs class="cv-defs"></defs><g class="cv-eg"></g></svg><div class="cv-nodes"></div></div></div>
+      <div class="cv-board"><div class="cv-world"><svg class="cv-edges"><g class="cv-eg"></g></svg><div class="cv-nodes"></div><svg class="cv-edges cv-ends"></svg></div></div>
       <div class="cv-error" hidden></div>
       <div class="cv-drawhint" hidden></div>
-      <div class="cv-hint">Double-click to add a card · drag the board to move around · Ctrl+wheel to zoom · drag a card’s side dot to another card for an arrow</div>`;
+      <div class="cv-hint">+ Card adds a card · drag the board to move around · Ctrl+wheel to zoom · drag a card’s side dot to another card for an arrow · drag an arrowhead to move it</div>`;
     host.appendChild(this.el);
     this.board = this.el.querySelector('.cv-board');
     this.world = this.el.querySelector('.cv-world');
     this.nodesEl = this.el.querySelector('.cv-nodes');
     this.edgesG = this.el.querySelector('.cv-eg');
-    this.defs = this.el.querySelector('.cv-defs');
-    this.markers = new Set();
+    this.endsG = this.el.querySelector('.cv-ends');
     this.data = { nodes: [], edges: [] };
     this.sel = new Set();
     this.vp = { x: 0, y: 0, z: 1 };
@@ -249,53 +256,60 @@ export class CanvasView {
     const dx = (b.x + b.width / 2) - (a.x + a.width / 2), dy = (b.y + b.height / 2) - (a.y + a.height / 2);
     return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
   }
-  path(p1, s1, p2, s2) {
+  /**
+   * An arrow from p1 to p2, leaving and arriving straight out of the given sides (null = a
+   * loose end). Returns the paths { line, heads }; the line stops inside each head, so it
+   * never shows past the tip.
+   */
+  shape(p1, s1, p2, s2, startHead, endHead) {
     const d = Math.max(40, Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3);
-    const off = { top: [0, -d], bottom: [0, d], left: [-d, 0], right: [d, 0] };
-    const c1 = off[s1] || [0, 0], c2 = off[s2] || [0, 0];
-    return `M${p1[0]},${p1[1]} C${p1[0] + c1[0]},${p1[1] + c1[1]} ${p2[0] + c2[0]},${p2[1] + c2[1]} ${p2[0]},${p2[1]}`;
+    const along = (p, u, n) => [p[0] + u[0] * n, p[1] + u[1] * n];
+    const toward = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+    const c1 = s1 ? along(p1, OUT[s1], d) : null, c2 = s2 ? along(p2, OUT[s2], d) : null;
+    const u1 = OUT[s1] || toward(p1, c2 || p2), u2 = OUT[s2] || toward(p2, c1 || p1);
+    const a = startHead ? along(p1, u1, HEAD - 3) : p1, b = endHead ? along(p2, u2, HEAD - 3) : p2;
+    const head = (p, u) => {
+      const tip = along(p, u, 1), base = along(p, u, HEAD), notch = along(p, u, HEAD - 3);
+      return `M${tip} L${base[0] - u[1] * 6},${base[1] + u[0] * 6} L${notch} L${base[0] + u[1] * 6},${base[1] - u[0] * 6} Z`;
+    };
+    return { line: `M${a} C${c1 || a} ${c2 || b} ${b}`, heads: [startHead && head(p1, u1), endHead && head(p2, u2)].filter(Boolean).join(' ') };
   }
-
-  /** An arrowhead marker in this colour ('' = the theme's muted colour). */
-  marker(col) {
-    const id = 'cv-arrow-' + (col ? col.replace('#', '') : 'base');
-    if (!this.markers.has(id)) {
-      this.markers.add(id);
-      this.defs.insertAdjacentHTML('beforeend', `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="cv-ahead" style="${col ? 'fill:' + col : ''}"/></marker>`);
-    }
-    return id;
-  }
+  hasHead(e, end) { return (end === 'to' ? e.toEnd || 'arrow' : e.fromEnd) === 'arrow'; }
 
   renderEdges() {
-    const g = this.edgesG;
-    g.innerHTML = '';
+    this.edgesG.innerHTML = '';
+    this.endsG.innerHTML = '';
     for (const e of this.data.edges) {
       const a = this.byId(e.fromNode), b = this.byId(e.toNode);
       if (!a || !b) continue;
-      const s1 = e.fromSide || this.facing(a, b), s2 = e.toSide || this.facing(b, a);
+      const s1 = OUT[e.fromSide] ? e.fromSide : this.facing(a, b), s2 = OUT[e.toSide] ? e.toSide : this.facing(b, a);
       const p1 = this.anchor(a, s1), p2 = this.anchor(b, s2);
-      const d = this.path(p1, s1, p2, s2);
-      const col = colorHex(e.color) || '';
-      const mk = this.marker(col);
-      const hit = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      hit.setAttribute('d', d);
-      hit.setAttribute('class', 'cv-ehit');
+      const { line, heads } = this.shape(p1, s1, p2, s2, this.hasHead(e, 'from'), this.hasHead(e, 'to'));
+      const col = colorHex(e.color);
+      const sel = this.sel.has(e.id) ? ' sel' : '';
+      const g = svgEl('g', 'cv-e' + sel);
+      g.dataset.edge = e.id;
+      if (col) g.style.setProperty('--ec', col);
+      const hit = svgEl('path', 'cv-ehit', { d: line });
       hit.dataset.edge = e.id;
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      line.setAttribute('d', d);
-      line.setAttribute('class', 'cv-edge' + (this.sel.has(e.id) ? ' sel' : ''));
-      if (col) line.style.stroke = col;
-      if ((e.toEnd || 'arrow') === 'arrow') line.setAttribute('marker-end', `url(#${mk})`);
-      if (e.fromEnd === 'arrow') line.setAttribute('marker-start', `url(#${mk})`);
-      g.appendChild(line);
-      g.appendChild(hit);
+      g.append(svgEl('path', 'cv-eglow', { d: line + ' ' + heads }), svgEl('path', 'cv-edge', { d: line }), svgEl('path', 'cv-ahead', { d: heads }), hit);
+      this.edgesG.appendChild(g);
       if (e.label) {
-        const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        t.setAttribute('x', (p1[0] + p2[0]) / 2);
-        t.setAttribute('y', (p1[1] + p2[1]) / 2 - 6);
-        t.setAttribute('class', 'cv-elabel');
+        const t = svgEl('text', 'cv-elabel', { x: (p1[0] + p2[0]) / 2, y: (p1[1] + p2[1]) / 2 - 6 });
         t.textContent = e.label;
         g.appendChild(t);
+      }
+      // The ends to drag, above the cards: every arrowhead, and a plain end while its arrow is
+      // selected. A plain end starts further out, to leave the card's dot free for new arrows.
+      for (const [end, p, s] of [['from', p1, s1], ['to', p2, s2]]) {
+        const u = OUT[s], head = this.hasHead(e, end);
+        const at = (n) => ({ cx: p[0] + u[0] * n, cy: p[1] + u[1] * n });
+        const grab = svgEl('g', 'cv-eend' + (head ? '' : ' plain') + sel);
+        grab.dataset.edge = e.id;
+        grab.dataset.end = end;
+        grab.append(svgEl('circle', 'cv-egrab', { ...at(head ? 10 : 16), r: 10 }));
+        if (!head) grab.append(svgEl('circle', 'cv-egrip', { ...at(16), r: 5 }));
+        this.endsG.appendChild(grab);
       }
     }
   }
@@ -396,10 +410,6 @@ export class CanvasView {
       }
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-  }
-  addText(at = this.center(), edit = true) {
-    const n = this.addNode({ type: 'text', text: '', x: at.x - 130, y: at.y - 40, width: 260, height: 120 });
-    if (edit) this.startEdit(n.id);
   }
   async addFile() {
     const vault = this.api.vault();
@@ -565,13 +575,11 @@ export class CanvasView {
       const nn = node && this.byId(node.dataset.id);
       if (nn?.type === 'link') { P.openUrl(nn.url).catch((err) => P.showError(String(err))); return; }
       if (node) { if (this.editing?.id !== node.dataset.id) this.startEdit(node.dataset.id, { x: e.clientX, y: e.clientY }); return; }
-      const hit = e.target.closest('.cv-ehit');
+      const hit = e.target.closest('.cv-ehit, .cv-eend');
       if (hit) {
         const ed = this.edgeById(hit.dataset.edge);
         this.api.ask('Arrow label', ed.label || '').then((v) => { if (v != null) { if (v) ed.label = v; else delete ed.label; this.commit(); this.render(); } });
-        return;
       }
-      this.addText(this.toWorld(e.clientX, e.clientY));
     });
 
     this.board.addEventListener('pointerdown', (e) => this.onDown(e));
@@ -581,7 +589,7 @@ export class CanvasView {
   onDown(e) {
     if (this.editing && e.target.closest('.cv-edit')) return;
     if (this.drawMode && e.button === 0) { e.preventDefault(); this.endEdit(); this.drawRect(e); return; }
-    if (e.button === 1 || (e.button === 0 && !e.target.closest('.cv-node, .cv-ehit'))) {
+    if (e.button === 1 || (e.button === 0 && !e.target.closest('.cv-node, .cv-ehit, .cv-eend'))) {
       // Pan the board; a plain click on empty space clears the selection.
       e.preventDefault();
       this.endEdit();
@@ -597,12 +605,18 @@ export class CanvasView {
       return;
     }
     if (e.button !== 0) return;
-    const hit = e.target.closest('.cv-ehit');
+    const hit = e.target.closest('.cv-ehit, .cv-eend');
     if (hit) {
-      const id = hit.dataset.edge;
+      e.preventDefault();
+      this.endEdit();
+      // Where several arrows end in the same place, the selected one is picked up.
+      const ends = hit.matches('.cv-eend') ? document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('.cv-eend')).filter(Boolean) : [];
+      const end = ends.find((x) => this.sel.has(x.dataset.edge)) || ends[0];
+      const id = (end || hit).dataset.edge;
       this.sel = e.shiftKey ? new Set([...this.sel, id]) : new Set([id]);
-      this.render();
+      this.paintSel();
       this.el.focus();
+      if (end) this.dragEnd(e, this.edgeById(id), end.dataset.end);
       return;
     }
     const nodeEl = e.target.closest('.cv-node');
@@ -618,12 +632,12 @@ export class CanvasView {
     this.dragMove(e);
   }
 
-  /** Updates the selection outline without rebuilding the cards. Rebuilding them on
+  /** Updates the selection outline without rebuilding the cards and arrows. Rebuilding them on
    *  pointerdown replaced the element under the pointer, so the browser never saw a
    *  double-click on the card and it couldn't be edited again (#14). */
   paintSel() {
     this.nodesEl.querySelectorAll('.cv-node').forEach((el) => el.classList.toggle('sel', this.sel.has(el.dataset.id)));
-    this.renderEdges();
+    this.world.querySelectorAll('.cv-e, .cv-eend').forEach((el) => el.classList.toggle('sel', this.sel.has(el.dataset.edge)));
   }
 
   dragMove(e) {
@@ -675,43 +689,90 @@ export class CanvasView {
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }
 
+  /** Drags a new arrow out of a card's side dot. */
   dragEdge(e, from, side) {
+    this.dragLoose(from, side, { toHead: true }, (t, toSide) => {
+      this.data.edges.push({ id: newId(), fromNode: from.id, fromSide: side, toNode: t.id, toSide, toEnd: 'arrow' });
+    });
+  }
+
+  /** Drags one end ('from' or 'to') of an arrow to another card, or another side of its card. */
+  dragEnd(e, edge, end) {
+    const other = end === 'to' ? 'from' : 'to';
+    const fixed = this.byId(edge[other + 'Node']), moving = this.byId(edge[end + 'Node']);
+    const side = OUT[edge[other + 'Side']] ? edge[other + 'Side'] : this.facing(fixed, moving);
+    const stop = () => { window.removeEventListener('pointermove', start); window.removeEventListener('pointerup', stop); };
+    // A plain click only selects, so a double-click can still edit the label.
+    const start = (ev) => {
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
+      stop();
+      const els = [...this.world.querySelectorAll('.cv-e, .cv-eend')].filter((x) => x.dataset.edge === edge.id);
+      els.forEach((x) => x.classList.add('moving'));
+      this.dragLoose(fixed, side, { color: colorHex(edge.color), fromHead: this.hasHead(edge, other), toHead: this.hasHead(edge, end) }, (t, s) => {
+        if (edge[end + 'Node'] === t.id && edge[end + 'Side'] === s) return false;
+        edge[end + 'Node'] = t.id;
+        edge[end + 'Side'] = s;
+      }, () => els.forEach((x) => x.classList.remove('moving')))(ev);
+    };
+    window.addEventListener('pointermove', start); window.addEventListener('pointerup', stop);
+  }
+
+  /**
+   * Draws an arrow from a side of `from` to the pointer until the button is released. Over or
+   * just beside a card it snaps to the nearest side, and `drop(card, side)` makes the change
+   * (false = nothing changed). Returns the move handler.
+   */
+  dragLoose(from, side, { color = '', fromHead = false, toHead = false }, drop, done) {
     const p1 = this.anchor(from, side);
-    const temp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    temp.setAttribute('class', 'cv-edge temp');
-    temp.setAttribute('marker-end', `url(#${this.marker('')})`);
+    const temp = svgEl('g', 'cv-e temp');
+    if (color) temp.style.setProperty('--ec', color);
+    const line = svgEl('path', 'cv-edge'), heads = svgEl('path', 'cv-ahead');
+    temp.append(line, heads);
     this.edgesG.appendChild(temp);
+    const usable = (n) => n && n.id !== from.id && n.type !== 'group';
     const targetAt = (ev) => {
-      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cv-node');
-      const t = el && this.byId(el.dataset.id);
-      return t && t.id !== from.id && t.type !== 'group' ? t : null;
+      const over = document.elementsFromPoint(ev.clientX, ev.clientY).map((x) => x.closest('.cv-node')).find((x) => x && this.el.contains(x));
+      const n = over && this.byId(over.dataset.id);
+      if (n && n.type !== 'group') return usable(n) ? n : null;
+      const p = this.toWorld(ev.clientX, ev.clientY);
+      let best = null, min = 20 / this.vp.z;
+      for (const c of this.data.nodes) {
+        if (!usable(c)) continue;
+        const gap = Math.hypot(Math.max(c.x - p.x, 0, p.x - c.x - c.width), Math.max(c.y - p.y, 0, p.y - c.y - c.height));
+        if (gap <= min) { min = gap; best = c; }
+      }
+      return best;
     };
     const clear = () => this.nodesEl.querySelectorAll('.drop, .hot').forEach((x) => x.classList.remove('drop', 'hot'));
     const mv = (ev) => {
       const p = this.toWorld(ev.clientX, ev.clientY);
       clear();
       const t = targetAt(ev);
+      let to = [p.x, p.y], ts = null;
       if (t) {
         // Snap to the side of the target nearest the pointer, and show which one.
-        const ts = this.nearestSide(t, p);
-        const el = this.nodesEl.querySelector(`[data-id="${t.id}"]`);
+        ts = this.nearestSide(t, p);
+        to = this.anchor(t, ts);
+        const el = [...this.nodesEl.children].find((x) => x.dataset.id === t.id);
         el?.classList.add('drop');
         el?.querySelector('.cv-handle.' + ts)?.classList.add('hot');
-        temp.setAttribute('d', this.path(p1, side, this.anchor(t, ts), ts));
-      } else temp.setAttribute('d', this.path(p1, side, [p.x, p.y], null));
+      }
+      const s = this.shape(p1, side, to, ts, fromHead, toHead);
+      line.setAttribute('d', s.line);
+      heads.setAttribute('d', s.heads);
     };
     const up = (ev) => {
       window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
       temp.remove();
       clear();
+      done?.();
       const t = targetAt(ev);
-      if (!t) return;
-      const toSide = this.nearestSide(t, this.toWorld(ev.clientX, ev.clientY));
-      this.data.edges.push({ id: newId(), fromNode: from.id, fromSide: side, toNode: t.id, toSide, toEnd: 'arrow' });
+      if (!t || drop(t, this.nearestSide(t, this.toWorld(ev.clientX, ev.clientY))) === false) return;
       this.commit();
       this.render();
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    return mv;
   }
 
   onKey(e) {

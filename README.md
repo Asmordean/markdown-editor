@@ -215,11 +215,11 @@ so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (o
 - Cards hold Markdown text, a vault file (Markdown shows rendered, images show the picture)
   or a web link. Groups are labelled boxes; moving a group moves the cards inside it.
 - **+ Card** then drag on the board to draw a card at the size you want (a click gives the
-  usual size; **+ Group** works the same when no cards are selected). Double-click the board
-  for a quick card, double-click a card to edit it (Esc to finish). Cards edit like Rendered
-  mode: formatting stays, and the Markdown symbols show only on the line you're on.
+  usual size; **+ Group** works the same when no cards are selected). Double-click a
+  card to edit it (Esc to finish). Cards edit like Rendered mode: formatting stays, and the Markdown symbols show only on the line you're on.
 - Drag a card's side dot onto another card for an arrow; it attaches to the side of the target
-  nearest where you let go. Double-click an arrow to label it.
+  nearest where you let go. Drag an arrowhead to move it to another card or side; click an arrow
+  to select it, and its other end can be dragged too. Double-click an arrow to label it.
 - Card and arrow colours use the six standard canvas colours, listed by name, or any hex colour.
 - Drag the board or use the wheel to move around, Ctrl+wheel to zoom, **Fit** to see everything.
 - Source mode shows the JSON. Undo, saving, version history, sync and secure folders work

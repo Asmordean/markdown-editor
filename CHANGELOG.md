@@ -4,10 +4,17 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+### Added
+
+- Canvas: drag an arrowhead to move it to another card or another side. The other end of a selected
+  arrow can be dragged too.
+
 ### Changed
 
 - The Help button in dialogs opens a panel to the right of the dialog, which moves with it, instead
   of adding text between the settings.
+- Canvas arrows look cleaner: heads have one size and no pale border, and a selected arrow glows
+  instead of turning into thick dashes.
 
 ### Fixed
 
@@ -15,6 +22,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   with “Invalid encoding in minisign data”. Released versions were not affected.
 - The tab strip's scroll bar also shows while a canvas is open. The canvas buttons sit slightly
   lower to leave room for it.
+- Double-clicking an empty part of a canvas no longer adds a card. Use **+ Card**.
 
 ## 1.4.1 (2026-12-20)
 

@@ -297,11 +297,17 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .cv-board:active { cursor: grabbing; }
 .cv-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .cv-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.cv-edge { fill: none; stroke: var(--mu); stroke-width: 2.5; }
-.cv-edge.sel { stroke-width: 4; stroke-dasharray: 8 4; }
-.cv-edge.temp { stroke-dasharray: 6 4; }
-.cv-ahead { fill: var(--mu); }
+.cv-e { --c: var(--ec, var(--mu)); }
+.cv-edge { fill: none; stroke: var(--c); stroke-width: 2.25; }
+.cv-e.temp .cv-edge { stroke-dasharray: 6 5; }
+.cv-ahead { fill: var(--c); stroke: var(--c); stroke-width: 1.5; } /* the stroke only rounds the corners */
+.cv-eglow { fill: none; stroke: var(--ac); stroke-width: 8; opacity: 0; }
+.cv-e.sel .cv-eglow { opacity: .45; }
+.cv-e.moving, .cv-eend.moving .cv-egrip { opacity: 0; }
 .cv-ehit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.cv-egrab { fill: transparent; stroke: none; pointer-events: all; cursor: move; }
+.cv-egrip { fill: var(--bg); stroke: var(--ac); stroke-width: 2; }
+.cv-eend.plain:not(.sel) { display: none; }
 .cv-elabel { fill: var(--tx); font-size: 13px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
 .cv-nodes { position: absolute; left: 0; top: 0; }
 .cv-node { position: absolute; box-sizing: border-box; border: 2px solid var(--bd); border-radius: 10px; background: var(--cvbg, var(--pn)); color: var(--tx); cursor: default; }
