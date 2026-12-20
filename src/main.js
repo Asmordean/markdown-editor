@@ -54,7 +54,7 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true,
+  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -452,6 +452,8 @@ const FONT_DEFAULTS = {
 };
 const fontStack = (name, fallback) => (name ? `"${name.replace(/["\\;{}]/g, '')}", ${fallback}` : fallback);
 
+let emojiMenu = false; // what the right-click menu was last told
+
 function applySettings() {
   T.applyTheme(settings.theme);
   const root = document.documentElement.style;
@@ -467,6 +469,7 @@ function applySettings() {
   appEl.classList.toggle('no-side', !settings.side);
   setRemoteImages(settings.remoteImages !== false);
   setStayRendered(settings.stayRendered !== false);
+  if (emojiMenu !== !!settings.emojiMenu) P.setEmojiMenu(emojiMenu = !!settings.emojiMenu);
   view.requestMeasure();
   refreshChrome();
 }

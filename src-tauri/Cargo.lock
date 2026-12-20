@@ -1637,6 +1637,8 @@ dependencies = [
  "tokio",
  "trash",
  "webkit2gtk",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

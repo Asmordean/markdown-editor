@@ -19,7 +19,8 @@
         "height": 820,
         "minWidth": 640,
         "minHeight": 400,
-        "backgroundColor": "#1b1d23"
+        "backgroundColor": "#1b1d23",
+        "browserAcceleratorKeys": false
       }
     ],
     "security": {

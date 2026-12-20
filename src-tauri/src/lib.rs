@@ -768,11 +768,97 @@ fn can_update(app: AppHandle) -> bool {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Whether the right-click menu keeps Windows' Emoji item (Preferences › Writing). Off by default.
+static EMOJI_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn set_emoji_menu(on: bool) {
+    EMOJI_MENU.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Takes Windows' Emoji item out of the web view's right-click menu, unless Preferences put it back.
+/// Spelling suggestions and cut/copy/paste stay. Linux's menu has no such item.
+fn trim_menu(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use webview2_com::take_pwstr;
+        use webview2_com::ContextMenuRequestedEventHandler;
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2ContextMenuItemCollection, ICoreWebView2_11, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND,
+            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+        };
+        use windows_core::{Interface, PWSTR};
+
+        // SAFETY (both functions): COM calls on the window's own thread, where WebView2 raises the event.
+        unsafe fn is_separator(items: &ICoreWebView2ContextMenuItemCollection, i: u32) -> bool {
+            let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+            items.GetValueAtIndex(i).and_then(|item| item.Kind(&mut kind)).is_ok()
+                && kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR
+        }
+        unsafe fn drop_emoji(items: &ICoreWebView2ContextMenuItemCollection) -> windows_core::Result<()> {
+            let mut count = 0;
+            items.Count(&mut count)?;
+            for i in (0..count).rev() {
+                let mut name = PWSTR::null();
+                items.GetValueAtIndex(i)?.Name(&mut name)?;
+                if take_pwstr(name) == "emoji" {
+                    items.RemoveValueAtIndex(i)?;
+                }
+            }
+            // No divider left at the top, at the bottom, or next to another one.
+            items.Count(&mut count)?;
+            let mut i = count;
+            while i > 0 {
+                i -= 1;
+                if is_separator(items, i) && (i == 0 || i + 1 == count || is_separator(items, i + 1)) {
+                    items.RemoveValueAtIndex(i)?;
+                    count -= 1;
+                }
+            }
+            Ok(())
+        }
+
+        let _ = window.with_webview(|webview| {
+            let handler = ContextMenuRequestedEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args {
+                    if !EMOJI_MENU.load(std::sync::atomic::Ordering::Relaxed) {
+                        // SAFETY: see above.
+                        if let Err(e) = unsafe { args.MenuItems().and_then(|items| drop_emoji(&items)) } {
+                            eprintln!("Couldn't tidy the right-click menu: {e}");
+                        }
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            // SAFETY: see above.
+            let done = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|view| view.cast::<ICoreWebView2_11>())
+                    .and_then(|view| view.add_ContextMenuRequested(&handler, &mut token))
+            };
+            if let Err(e) = done {
+                eprintln!("Couldn't watch the right-click menu: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                trim_menu(&w);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             read_text,
             read_notes,
@@ -796,6 +882,7 @@ pub fn run() {
             search_files,
             stat_files,
             write_base64,
+            set_emoji_menu,
             copy_file,
             open_file,
             backup::backup_test,
