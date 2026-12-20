@@ -254,6 +254,9 @@ const oneCell = EditorState.transactionFilter.of((tr) => {
   return changes.length ? [tr, { changes, sequential: true }] : tr;
 });
 
+/** A selection of one caret. (A bare EditorSelection.cursor loses its side and column when dispatched.) */
+const caretAt = (pos, assoc, goal) => EditorSelection.create([EditorSelection.cursor(pos, assoc, undefined, goal)]);
+
 class Break extends WidgetType {
   eq() { return true; }
   toDOM() { return document.createElement('br'); }
@@ -291,7 +294,7 @@ function lineEnds(tr) {
   const b = breakAt(tr.startState, m.head, true);
   if (!b) return tr;
   const past = tr.startState.selection.main.head === b.from; // Right: over the break
-  return [tr, { selection: EditorSelection.cursor(past ? b.to : b.from, 1, undefined, m.goalColumn), sequential: true }];
+  return [tr, { selection: caretAt(past ? b.to : b.from, 1, m.goalColumn), sequential: true }];
 }
 /** End, and Shift+End: to the break that ends this line. */
 const toLineEnd = (select) => (v) => {
@@ -302,7 +305,7 @@ const toLineEnd = (select) => (v) => {
     const b = breakAt(v.state, head, true);
     if (b && b.from >= m.head) head = b.from;
   }
-  v.dispatch({ selection: select ? EditorSelection.range(m.anchor, head) : EditorSelection.cursor(head, breakAt(v.state, head) ? 1 : -1), scrollIntoView: true, userEvent: 'select' });
+  v.dispatch({ selection: select ? EditorSelection.range(m.anchor, head) : caretAt(head, breakAt(v.state, head) ? 1 : -1), scrollIntoView: true, userEvent: 'select' });
   return true;
 };
 
@@ -320,6 +323,23 @@ function lineBreak(v) {
   while (text[to] === ' ') to++;
   v.dispatch({ changes: { from, to, insert: '<br>' }, selection: { anchor: from + 4 }, scrollIntoView: true, userEvent: 'input' });
   return true;
+}
+
+/** Where the caret is drawn. At the end of a wrapped line that isn't where the next character is. */
+const caretBox = (v) => { const m = v.state.selection.main; return v.coordsAtPos(m.head, m.assoc || 1); };
+/** Are these on the same drawn line? Code is in smaller type, so their tops may differ a little. */
+const sameLine = (a, b) => a.top < b.bottom && b.top < a.bottom;
+/** How far across the caret is, or was before Up and Down took it over shorter lines. */
+function caretX(v) {
+  const { goalColumn } = v.state.selection.main;
+  return goalColumn != null ? v.contentDOM.getBoundingClientRect().left + goalColumn : caretBox(v)?.left;
+}
+/** Puts the caret as near as it gets to `x`, on the same drawn line as `pos`. */
+function landAt(v, pos, x) {
+  const line = v.coordsAtPos(pos, 1);
+  if (x == null || !line) return;
+  const to = v.posAndSideAtCoords({ x, y: (line.top + line.bottom) / 2 }, false);
+  v.dispatch({ selection: caretAt(to.pos, to.assoc, x - v.contentDOM.getBoundingClientRect().left), userEvent: 'select' });
 }
 
 const ICONS = {
@@ -563,7 +583,7 @@ const tableEditor = ViewPlugin.fromClass(class {
   }
 
   /** To the line above or below the table. With `make`, a line is added if the table ends the note. */
-  leave(dir, make = false) {
+  leave(dir, make = false, x = null) {
     const { view } = this, doc = view.state.doc;
     const t = this.cell && tableAround(view.state, this.cell.from);
     if (!t) return true;
@@ -575,6 +595,18 @@ const tableEditor = ViewPlugin.fromClass(class {
     this.close();
     view.dispatch({ ...spec, scrollIntoView: true });
     view.focus();
+    landAt(view, spec.selection.anchor, x);
+    return true;
+  }
+
+  /** Up and Down keep the caret as far across as it was, as they do in plain text. */
+  upDown(dir) {
+    const c = this.cell, t = tableAround(this.view.state, c.from), row = c.row + dir, x = caretX(c.inner);
+    if (!t) return true;
+    if (row < 0 || row >= t.rows.length) return this.leave(dir, false, x);
+    this.go(row, c.col, dir > 0 ? 'start' : 'end');
+    const v = this.cell?.inner;
+    if (v) landAt(v, dir > 0 ? 0 : v.state.doc.length, x);
     return true;
   }
 
@@ -592,10 +624,10 @@ const tableEditor = ViewPlugin.fromClass(class {
   keys() {
     const at = (v) => v.state.selection.main;
     const edge = (v, dir) => {
-      const here = v.coordsAtPos(at(v).head), end = v.coordsAtPos(dir > 0 ? v.state.doc.length : 0);
-      return !here || !end || Math.abs(here.top - end.top) < 4;
+      const here = caretBox(v), end = v.coordsAtPos(dir > 0 ? v.state.doc.length : 0);
+      return !here || !end || sameLine(here, end);
     };
-    const upDown = (dir) => (v) => edge(v, dir) && this.go(this.cell.row + dir, this.cell.col, dir > 0 ? 'start' : 'end');
+    const upDown = (dir) => (v) => edge(v, dir) && this.upDown(dir);
     const first = (v) => at(v).empty && at(v).head === 0, last = (v) => at(v).empty && at(v).head === v.state.doc.length;
     const side = (dir) => (v) => {
       if (!(dir > 0 ? last(v) : first(v))) return false;
@@ -884,18 +916,21 @@ const step = (dir, sideways) => (view) => {
   if (!at || !editor) return false;
   const { t, ln, head } = at;
   const row = dir > 0 ? 0 : t.rows.length - 1;
-  let col = dir > 0 ? 0 : t.cols - 1;
+  let col = dir > 0 ? 0 : t.cols - 1, x = null;
   if (sideways) { if (head !== (dir > 0 ? ln.to : ln.from)) return false; }
   else {
-    const here = view.coordsAtPos(head), end = view.coordsAtPos(dir > 0 ? ln.to : ln.from);
-    if (here && end && Math.abs(here.top - end.top) > 4) return false; // more wrapped lines to go
+    const here = caretBox(view), end = view.coordsAtPos(dir > 0 ? ln.to : ln.from);
+    if (here && end && !sameLine(here, end)) return false; // more wrapped lines to go
     const dom = [...view.contentDOM.querySelectorAll('.cm-lp-block')].find((d) => view.posAtDOM(d) === t.from);
     const cells = dom?.querySelector('table')?.rows[row]?.cells;
-    if (here && cells) col = Math.max(0, [...cells].findLastIndex((td) => td.getBoundingClientRect().left <= here.left));
+    x = caretX(view);
+    if (x != null && cells) col = Math.max(0, [...cells].findLastIndex((td) => td.getBoundingClientRect().left <= x));
   }
   const c = cellAt(t, row, Math.min(col, t.cols - 1));
   const pos = dir > 0 ? c.from : c.to;
-  return editor.open(t, c, pos, pos, { reveal: true });
+  const ok = editor.open(t, c, pos, pos, { reveal: true });
+  if (ok && x != null) landAt(editor.cell.inner, pos - editor.cell.from, x);
+  return ok;
 };
 
 /** Text typed on the line right under a table would become a row of it: start a paragraph instead. */
