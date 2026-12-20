@@ -15,14 +15,23 @@ const isBlock = (n) => n.nodeType === 1 && (BLOCK.has(n.nodeName) || /^(block|fl
 
 /** Text that should read as itself in Markdown. */
 function escape(s) {
-  s = s.replace(/[\\`*]/g, '\\$&')
-    // Brackets only where they could make a link: [a](b), [a][b], [a]: b. A plain [1] stays.
-    .replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
-  // An underscore inside a word (snake_case) is never emphasis; elsewhere it could be.
-  return s.replace(/_/g, (m, i) => (/\w/.test(s[i - 1] || '') && /\w/.test(s[i + 1] || '') ? '_' : '\\_'));
+  const space = (c) => c !== undefined && /\s/.test(c), word = (c) => c !== undefined && /\w/.test(c);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i], before = s[i - 1], after = s[i + 1];
+    if (c === '\\' || c === '`') out += '\\' + c;
+    // * and _ only where they could start or end emphasis: not with a space on both sides ("a * b"),
+    // and an underscore not inside a word (snake_case). The edge of the text counts as "could".
+    else if (c === '*') out += space(before) && space(after) ? c : '\\' + c;
+    else if (c === '_') out += (space(before) && space(after)) || (word(before) && word(after)) ? c : '\\' + c;
+    else out += c;
+  }
+  // Brackets only where they could make a link: [a](b), [a][b], [a]: b. A plain [1] stays.
+  // A < that starts a tag is kept as text: print and export allow HTML, where <tab> would vanish.
+  return out.replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
 }
 /** A paragraph's line that would start a heading, list or quote is escaped. */
-const escapeLineStart = (line) => line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|[-+](?=\s)|(\d+)([.)])(?=\s))/, (m, sp, all, num, dot) => (num ? sp + num + '\\' + dot : sp + '\\' + all));
+const escapeLineStart = (line) => line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|[-+*](?=\s)|(\d+)([.)])(?=\s))/, (m, sp, all, num, dot) => (num ? sp + num + '\\' + dot : sp + '\\' + all));
 
 /** Wraps `s` in `mark`, keeping the spaces at either end outside it ("** a **" isn't bold). */
 function wrap(mark, s, close = mark) {
