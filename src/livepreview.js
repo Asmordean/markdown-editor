@@ -164,22 +164,26 @@ export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(st
 class Img extends WidgetType {
   constructor(src, alt) { super(); this.src = src; this.alt = alt; this.held = !remoteOK && /^https?:/i.test(src); }
   eq(o) { return o.src === this.src && o.alt === this.alt && o.held === this.held; }
+  // The picture may be swapped for a placeholder or back, but only inside this box: if the widget's own
+  // element goes, the editor takes it for typing and writes the placeholder over the link in the note.
   toDOM() {
-    if (this.held) {
-      const b = document.createElement('span');
-      b.className = 'cm-lp-imgalt cm-lp-remote';
-      let host = this.src;
-      try { host = new URL(this.src).host; } catch { /* keep the URL */ }
-      b.textContent = `[image from ${host}${this.alt ? ': ' + this.alt : ''}, click to load]`;
-      b.title = this.src;
-      b.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        b.replaceWith(this.img());
-      });
-      return b;
-    }
-    return this.img();
+    const box = document.createElement('span');
+    box.append(this.held ? this.waiting() : this.img());
+    return box;
+  }
+  waiting() {
+    const b = document.createElement('span');
+    b.className = 'cm-lp-imgalt cm-lp-remote';
+    let host = this.src;
+    try { host = new URL(this.src).host; } catch { /* keep the URL */ }
+    b.textContent = `[image from ${host}${this.alt ? ': ' + this.alt : ''}, click to load]`;
+    b.title = this.src;
+    b.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      b.replaceWith(this.img());
+    });
+    return b;
   }
   ignoreEvent(e) { return this.held && e.type === 'mousedown'; }
   img() {

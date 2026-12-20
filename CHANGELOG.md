@@ -22,6 +22,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   drag to select. Preferences › *Stay rendered while editing* turns this off. (#25)
 - Links and code in rendered tables have the same colours as in the rest of the note.
 
+### Fixed
+
+- A picture that can't be found no longer has its link in the note overwritten with the text
+  “[image: …]” in Rendered mode. Clicking a web picture to load it no longer deletes its link.
+
 ## 1.4.2 (2026-12-20)
 
 ### Added
