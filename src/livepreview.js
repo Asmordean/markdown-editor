@@ -9,6 +9,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
+import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
 export const docDir = Facet.define({ combine: (v) => v[0] || '' });
@@ -28,33 +29,6 @@ function resolveSrc(src, dir) {
 
 // Widgets look up their position from the DOM when clicked: decorations are mapped
 // through edits rather than rebuilt, so a position stored at creation would go stale.
-class HtmlBlock extends WidgetType {
-  constructor(html) { super(); this.html = html; }
-  eq(o) { return o.html === this.html; }
-  toDOM(view) {
-    const d = document.createElement('div');
-    d.className = 'cm-lp-block';
-    d.innerHTML = this.html;
-    const linkOf = (e) => e.target.closest?.('a[href]');
-    d.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      // Ctrl+click follows a link in the table, like anywhere else; a plain click edits.
-      const a = e.button === 0 && (e.ctrlKey || e.metaKey) && linkOf(e);
-      if (a) {
-        e.stopPropagation(); // the editor would add a second caret
-        window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: a.getAttribute('href') } }));
-        return;
-      }
-      view.dispatch({ selection: { anchor: view.posAtDOM(d) } });
-      view.focus();
-    });
-    // These are real links: never let the window itself go to one.
-    for (const type of ['click', 'auxclick']) d.addEventListener(type, (e) => { if (linkOf(e)) e.preventDefault(); });
-    return d;
-  }
-  ignoreEvent() { return false; }
-}
-
 /** Clicking a drawn formula or diagram puts the caret in its source. */
 function toSource(view, el, e) {
   e.preventDefault();
@@ -182,6 +156,9 @@ export function setRemoteImages(on) {
 }
 export const remoteImagesOK = () => remoteOK;
 
+/** Stay rendered while editing (#25), or show a table's Markdown when the caret enters it. */
+export function setStayRendered(on) { setTablesInPlace(on); remoteGen++; }
+
 class Img extends WidgetType {
   constructor(src, alt) { super(); this.src = src; this.alt = alt; this.held = !remoteOK && /^https?:/i.test(src); }
   eq(o) { return o.src === this.src && o.alt === this.alt && o.held === this.held; }
@@ -226,10 +203,12 @@ const syn = Decoration.mark({ class: 'cm-lp-mark' });
 // Rendered tables, by their Markdown source: re-rendering every table on each
 // keystroke was the slowest part of a rebuild.
 const tableCache = new Map();
+const TABLE_CLASS = { a: 'link', code: 'code', strong: 'strong', em: 'em', s: 'strike' };
 function tableHtml(src) {
   let h = tableCache.get(src);
   if (h == null) {
-    h = md.render(src);
+    // The same classes as the rest of the note, so links and code look alike everywhere.
+    h = md.render(src).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
     if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
     tableCache.set(src, h);
   }
@@ -255,7 +234,10 @@ function activeLines(state) {
 function collect(state, tree, active, ranges = null) {
   const doc = state.doc;
   const dir = state.facet(docDir);
-  const isActive = (pos) => active.has(doc.lineAt(pos).number);
+  const spanned = spannedTables(state);
+  // In a table cell only the markup the caret is in shows; elsewhere, all of the caret's line.
+  const cell = state.facet(cellMode);
+  const isActive = (pos, node) => (cell ? state.selection.ranges.some((r) => r.from <= node.to && r.to >= node.from) : active.has(doc.lineAt(pos).number));
   const blockActive = (from, to) => {
     const a = doc.lineAt(from).number, b = doc.lineAt(to).number;
     for (let n = a; n <= b; n++) if (active.has(n)) return true;
@@ -296,11 +278,11 @@ function collect(state, tree, active, ranges = null) {
           return;
         }
         case 'EmphasisMark': case 'StrikethroughMark':
-          add(n.from, n.to, isActive(n.from) ? syn : hide);
+          add(n.from, n.to, isActive(n.from, n.node.parent) ? syn : hide);
           return;
         case 'CodeMark': {
           const p = n.node.parent?.name;
-          if (p === 'InlineCode') add(n.from, n.to, isActive(n.from) ? syn : hide);
+          if (p === 'InlineCode') add(n.from, n.to, isActive(n.from, n.node.parent) ? syn : hide);
           return;
         }
         case 'StrongEmphasis': add(n.from, n.to, mark('cm-lp-strong')); return;
@@ -310,7 +292,7 @@ function collect(state, tree, active, ranges = null) {
         case 'Link': {
           // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
           if (doc.sliceString(n.from - 1, n.from) === '[' && doc.sliceString(n.to, n.to + 1) === ']') return false;
-          if (isActive(n.from)) { markup(n); return; }
+          if (isActive(n.from, n)) { markup(n); return; }
           const marks = [], url = [];
           for (let c = n.node.firstChild; c; c = c.nextSibling) {
             if (c.name === 'LinkMark') marks.push(c);
@@ -323,8 +305,11 @@ function collect(state, tree, active, ranges = null) {
           }
           return false;
         }
+        case 'Escape':
+          if (cell && !isActive(n.from, n)) add(n.from, n.from + 1, hide); // \| is how a cell holds a |
+          return;
         case 'Image': {
-          if (isActive(n.from)) { markup(n); return; }
+          if (isActive(n.from, n)) { markup(n); return; }
           const text = doc.sliceString(n.from, n.to);
           const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(text);
           if (im) add(n.from, n.to, Decoration.replace({ widget: new Img(resolveSrc(im[2], dir), im[1]) }));
@@ -446,7 +431,8 @@ function collect(state, tree, active, ranges = null) {
           return false;
         }
         case 'Table': {
-          if (blockActive(n.from, n.to)) {
+          const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
+          if (spanned.includes(from) || (blockActive(n.from, n.to) && !drawnWhileActive(state, from, to))) {
             for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) {
               const ln = doc.line(l);
               add(ln.from, ln.from, line('cm-lp-tablesrc'));
@@ -455,8 +441,7 @@ function collect(state, tree, active, ranges = null) {
             }
             return false;
           }
-          const from = doc.lineAt(n.from).from, to = doc.lineAt(n.to).to;
-          add(from, to, Decoration.replace({ widget: new HtmlBlock(tableHtml(doc.sliceString(from, to))), block: true }));
+          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to))), block: true }));
           return false;
         }
       }
@@ -464,6 +449,8 @@ function collect(state, tree, active, ranges = null) {
   const leave = (n) => { if (n.name === 'BulletList' || n.name === 'OrderedList') listDepth--; };
   if (!ranges) tree.iterate({ enter, leave });
   else for (const r of ranges) { range = r; listDepth = -1; tree.iterate({ from: r.from, to: r.to, enter, leave }); }
+
+  if (cell) return decos; // drawn tables show wiki links, tags and math as plain text
 
   // [[Wiki links]] and #tags, which the Markdown parser doesn't know about.
   const inCode = (pos) => {
@@ -584,7 +571,7 @@ function expand(rs, tops, doc) {
 function full(state) {
   const tree = getTree(state);
   const active = activeLines(state);
-  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen };
+  return { decos: toSet(collect(state, tree, active)), tree, active, tops: topBlocks(tree), gen: remoteGen, spans: String(spannedTables(state)) };
 }
 
 const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to: l.to }; };
@@ -597,6 +584,9 @@ const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to
 function update(v, tr) {
   const state = tr.state;
   if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state);
+  if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state);
+  const spans = String(spannedTables(state));
+  if (spans || v.spans) { if (tr.docChanged || spans !== v.spans) return full(state); }
   const tree = getTree(state);
   if (!tr.docChanged && tree !== v.tree) return full(state);
   const active = activeLines(state);
@@ -607,7 +597,7 @@ function update(v, tr) {
     for (const n of v.active) if (!active.has(n) && n <= doc.lines) ranges.push(lineRange(doc, n));
     if (!ranges.length) return { ...v, active };
     const rs = expand(merge(ranges), v.tops, doc);
-    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen };
+    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true }), tree, active, tops: v.tops, gen: v.gen, spans };
   }
   const ch = tr.changes;
   const tops = topBlocks(tree);
@@ -626,7 +616,7 @@ function update(v, tr) {
   const a = tops.filter(outside), b = mapped.filter(outside);
   if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state);
   const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, active, rs), sort: true });
-  return { decos, tree, active, tops, gen: v.gen };
+  return { decos, tree, active, tops, gen: v.gen, spans };
 }
 
 const field = StateField.define({
@@ -697,6 +687,6 @@ const theme = EditorView.theme({
   '.cm-lp-block code': { fontFamily: 'var(--mono)', fontSize: '.88em', background: 'var(--ch)', borderRadius: '4px', padding: '1px 4px' }
 });
 
-export function livePreview() {
-  return [field, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
+export function livePreview({ tables = false } = {}) {
+  return [tables ? tableEditing() : [], field, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
 }

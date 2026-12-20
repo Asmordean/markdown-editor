@@ -104,6 +104,8 @@ export function openPreferences(s, themes, apply, actions) {
         <label class="chk"><input type="checkbox" data-k="remoteImages"${s.remoteImages !== false ? ' checked' : ''}> Load images from the internet automatically</label>
         <p class="hint help">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
         <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>
+        <label class="chk"><input type="checkbox" data-k="stayRendered"${s.stayRendered !== false ? ' checked' : ''}> Stay rendered while editing</label>
+        <p class="hint help">Tables are edited cell by cell, without showing their Markdown. When off, clicking a table shows its Markdown until you leave it.</p>
       </section>
       <section>
         <h3>Notes</h3>

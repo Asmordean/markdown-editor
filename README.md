@@ -53,7 +53,8 @@ editors I use into a single application without going too far overboard.
   versions of each file. File › Version history opens an old version in a new tab.
 - **Source / Rendered toggle** for Markdown (`Ctrl+/`). Rendered mode is editable:
   markup hides and styles itself, and reappears on the line you're editing. Tables,
-  rules, images and task boxes render in place; click one to edit its source.
+  rules, images and task boxes render in place. Click a table cell to type in it (below);
+  click one of the others to edit its source.
 - **Syntax highlighting by extension.** `.md` (the default for new tabs), `.txt`,
   `.js`/`.ts`, `.php`, `.sh`, plus CSS, HTML, JSON, Python, Rust, SQL, YAML and many
   more loaded on demand. Override any tab from the Language menu or the status bar.
@@ -171,7 +172,14 @@ editors I use into a single application without going too far overboard.
   for characters and reading time.
 - **Focus mode** (`Ctrl+Alt+F`, View menu) fades every paragraph but the one you're in.
   **Typewriter mode** keeps the line you're typing in the middle of the window.
-- **Table editor**: in a Markdown table, Tab and Shift+Tab move between cells and line the
+- **Tables you edit in place**: in Rendered mode, click a cell and type; the table stays drawn.
+  Tab / Shift+Tab, the arrows and Enter move between cells, and Ctrl+Enter adds a row. The handles at
+  the table's left and bottom edge belong to the row and column you're in: click one to add or delete,
+  drag it to move (or Alt+Up / Down for rows, Alt+Shift+Left / Right for columns). The toolbar above
+  the table aligns the column or shows the table's Markdown; Alt+F10 goes to it, and the arrow keys
+  go on from there to the handles. Only what you edit changes in the file.
+  Preferences › *Stay rendered while editing* turns this off.
+- **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
@@ -328,6 +336,7 @@ the session lives in localStorage).
 | `src/notes.js`, `src/notesui.js`, `src/wiki.js` | Wiki links, backlinks, tags, templates, daily notes, quick switcher |
 | `src/links.js` | Following Markdown links to files and headings, Back / Forward |
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
+| `src/tableedit.js` | Editing tables in place in Rendered mode |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |

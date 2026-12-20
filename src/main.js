@@ -28,7 +28,7 @@ import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverw
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
-import { docDir, docPath, setRemoteImages } from './livepreview.js';
+import { docDir, docPath, setRemoteImages, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
@@ -52,7 +52,7 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true,
+  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -460,6 +460,7 @@ function applySettings() {
   root.setProperty('--prose', fontStack(settings.proseFont, FONT_DEFAULTS.prose));
   appEl.classList.toggle('no-side', !settings.side);
   setRemoteImages(settings.remoteImages !== false);
+  setStayRendered(settings.stayRendered !== false);
   view.requestMeasure();
   refreshChrome();
 }
@@ -476,7 +477,7 @@ function setSetting(k, v) {
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
-  if (k === 'remoteImages') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // re-render images
+  if (k === 'remoteImages' || k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
   if (k === 'lineSpacing') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
@@ -678,7 +679,7 @@ window.addEventListener('keydown', (e) => {
   const id = (e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + key;
   const name = shortcuts[id];
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
-  if (e.key === 'Escape') closePopup();
+  if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); const back = menuBack; closePopup(); back?.(); } // only the menu, not what's behind it
 }, true);
 
 // Mouse back / forward buttons walk the link history, like a browser.
@@ -867,11 +868,22 @@ function openSub(item, items) {
 
 function closeSub() { subPopup?.remove(); subPopup = null; }
 
+// Menus opened from inside the editor (the handles of a table).
+// With `back`, the menu was opened by keyboard: it takes the focus, and Esc hands it back.
+let menuBack = null;
+window.addEventListener('fp-menu', (e) => {
+  showPopup(e.detail.items, e.detail.anchor);
+  menuBack = e.detail.back;
+  if (menuBack) popup.querySelector('.mi:not(:disabled)')?.focus();
+});
+popup.addEventListener('mousedown', (e) => e.preventDefault()); // the editor keeps the focus
+
 function closePopup() {
   closeSub();
   if (popup.hidden) return;
   popup.hidden = true;
   openMenuName = null;
+  menuBack = null;
   menusEl.querySelectorAll('.mb.open').forEach((m) => m.classList.remove('open'));
 }
 document.addEventListener('mousedown', (e) => { if ((!popup.hidden || subPopup) && !e.target.closest('.popup') && !e.target.closest('.mb')) closePopup(); });
@@ -2324,7 +2336,7 @@ async function uniquePath(dir, stem, ext) {
 const imageStem = (tab) => ((tab.path ? P.baseName(tab.path).replace(/\.[^.]+$/, '') : 'image').replace(/[^\w.-]+/g, '-') + '-' + S.stamp());
 
 function insertLinks(v, links) {
-  const text = links.map((l) => `![](${l})`).join('\n');
+  const text = links.map((l) => `![](${l})`).join(inTable(v.state) ? ' ' : '\n'); // a line break would split the row
   v.dispatch(v.state.replaceSelection(text));
   v.focus();
 }
