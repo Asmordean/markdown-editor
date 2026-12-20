@@ -739,6 +739,19 @@ async fn open_file(path: String) -> Result<Opened, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Whether this copy can install updates. Only release builds carry the key that updates
+/// are checked with; without it every download is refused.
+#[tauri::command]
+fn can_update(app: AppHandle) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.trim().is_empty())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -777,6 +790,7 @@ pub fn run() {
             sync::backup_restore,
             sync::device_name,
             open_url,
+            can_update,
             backup::backup_save_passphrase,
             backup::backup_forget_passphrase,
             backup::backup_has_passphrase,

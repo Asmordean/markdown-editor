@@ -2113,6 +2113,10 @@ function applySpellLang() {
 let updateShown = false;
 async function checkForUpdates(silent = false) {
   if (!P.isTauri) { if (!silent) P.showInfo('Updates are only available in the desktop app.'); return false; }
+  if (!(await P.canUpdate())) {
+    if (!silent) P.showInfo('This copy of ForgePad was built without an update key, so it can’t update itself.\n\nThe newest version is at github.com/Asmordean/markdown-editor/releases.');
+    return false;
+  }
   let u;
   try { u = await findUpdate(); } catch (e) {
     console.warn('update check failed', e);

@@ -366,6 +366,8 @@ export async function backupRestore(config, passphrase, dest, rels, trashed = fa
   return invoke('backup_restore', { config, passphrase: passphrase || null, dest, rels, trashed, all });
 }
 export async function deviceName() { return isTauri ? invoke('device_name') : 'this browser'; }
+/** False in builds without an update key (local and dev builds), which can't install updates. */
+export async function canUpdate() { return isTauri ? invoke('can_update') : false; }
 /** Opens an http(s) link in the default browser. */
 export async function openUrl(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Only web links (http/https) can be opened.');
