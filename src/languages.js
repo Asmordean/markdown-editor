@@ -7,9 +7,10 @@ import { javascript } from '@codemirror/lang-javascript';
 import { php } from '@codemirror/lang-php';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { languages as extraLanguages } from '@codemirror/language-data';
+import { frontMatter } from './frontmatter.js';
 
 export const core = {
-  md: { name: 'Markdown', load: () => markdown({ base: markdownLanguage, codeLanguages: extraLanguages }) },
+  md: { name: 'Markdown', load: () => markdown({ base: markdownLanguage, codeLanguages: extraLanguages, extensions: [frontMatter] }) },
   txt: { name: 'Plain text', load: () => [] },
   js: { name: 'JavaScript', load: () => javascript({ jsx: true }) },
   ts: { name: 'TypeScript', load: () => javascript({ typescript: true, jsx: true }) },

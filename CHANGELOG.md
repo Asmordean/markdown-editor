@@ -4,6 +4,29 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+### Changed
+
+- In Rendered mode, Markdown symbols show only for the bold text, link, code or other markup the
+  caret is in, not for the whole line. Bullets, task boxes and quotes stay drawn while you type in
+  them, and pictures stay visible while you edit their link. Text no longer moves while you click or
+  drag to select. Preferences › *Stay rendered while editing* turns this off. (#25)
+- In Rendered mode, Tab puts a list item under the one above it and Shift+Tab moves it back out, one
+  level at a time. Its sub-items go along and numbers stay in order. Tab no longer adds spaces that
+  change nothing or turn the item into plain text.
+- A picture that can't be found shows the address from the note, such as `[image not found: cat.png]`,
+  instead of a long internal one. Hover it to see where ForgePad looked.
+- Alt+T in a table cell goes to the table's toolbar and handles. Alt+F10 still works, unless another
+  program uses it.
+
+### Fixed
+
+- Pictures in tables are found from the note's folder, also when you're not editing their cell.
+- Web pictures in tables wait for a click when *Load images from the internet automatically* is off.
+- On Windows, pictures on your own computer no longer wait for a click when that is off.
+- The *Navigate* button on a link in a table cell no longer breaks over two lines.
+
+## 1.4.4 (2026-12-20)
+
 ### Added
 
 - Tables are edited in place in Rendered mode: click a cell and type, and the table stays drawn.
@@ -16,16 +39,37 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
-- In Rendered mode, Markdown symbols show only for the bold text, link, code or other markup the
-  caret is in, not for the whole line. Bullets, task boxes and quotes stay drawn while you type in
-  them, and pictures stay visible while you edit their link. Text no longer moves while you click or
-  drag to select. Preferences › *Stay rendered while editing* turns this off. (#25)
 - Links and code in rendered tables have the same colours as in the rest of the note.
+
+## 1.4.3 (2026-12-20)
+
+### Added
+
+- Templates can say where their notes go, with `folder:` and `filename:` lines at the top. Missing
+  folders are made. The bar shows where new notes will be saved, or what's wrong, and a template
+  with a mistake in those lines isn't saved.
+
+### Changed
+
+- Daily notes go into year and month folders, such as `Journal/2026/12/2026-12-20.md`. The folder
+  and name are now set at the top of the daily note template instead of in Preferences. Notes
+  you already have stay where they are and are still found.
+- The ready-made Meeting and Client note templates also set where their notes go. If you already
+  have the ready-made templates, ForgePad asks once whether to update them or keep your version.
+- New vaults use `Journal` for daily notes instead of `Daily`.
 
 ### Fixed
 
 - A picture that can't be found no longer has its link in the note overwritten with the text
-  “[image: …]” in Rendered mode. Clicking a web picture to load it no longer deletes its link.
+  “[image: …]” in Rendered mode. Clicking a web picture to load it no longer deletes its link. (#27)
+- Properties at the top of a note (`key: value` lines between `---` lines) no longer show as a
+  heading, in the editor or the Outline, and are left out when printing and exporting.
+- A link to a day without a note, such as tomorrow, makes a proper daily note instead of a blank one.
+
+### Security
+
+- Notes made from templates and links can't be written outside the vault, even through a link
+  (symlink) inside it.
 
 ## 1.4.2 (2026-12-20)
 

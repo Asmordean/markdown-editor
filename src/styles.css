@@ -127,6 +127,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .banner .msg { flex: 1; min-width: 240px; }
 .banner .bt { padding: 5px 12px; }
 .banner.alert, .tp-note { background: var(--alert); }
+.banner.bad { border-left: 5px solid #e5534b; font-weight: 600; }
 
 /* Diff view (@codemirror/merge) */
 .cm-changedLine { background: color-mix(in srgb, var(--s) 12%, transparent) !important; }

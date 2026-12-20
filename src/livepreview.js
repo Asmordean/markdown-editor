@@ -8,6 +8,7 @@ import MarkdownIt from 'markdown-it';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { isTauri } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
+import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
@@ -26,6 +27,45 @@ function resolveSrc(src, dir) {
   const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : dir + '/' + src;
   try { return convertFileSrc(decodeURI(abs)); } catch { return src; }
 }
+
+const isWeb = (src) => /^https?:/i.test(src);
+// Web pictures the user clicked to load, while they aren't loaded by themselves.
+const clicked = new Set();
+const waits = (src) => isWeb(src) && !remoteOK && !clicked.has(src);
+
+/** Loads one web picture, wherever it shows. */
+export function loadPicture(view, src) {
+  clicked.add(src);
+  tableCache.clear();
+  remoteGen++;
+  view.dispatch({}); // draw it again
+  window.dispatchEvent(new CustomEvent('fp-redraw')); // in the other pane, and around a table cell
+}
+
+/** A picture's address as people write it: "my%20cat.png" is "my cat.png". */
+const readable = (src) => { try { return decodeURI(src); } catch { return src; } };
+
+const waitingText = (src, alt) => {
+  let host = src;
+  try { host = new URL(src).host; } catch { /* keep the address */ }
+  return `[image from ${host}${alt ? ': ' + alt : ''}, click to load]`;
+};
+
+/** What shows in place of a picture that can't be drawn. `src` is the address in the note. */
+export function noPicture(src, alt, dir) {
+  const s = document.createElement('span'), name = readable(src);
+  s.className = 'cm-lp-imgalt';
+  s.textContent = `[image ${isWeb(src) ? 'can’t be loaded' : 'not found'}: ${alt ? `${alt} (${name})` : name}]`;
+  if (!isWeb(src) && dir) s.title = 'Looked for ' + (/^([a-zA-Z]:[\\/]|\/)/.test(name) ? name : dir + '/' + name);
+  return s;
+}
+
+// Pictures in drawn tables: found from the note's folder, and from the web only when that's allowed.
+md.renderer.rules.image = (tokens, idx, options, env) => {
+  const t = tokens[idx], src = t.attrGet('src') || '', esc = md.utils.escapeHtml;
+  if (waits(src)) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, t.content))}</span>`;
+  return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}" data-src="${esc(src)}">`;
+};
 
 // Widgets look up their position from the DOM when clicked: decorations are mapped
 // through edits rather than rebuilt, so a position stored at creation would go stale.
@@ -152,7 +192,7 @@ class Task extends WidgetType {
 // so opening someone else's note doesn't tell their image host that you read it.
 let remoteOK = true, remoteGen = 0;
 export function setRemoteImages(on) {
-  if (on !== remoteOK) { remoteOK = on; remoteGen++; }
+  if (on !== remoteOK) { remoteOK = on; remoteGen++; tableCache.clear(); }
 }
 export const remoteImagesOK = () => remoteOK;
 
@@ -162,26 +202,25 @@ export function setStayRendered(on) { setTablesInPlace(on); remoteGen++; }
 export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(state);
 
 class Img extends WidgetType {
-  constructor(src, alt) { super(); this.src = src; this.alt = alt; this.held = !remoteOK && /^https?:/i.test(src); }
-  eq(o) { return o.src === this.src && o.alt === this.alt && o.held === this.held; }
+  /** `src` is the address in the note. Only that tells a web picture from a file: on Windows, files are served over http too. */
+  constructor(src, alt, dir) { super(); this.src = src; this.alt = alt; this.dir = dir; this.held = waits(src); }
+  eq(o) { return o.src === this.src && o.alt === this.alt && o.dir === this.dir && o.held === this.held; }
   // The picture may be swapped for a placeholder or back, but only inside this box: if the widget's own
   // element goes, the editor takes it for typing and writes the placeholder over the link in the note.
-  toDOM() {
+  toDOM(view) {
     const box = document.createElement('span');
-    box.append(this.held ? this.waiting() : this.img());
+    box.append(this.held ? this.waiting(view) : this.img());
     return box;
   }
-  waiting() {
+  waiting(view) {
     const b = document.createElement('span');
     b.className = 'cm-lp-imgalt cm-lp-remote';
-    let host = this.src;
-    try { host = new URL(this.src).host; } catch { /* keep the URL */ }
-    b.textContent = `[image from ${host}${this.alt ? ': ' + this.alt : ''}, click to load]`;
+    b.textContent = waitingText(this.src, this.alt);
     b.title = this.src;
     b.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      b.replaceWith(this.img());
+      loadPicture(view, this.src);
     });
     return b;
   }
@@ -189,9 +228,9 @@ class Img extends WidgetType {
   img() {
     const i = document.createElement('img');
     i.className = 'cm-lp-img';
-    i.src = this.src;
+    i.src = resolveSrc(this.src, this.dir);
     i.alt = this.alt;
-    i.onerror = () => { i.replaceWith(Object.assign(document.createElement('span'), { className: 'cm-lp-imgalt', textContent: '[image: ' + (this.alt || this.src) + ']' })); };
+    i.onerror = () => i.replaceWith(noPicture(this.src, this.alt, this.dir));
     return i;
   }
 }
@@ -206,13 +245,14 @@ const syn = Decoration.mark({ class: 'cm-lp-mark' });
 // keystroke was the slowest part of a rebuild.
 const tableCache = new Map();
 const TABLE_CLASS = { a: 'link', code: 'code', strong: 'strong', em: 'em', s: 'strike' };
-function tableHtml(src) {
-  let h = tableCache.get(src);
+function tableHtml(src, dir) {
+  const key = dir + '\n' + src;
+  let h = tableCache.get(key);
   if (h == null) {
     // The same classes as the rest of the note, so links and code look alike everywhere.
-    h = md.render(src).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
+    h = md.render(src, { dir }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
     if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
-    tableCache.set(src, h);
+    tableCache.set(key, h);
   }
   return h;
 }
@@ -349,7 +389,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           return;
         case 'Image': {
           const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(doc.sliceString(n.from, n.to));
-          const img = im && new Img(resolveSrc(im[2], dir), im[1]);
+          const img = im && new Img(im[2], im[1], dir);
           if (shows(n.from, n.to)) {
             markup(n);
             if (img && carets) add(n.to, n.to, Decoration.widget({ widget: img, side: 1 })); // the picture stays, after its Markdown
@@ -485,7 +525,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             }
             return false;
           }
-          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to))), block: true }));
+          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to), dir), dir), block: true }));
           return false;
         }
       }
@@ -729,5 +769,5 @@ const theme = EditorView.theme({
 });
 
 export function livePreview({ tables = false } = {}) {
-  return [tables ? tableEditing() : [], field, pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
+  return [tables ? tableEditing() : [], listKeys, field, pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
 }

@@ -31,26 +31,113 @@ export function formatDate(d, fmt) {
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 /**
- * Fills a template: {{title}}, {{date}}, {{time}}, {{date:FORMAT}}, {{time:FORMAT}},
- * {{yesterday}}, {{tomorrow}} (daily-note names) and {{cursor}} (where the caret goes).
- * Returns { text, cursor } (cursor = -1 when the template has none).
+ * Replaces {{title}}, {{date}}, {{time}}, {{date:FORMAT}}, {{time:FORMAT}}, {{yesterday}} and
+ * {{tomorrow}}. `dayName(date)` gives a daily note's name. Anything else is left as it is.
  */
-export function fillTemplate(src, { title = '', date = new Date() } = {}) {
-  const dfmt = ctx?.settings.dailyFormat || 'YYYY-MM-DD';
-  let text = src.replace(/\{\{\s*(\w+)(?::([^}]*))?\s*\}\}/g, (m, key, fmt) => {
+function expand(src, { title = '', date = new Date(), dayName = (d) => formatDate(d, 'YYYY-MM-DD') } = {}) {
+  return src.replace(/\{\{\s*(\w+)(?::([^}]*))?\s*\}\}/g, (m, key, fmt) => {
+    const f = fmt?.trim();
     switch (key.toLowerCase()) {
       case 'title': return title;
-      case 'date': return formatDate(date, fmt?.trim() || 'YYYY-MM-DD');
-      case 'time': return formatDate(date, fmt?.trim() || 'HH:mm');
-      case 'yesterday': return formatDate(addDays(date, -1), fmt?.trim() || dfmt);
-      case 'tomorrow': return formatDate(addDays(date, 1), fmt?.trim() || dfmt);
-      case 'cursor': return m;
+      case 'date': return formatDate(date, f || 'YYYY-MM-DD');
+      case 'time': return formatDate(date, f || 'HH:mm');
+      case 'yesterday': return f ? formatDate(addDays(date, -1), f) : dayName(addDays(date, -1));
+      case 'tomorrow': return f ? formatDate(addDays(date, 1), f) : dayName(addDays(date, 1));
       default: return m;
     }
   });
+}
+
+/** Fills a template's text. Returns { text, cursor }: where {{cursor}} was, or -1. */
+export function fillTemplate(src, values) {
+  let text = expand(src, values);
   const i = text.search(/\{\{\s*cursor\s*\}\}/i);
   if (i >= 0) text = text.replace(/\{\{\s*cursor\s*\}\}/gi, '');
   return { text, cursor: i };
+}
+
+// A template can start with a block saying where its notes go:
+//   ---
+//   folder: Journal/{{date:YYYY}}/{{date:MM}}
+//   filename: {{date:YYYY-MM-DD}}
+//   ---
+// Those two lines never reach the note; other properties in the block do.
+const BLOCK = /^\uFEFF?---[ \t]*\r?\n((?:.*\r?\n)*?)---[ \t]*(?:\r?\n|$)/;
+
+/** Splits a template into { folder, filename, body, error }; folder and filename only if set. */
+function splitTemplate(src) {
+  const m = BLOCK.exec(src);
+  if (!m) return { body: src, error: /^\uFEFF?---[ \t]*\r?\n(folder|filename)[ \t]*:/i.test(src) ? 'The folder and filename lines need a line with --- below them.' : '' };
+  const out = { body: src, error: '' }, keep = [];
+  for (const line of m[1].split(/(?<=\n)/)) {
+    const k = /^(folder|filename)[ \t]*:[ \t]*(.*?)[ \t]*\r?\n?$/i.exec(line);
+    if (!k) { keep.push(line); continue; }
+    const key = k[1].toLowerCase();
+    if (key in out) out.error = `“${key}” is set twice.`;
+    out[key] = k[2].replace(/^(["'])(.*)\1$/, '$2');
+  }
+  if (!('folder' in out) && !('filename' in out)) return out;
+  const rest = src.slice(m[0].length), kept = keep.join('');
+  out.body = kept.trim() ? '---\n' + kept + '---\n' + rest : rest;
+  return out;
+}
+
+/** Why `name` can't be one folder or file name, or ''. The rules fit Windows too, as vaults sync. */
+function nameProblem(name) {
+  if (!name.trim()) return 'a name is empty';
+  if (name === '.' || name === '..') return `“${name}” isn’t allowed, as notes have to stay inside the vault`;
+  if (name.startsWith('.')) return `“${name}” starts with a dot, which is kept for hidden folders`;
+  if (BAD.test(name)) return `“${name}” contains one of \\ / : * ? " < > |`;
+  if (/[\x00-\x1f\x7f]/.test(name)) return 'a name contains a character that can’t be typed';
+  if (/[. ]$|^ /.test(name)) return `“${name}” starts or ends with a space, or ends with a dot`;
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) return `“${name}” is a name Windows doesn’t allow`;
+  if (name.length > 150) return 'a name is longer than 150 characters';
+  return '';
+}
+
+/**
+ * Works out where a note from this template goes: { folders, name, error }. The checks run on
+ * the filled-in text, so nothing a fill-in produces can lead out of the vault. `folders` or
+ * `name` is null when the template doesn't set it.
+ */
+function placeNote({ folder, filename, error }, values) {
+  if (error) return { error };
+  const fill = (key, src) => {
+    const text = expand(src, values);
+    const left = /\{\{[^}]*\}?\}?|\}\}/.exec(text);
+    return left ? { error: `The ${key} line can’t use ${left[0]}.` } : { text };
+  };
+  let folders = null, name = null;
+  if (values.title && BAD.test(values.title)) return { error: `The title can’t contain \\ / : * ? " < > |` };
+  if (folder != null) {
+    const f = fill('folder', folder);
+    if (f.error) return f;
+    if (/^[\\/~]|^[a-z]:/i.test(f.text)) return { error: 'The folder line has to be a folder inside the vault, such as Journal/2026, not a full path.' };
+    folders = f.text ? f.text.replace(/\/$/, '').split('/') : [];
+    for (const x of folders) { const p = nameProblem(x); if (p) return { error: `The folder line can’t be used: ${p}.` }; }
+  }
+  if (filename != null) {
+    const f = fill('filename', filename);
+    if (f.error) return f;
+    name = f.text.replace(/\.(md|markdown|txt)$/i, '');
+    if (name.includes('/')) return { error: 'The filename line can’t contain “/”. Put folders in the folder line.' };
+    const p = nameProblem(name);
+    if (p) return { error: `The filename line can’t be used: ${p}.` };
+  }
+  return { folders, name, error: '' };
+}
+
+/** What the bar says about the template being edited: { error } or { note }, null if it sets no place. */
+export function templateStatus(path, text) {
+  if (!templateName(path) || /\.canvas$/i.test(path)) return null;
+  const t = splitTemplate(text);
+  if (!t.error && t.folder == null && t.filename == null) return null;
+  const { folders, name, error } = placeNote(t, { title: 'Title' });
+  if (error) return { error };
+  const ext = (/\.\w+$/.exec(path) || ['.md'])[0];
+  const dir = folders?.join('/');
+  if (name == null) return { note: `New notes are saved in ${dir || 'the top of the vault'}.` };
+  return { note: `New notes are saved as ${dir ? dir + '/' : ''}${name}${ext}.` };
 }
 
 // ---------------------------------------------------------------- templates
@@ -60,6 +147,77 @@ const EXAMPLES = {
   'Meeting.md': '# {{title}}\n\n**Date:** {{date}} {{time}}\n**People:** \n\n## Agenda\n- {{cursor}}\n\n## Decisions\n\n## Follow-up\n- [ ] \n',
   'Client note.md': '# {{title}}\n\n**Date:** {{date}}  \n**Visit:** \n\n## Subjective\n{{cursor}}\n\n## Objective\n\n## Assessment\n\n## Plan\n\n#client\n'
 };
+
+/**
+ * The lines that say where daily notes go: year and month folders inside the daily notes folder,
+ * or right in that folder (`flat`) for a template that doesn't have the lines.
+ */
+async function dailyBlock(flat = false) {
+  const s = ctx.settings;
+  // "Daily" was the default up to 1.4.2. Without such a folder, the new default is used.
+  if (s.dailyFolder === 'Daily' && !(await P.exists(P.join(s.vault, 'Daily')))) { s.dailyFolder = 'Journal'; ctx.saveSettings?.(); }
+  const parts = (s.dailyFormat || 'YYYY-MM-DD').split('/');
+  const file = parts.pop();
+  const base = (s.dailyFolder || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const folder = [base, ...(parts.length || flat ? parts : ['YYYY', 'MM']).map((x) => `{{date:${x}}}`)].filter(Boolean).join('/');
+  return `---\nfolder: ${folder}\nfilename: {{date:${file}}}\n---\n`;
+}
+
+/** Where notes from the ready-made templates go, by template name. */
+const PLACES = {
+  'daily note': () => dailyBlock(),
+  meeting: () => '---\nfolder: Meetings/{{date:YYYY}}\nfilename: {{date:YYYY-MM-DD}} {{title}}\n---\n',
+  'client note': () => '---\nfolder: Clients\nfilename: {{title}} {{date:YYYY-MM-DD}}\n---\n'
+};
+
+/** Adds the folder and filename lines of `block` to a template, keeping everything in it. */
+function addPlace(src, block) {
+  const nl = src.includes('\r\n') ? '\r\n' : '\n';
+  const lines = block.split('\n').slice(1, 3).join(nl) + nl;
+  return BLOCK.test(src) ? src.replace(/^\uFEFF?---[ \t]*\r?\n/, (m) => m + lines) : '---' + nl + lines + '---' + nl + src.replace(/^\uFEFF/, '');
+}
+
+/**
+ * Templates from before 1.4.3 don't say where their notes go. Once per vault, offers to add
+ * that to the ready-made ones. Closing the question asks again at the next start.
+ */
+export async function offerTemplateUpdate() {
+  const s = ctx.settings, vault = s.vault;
+  if (!vault || s.templatePlacesAsked?.[vault] || !(await P.exists(templatesDir()))) return;
+  const old = [];
+  for (const t of await listTemplates()) {
+    const key = t.name.toLowerCase();
+    const place = key === (s.dailyTemplate || '').trim().toLowerCase() ? PLACES['daily note'] : PLACES[key];
+    if (!place || /\.canvas$/i.test(t.path)) continue;
+    const src = await P.readText(t.path), tpl = splitTemplate(src);
+    if (tpl.error || tpl.folder != null || tpl.filename != null) continue;
+    const block = await place();
+    const at = placeNote(splitTemplate(block), { title: 'Title' });
+    if (!at.error) old.push({ ...t, src, block, to: [...at.folders, at.name + (/\.\w+$/.exec(t.path) || ['.md'])[0]].join('/') });
+  }
+  const done = () => { (s.templatePlacesAsked ||= {})[vault] = true; ctx.saveSettings?.(); };
+  if (!old.length) { done(); return; }
+  const m = modal(`
+    <h2>Update your templates?</h2>
+    <p>Templates can now say where their notes are saved. <b>Update</b> adds two lines for that at the top of the ticked templates. Nothing else in them changes.</p>
+    ${old.map((t, i) => `<label class="chk"><input type="checkbox" data-i="${i}" checked> <span><b>${esc(t.name)}</b><br><span class="hint">New notes go to <code>${esc(t.to)}</code></span></span></label>`).join('')}
+    <p class="hint">With <b>Keep my version</b>, your templates work as before. You can add the lines later: Help in the Templates window (Settings menu) shows how.</p>
+    <div class="modal-actions"><button class="bt" id="tu-keep">Keep my version</button><button class="bt primary" id="tu-ok">Update</button></div>`);
+  m.el.querySelector('#tu-keep').onclick = () => { done(); m.close(); };
+  m.el.querySelector('#tu-ok').onclick = async () => {
+    const picked = old.filter((t, i) => m.el.querySelector(`[data-i="${i}"]`).checked);
+    m.close();
+    try {
+      for (const t of picked) {
+        // Synced or edited while the question was open: leave it alone.
+        if (await P.readText(t.path) === t.src) await P.writeText(t.path, addPlace(t.src, t.block));
+      }
+      done();
+      if (picked.length) ctx.flash(`Updated ${picked.length} template${picked.length === 1 ? '' : 's'}`);
+    } catch (e) { P.showError('The templates couldn’t be updated.\n\n' + e); }
+  };
+  m.el.querySelector('#tu-ok').focus();
+}
 
 // Templates live in the vault's hidden .template folder (#18): they sync with the
 // vault but stay out of the vault list, tags and links.
@@ -105,7 +263,7 @@ async function writeExamples() {
   await P.makeDir(dir);
   for (const [name, text] of Object.entries(EXAMPLES)) {
     const p = P.join(dir, name);
-    if (!(await P.exists(p))) await P.writeText(p, text);
+    if (!(await P.exists(p))) await P.writeText(p, await PLACES[name.replace('.md', '').toLowerCase()]() + text);
   }
 }
 
@@ -146,6 +304,8 @@ export async function saveAsTemplate() {
   if (!TEMPLATE_EXT.test(name)) name += ext;
   const path = P.join(templatesDir(), name);
   if (await P.exists(path) && !(await P.confirm(`A template called “${name.replace(/\.(md|markdown)$/i, '')}” already exists. Replace it?`, 'Replace'))) return;
+  const problem = templateStatus(path, v.state.doc.toString())?.error;
+  if (problem) { P.showError('The template wasn’t saved.\n\n' + problem); return; }
   await P.makeDir(templatesDir());
   await P.writeText(path, v.state.doc.toString());
   ctx.flash('Saved template ' + name.replace(/\.(md|markdown)$/i, ''));
@@ -195,6 +355,8 @@ export async function openTemplatesWindow() {
     <div class="help hint">
       <p>Click a template to edit it. Use one with File › New Note from Template… or Edit › Insert Template…. File › Save as Template… turns the current tab into one.</p>
       <p>These are filled in when a template is used: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>. <code>{{cursor}}</code> is where the caret goes.</p>
+      <p>To choose where new notes go, start the template with these lines. They aren't copied into the note. Folders are inside the vault and are made when needed.</p>
+      <p><code>---</code><br><code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code><br><code>filename: {{date:YYYY-MM-DD}}</code><br><code>---</code></p>
       <p>Templates are kept in the vault's hidden <code>${TEMPLATE_DIR}</code> folder.</p>
     </div>
     <p class="tp-note" role="status" hidden></p>
@@ -294,28 +456,56 @@ function caretTo(pos) {
   v.focus();
 }
 
-/** File › New Note from Template… (in `dir`, default the vault). */
-export async function newFromTemplate(dir = ctx.settings.vault) {
+/**
+ * Writes a new note into `folders` of the vault and opens it. Just before writing, the real
+ * place on disk is checked too: a link in the vault must not lead the note out of it.
+ */
+async function createNote(path, body, values) {
+  const s = ctx.settings;
+  if (!(await P.insideVault(s.vault, path))) { P.showError('The note wasn’t created, because its folder is really outside your vault.\n\n' + path); return false; }
+  const { text, cursor } = /\.canvas$/i.test(path) ? { text: body, cursor: -1 } : fillTemplate(body, values);
+  try { await P.makeDir(P.dirName(path)); await P.writeText(path, text); }
+  catch (e) { P.showError('The note couldn’t be created.\n\n' + e); return false; }
+  notes.update(path, text);
+  for (let d = P.dirName(path); P.inside(d, s.vault) && !P.samePath(d, s.vault); d = P.dirName(d)) s.vaultOpen[d] = true;
+  await ctx.openPaths([path]);
+  caretTo(cursor);
+  ctx.refreshVault();
+  return true;
+}
+const inVault = (folders) => folders.reduce((d, f) => P.join(d, f), ctx.settings.vault);
+
+/** File › New Note from Template…. A folder picked by the user (`dir`) wins over the template's. */
+export async function newFromTemplate(dir) {
   if (!ctx.settings.vault) return;
   const list = await templatesOrSetup();
   if (!list.length) return;
   const t = await pickTemplate(list, 'Pick a template for the new note…');
   if (!t) return;
+  const daily = await dailyTemplate();
+  if (!dir && daily.path === t.path) { await openDaily(); return; }
   const ext = (/\.\w+$/.exec(t.path) || ['.md'])[0];
-  let name = await ctx.askName('New note from “' + t.name + '”', P.baseName(t.name) + ' ' + formatDate(new Date(), 'YYYY-MM-DD'), 'Create');
-  if (!name) return;
-  if (BAD.test(name)) { P.showError('A name can’t contain \\ / : * ? " < > |'); return; }
-  if (!/\.\w+$/.test(name)) name += ext;
-  const path = P.join(dir, name);
-  if (await P.exists(path)) { P.showError(name + ' already exists in this folder.'); return; }
   const src = await P.readText(t.path);
-  const { text, cursor } = /\.canvas$/i.test(ext) ? { text: src, cursor: -1 } : fillTemplate(src, { title: name.replace(/\.\w+$/, '') });
-  await P.writeText(path, text);
-  notes.update(path, text);
-  ctx.settings.vaultOpen[dir] = true;
-  await ctx.openPaths([path]);
-  caretTo(cursor);
-  ctx.refreshVault();
+  const tpl = /\.canvas$/i.test(ext) ? { body: src } : splitTemplate(src);
+  // Without {{title}} in it, the filename line says it all.
+  const ask = tpl.filename == null || /\{\{\s*title\s*\}\}/i.test(tpl.filename);
+  let title = '';
+  if (ask) {
+    title = await ctx.askName('New note from “' + t.name + '”', P.baseName(t.name) + (tpl.filename == null ? ' ' + formatDate(new Date(), 'YYYY-MM-DD') : ''), 'Create');
+    if (!title) return;
+    title = title.replace(/\.(md|markdown|txt|canvas)$/i, '');
+  }
+  const values = { title, date: new Date(), dayName: daily.dayName };
+  const place = placeNote(tpl, values);
+  const problem = place.error || (place.name == null && nameProblem(title));
+  if (problem) { P.showError('The note wasn’t created.\n\n' + problem); return; }
+  const name = place.name ?? title;
+  const path = P.join(dir || inVault(place.folders || []), name + ext);
+  if (await P.exists(path)) {
+    if (ask) P.showError(name + ext + ' already exists in this folder.'); else await ctx.openPaths([path]);
+    return;
+  }
+  await createNote(path, tpl.body, { ...values, title: title || name });
 }
 
 /** Edit › Insert Template…: the filled template goes in at the caret. */
@@ -326,7 +516,7 @@ export async function insertTemplate() {
   if (!list.length) return;
   const t = await pickTemplate(list, 'Insert a template at the caret…');
   if (!t) return;
-  const { text, cursor } = fillTemplate(await P.readText(t.path), { title: tab.name.replace(/\.\w+$/, '') });
+  const { text, cursor } = fillTemplate(splitTemplate(await P.readText(t.path)).body, { title: tab.name.replace(/\.\w+$/, ''), dayName: (await dailyTemplate()).dayName });
   const at = v.state.selection.main;
   v.dispatch({ changes: { from: at.from, to: at.to, insert: text }, selection: { anchor: at.from + (cursor >= 0 ? cursor : text.length) }, scrollIntoView: true });
   v.focus();
@@ -334,43 +524,69 @@ export async function insertTemplate() {
 
 // ---------------------------------------------------------------- daily notes
 
+/**
+ * The daily note template: { path, folder, filename, body, error, dayName }. A template without
+ * folder and filename lines keeps daily notes together in the daily notes folder, as before 1.4.3.
+ */
+async function dailyTemplate() {
+  const s = ctx.settings;
+  const want = (s.dailyTemplate || '').trim().toLowerCase();
+  const t = want && (await listTemplates()).find((x) => x.name.toLowerCase() === want);
+  const src = t ? await P.readText(t.path) : '# {{date:dddd, MMMM D, YYYY}}\n\n{{cursor}}\n';
+  const tpl = splitTemplate(src);
+  const base = splitTemplate(await dailyBlock(!!t && tpl.folder == null && tpl.filename == null));
+  const d = { ...tpl, path: t?.path || '', folder: tpl.folder ?? base.folder, filename: tpl.filename ?? base.filename };
+  d.dayName = (date) => expand(d.filename, { date }).replace(/\.(md|markdown)$/i, '');
+  return d;
+}
+
+/** The day a daily note's name stands for, or null. */
+function dayOf(name, dayName) {
+  const is = (d) => !isNaN(d) && dayName(d).toLowerCase() === name.toLowerCase() && dayName(addDays(d, 1)) !== dayName(d);
+  const m = /(\d{4})\D?(\d{2})\D?(\d{2})/.exec(name);
+  if (m) { const d = new Date(+m[1], +m[2] - 1, +m[3]); if (is(d)) return d; }
+  // Other formats ("December 20"): look through the days around now.
+  const now = new Date();
+  for (let i = 0; i <= 800; i++) for (const n of [i, -i]) { const d = addDays(now, n); if (is(d)) return d; }
+  return null;
+}
+
+/** An existing note for that day elsewhere in the daily notes folder, from before year folders. */
+async function olderDaily(name, tpl) {
+  const bases = [tpl.folder.split('{{')[0].replace(/[^/]*$/, ''), ctx.settings.dailyFolder || ''].map((b) => b.replace(/^\/+|\/+$/g, ''));
+  await notes.loading;
+  for (const b of bases) {
+    const hit = notes.all().find((n) => n.name.toLowerCase() === name.toLowerCase() && (!b || notes.rel(n.path).toLowerCase().startsWith(b.toLowerCase() + '/')));
+    if (hit) return hit.path;
+  }
+  return '';
+}
+
 /** Opens today's note (or another day's), creating it from the daily template. */
 export async function openDaily(date = new Date()) {
-  const s = ctx.settings;
-  if (!s.vault) return;
-  const name = formatDate(date, s.dailyFormat || 'YYYY-MM-DD');
-  if (BAD.test(name.replace(/\//g, ''))) { P.showError('The daily note name format makes a name with \\ : * ? " < > | in it. Change it in Preferences › Notes.'); return; }
-  const dir = P.join(s.vault, s.dailyFolder || '');
-  const path = P.join(dir, name + '.md');
-  if (await P.exists(path)) { await ctx.openPaths([path]); return; }
-  let src = '# {{date:dddd, MMMM D, YYYY}}\n\n{{cursor}}\n';
-  const tname = (s.dailyTemplate || '').trim();
-  if (tname) {
-    const t = (await listTemplates()).find((x) => x.name.toLowerCase() === tname.toLowerCase());
-    if (t) src = await P.readText(t.path);
-  }
-  const { text, cursor } = fillTemplate(src, { title: name, date });
-  await P.makeDir(P.dirName(path));
-  await P.writeText(path, text);
-  notes.update(path, text);
-  s.vaultOpen[dir] = true;
-  await ctx.openPaths([path]);
-  caretTo(cursor);
-  ctx.refreshVault();
+  if (!ctx.settings.vault) return;
+  const tpl = await dailyTemplate();
+  const place = placeNote(tpl, { title: '', date, dayName: tpl.dayName });
+  if (place.error) { P.showError('The daily note can’t be opened, because of a problem at the top of its template (Settings › Templates…).\n\n' + place.error); return; }
+  const path = P.join(inVault(place.folders), place.name + '.md');
+  const found = await P.exists(path) ? path : await olderDaily(place.name, tpl);
+  if (found) { await ctx.openPaths([found]); return; }
+  await createNote(path, tpl.body, { title: place.name, date, dayName: tpl.dayName });
 }
 
 /** For a daily note: the note before or after it. */
 export async function openDailyBeside(step) {
+  if (!ctx.settings.vault) return;
   const t = ctx.cur();
-  const fmt = ctx.settings.dailyFormat || 'YYYY-MM-DD';
-  const base = t?.path ? parseDaily(noteName(t.path), fmt) : null;
+  const base = t?.path ? dayOf(noteName(t.path), (await dailyTemplate()).dayName) : null;
   await openDaily(addDays(base || new Date(), step));
 }
-function parseDaily(name, fmt) {
-  // Only the common Y-M-D orders are read back; anything else counts from today.
-  const m = /(\d{4})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(name);
-  if (!m || !/YYYY.*MM.*DD/.test(fmt)) return null;
-  return new Date(+m[1], +m[2] - 1, +m[3]);
+
+/** Preferences: opens the daily note template. False when there's none by that name. */
+export async function editDailyTemplate() {
+  const { path } = await dailyTemplate();
+  if (!path) { P.showInfo(`There’s no template called “${ctx.settings.dailyTemplate || ''}”. Add one in Settings › Templates….`); return false; }
+  await ctx.openPaths([path]);
 }
 
 // ---------------------------------------------------------------- links and tags
@@ -384,14 +600,18 @@ export async function openWiki({ target, heading }) {
   if (!path) {
     // A file that isn't a note (say [[plan.canvas]] or [[photo.png]]).
     const direct = P.join(ctx.settings.vault, target);
-    if (/\.\w+$/.test(target) && !/\.(md|markdown)$/i.test(target) && await P.exists(direct)) { await ctx.openPaths([direct]); return; }
+    if (!target.split(/[\\/]/).includes('..') && /\.\w+$/.test(target) && !/\.(md|markdown)$/i.test(target) && await P.exists(direct)) { await ctx.openPaths([direct]); return; }
   }
   remember();
   if (!path) {
     const rel = target.replace(/\.(md|markdown)$/i, '');
+    // A day without a note yet gets a proper daily note.
+    const day = rel.includes('/') ? null : dayOf(rel, (await dailyTemplate()).dayName);
+    if (day) { await openDaily(day); if (heading) jumpToHeading(heading); return; }
     if (rel.split('/').some((x) => BAD.test(x) || x === '..' || !x.trim())) { P.showError(`“${target}” can’t be used as a note name.`); return; }
     const dir = rel.includes('/') ? ctx.settings.vault : (from && P.inside(from, ctx.settings.vault) ? P.dirName(from) : ctx.settings.vault);
     path = P.join(dir, rel + '.md');
+    if (!(await P.insideVault(ctx.settings.vault, path))) { P.showError('The note wasn’t created, because its folder is really outside your vault.\n\n' + path); return; }
     await P.makeDir(P.dirName(path));
     const text = '# ' + P.baseName(rel) + '\n\n';
     await P.writeText(path, text);

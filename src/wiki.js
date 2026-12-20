@@ -256,7 +256,7 @@ const tagHover = hoverTooltip((view, pos) => {
 const theme = EditorView.baseTheme({
   '.cm-tooltip.cm-tooltip-hover:has(.cm-linkhover)': { border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--panel, var(--bg))', padding: '0' },
   '.cm-linkhover': { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 8px 4px 4px', fontFamily: 'var(--ui)', fontSize: '12px', maxWidth: '520px' },
-  '.cm-linkhover .lh-go': { font: 'inherit', fontWeight: '600', border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--sel)', color: 'var(--tx)', padding: '2px 8px', cursor: 'pointer' },
+  '.cm-linkhover .lh-go': { flex: 'none', whiteSpace: 'nowrap', font: 'inherit', fontWeight: '600', border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--sel)', color: 'var(--tx)', padding: '2px 8px', cursor: 'pointer' },
   '.cm-linkhover .lh-go:hover': { borderColor: 'var(--ac)' },
   '.cm-linkhover .lh-target': { color: 'var(--mu)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--mono)' },
   '&:not(.cm-rendered) .cm-line.cm-src-li': { paddingLeft: 'calc(6px + var(--src-hang))', textIndent: 'calc(-1 * var(--src-hang))' },

@@ -144,8 +144,19 @@ editors I use into a single application without going too far overboard.
   into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
   `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
 - **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
-  `Daily/2026-12-19.md`, creating it from the *Daily note* template. Folder, name format and
-  template are in Preferences › Notes.
+  `Journal/2026/12/2026-12-19.md`, creating it and its folders from the *Daily note* template. A
+  link to a day without a note, such as tomorrow, makes that day's note the same way. Notes from
+  before the year folders are still found. The template is chosen in Preferences › Notes.
+- **Where a template's notes go**: start any template with these lines. They take the same
+  fill-ins, stay out of the note, and are checked as you edit; a template with a mistake in them
+  isn't saved. Notes can only go inside the vault.
+
+  ```
+  ---
+  folder: Journal/{{date:YYYY}}/{{date:MM}}
+  filename: {{date:YYYY-MM-DD}}
+  ---
+  ```
 
 ## Writing and Markdown extras
 
@@ -166,7 +177,7 @@ editors I use into a single application without going too far overboard.
   Tab / Shift+Tab, the arrows and Enter move between cells, and Ctrl+Enter adds a row. The handles at
   the table's left and bottom edge belong to the row and column you're in: click one to add or delete,
   drag it to move (or Alt+Up / Down for rows, Alt+Shift+Left / Right for columns). The toolbar above
-  the table aligns the column or shows the table's Markdown; Alt+F10 goes to it, and the arrow keys
+  the table aligns the column or shows the table's Markdown; Alt+T goes to it, and the arrow keys
   go on from there to the handles. Only what you edit changes in the file.
   Preferences › *Stay rendered while editing* turns this off.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
@@ -318,6 +329,7 @@ the session lives in localStorage).
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
+| `src/frontmatter.js` | Properties at the top of a Markdown file |
 | `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |
@@ -326,6 +338,7 @@ the session lives in localStorage).
 | `src/links.js` | Following Markdown links to files and headings, Back / Forward |
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
+| `src/lists.js` | Tab and Shift+Tab in lists in Rendered mode |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |

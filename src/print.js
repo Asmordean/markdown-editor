@@ -4,6 +4,7 @@ import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { printWindow } from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
+import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
 md.use(mathPlugin);
@@ -83,7 +84,7 @@ export async function renderBody(text, lang, { mathml = false } = {}) {
   // no scripts, event handlers, styles, forms, frames or <base>.
   if (lang !== 'md') return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
   const box = document.createElement('div');
-  box.innerHTML = clean(md.render(text));
+  box.innerHTML = clean(md.render(withoutProperties(text)));
   await finishHtml(box, { light: true });
   // A standalone file has no KaTeX stylesheet: keep the MathML, which browsers draw themselves.
   if (mathml) box.querySelectorAll('.katex-html').forEach((x) => x.remove());
@@ -91,7 +92,7 @@ export async function renderBody(text, lang, { mathml = false } = {}) {
 }
 
 /** The tokens of a Markdown note, for the Word export. */
-export const markdownTokens = (text) => md.parse(text, {});
+export const markdownTokens = (text) => md.parse(withoutProperties(text), {});
 
 export async function printDocument(text, lang, title) {
   ensureStyle();

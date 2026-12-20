@@ -368,6 +368,11 @@ export async function backupRestore(config, passphrase, dest, rels, trashed = fa
 export async function deviceName() { return isTauri ? invoke('device_name') : 'this browser'; }
 /** False in builds without an update key (local and dev builds), which can't install updates. */
 export async function canUpdate() { return isTauri ? invoke('can_update') : false; }
+/** Whether `path` is really in the vault: no "..", and no link on the way that leads out. */
+export async function insideVault(vault, path) {
+  if (path.split(/[\\/]/).includes('..') || !inside(path, vault)) return false;
+  return isTauri ? invoke('inside_vault', { vault, path }) : true;
+}
 /** Opens an http(s) link in the default browser. */
 export async function openUrl(url) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Only web links (http/https) can be opened.');
