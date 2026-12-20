@@ -4,7 +4,19 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
-Nothing yet.
+### Added
+
+- Tables are edited in place in Rendered mode: click a cell and type, and the table stays drawn.
+  Tab, the arrows and Enter move between cells, and Ctrl+Enter adds a row. A small toolbar above the
+  table aligns the column and has a button to edit the table's Markdown. Preferences › *Stay rendered
+  while editing* turns this off. (#25)
+- Handles at the left and bottom edge of the table belong to the row and column you're in. Click one
+  to add or delete a row or column, or drag it to move that row or column. Alt+Up / Alt+Down also
+  moves the row and Alt+Shift+Left / Right the column. (#25)
+
+### Changed
+
+- Links and code in rendered tables have the same colours as in the rest of the note.
 
 ## 1.4.2 (2026-12-20)
 

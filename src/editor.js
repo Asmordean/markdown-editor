@@ -141,7 +141,7 @@ const sourceMode = [lineNumbers(), foldGutter(), highlightActiveLineGutter()];
 
 /** Extensions for the given view mode. */
 export function modeExtensions(mode) {
-  return mode === 'rendered' ? livePreview() : sourceMode;
+  return mode === 'rendered' ? livePreview({ tables: true }) : sourceMode;
 }
 
 /**
