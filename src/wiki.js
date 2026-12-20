@@ -7,6 +7,7 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { notes, WIKI_RE, TAG_RE, splitWiki, tagHits, noteName } from './notes.js';
 import { docPath, stayRendered } from './livepreview.js';
 import { linkAt, describeTarget } from './links.js';
+import { canFormat, editLink, formattingOpen, linkPartsAt, removeLink } from './formatbar.js';
 import { keymap } from '@codemirror/view';
 import { Prec } from '@codemirror/state';
 
@@ -113,7 +114,7 @@ const linkKeys = Prec.high(keymap.of([{
 // A drawn table is one widget, so a link in it is found by its element, not its position.
 let tableLink = null;
 const linkHover = hoverTooltip((view, pos) => {
-  if (!view.dom.classList.contains('cm-rendered') || !isMd(view.state)) return null;
+  if (!view.dom.classList.contains('cm-rendered') || !isMd(view.state) || formattingOpen(view.state)) return null;
   const el = tableLink = view.contentDOM.querySelector('.cm-lp-block a[href]:hover');
   const link = el ? { url: el.getAttribute('href'), from: pos, to: view.lineBlockAt(pos).to } : linkAt(view.state, pos);
   if (!link) return null;
@@ -134,6 +135,23 @@ const linkHover = hoverTooltip((view, pos) => {
       t.className = 'lh-target';
       t.textContent = describeTarget(link.url, view.state.facet(docPath));
       dom.append(b, t);
+      // Looked up when pressed: the note may have changed since.
+      const parts = () => linkPartsAt(view.state, link.from);
+      if (!el && parts() && canFormat(view.state)) for (const [label, title, run] of [
+        ['Edit', 'Change where the link goes (Ctrl+K with the caret in it)', (p) => editLink(view, p)], ['Remove', 'Take the link off and keep its text', (p) => removeLink(view, p)]
+      ]) {
+        const x = document.createElement('button');
+        x.className = 'lh-go';
+        x.textContent = label;
+        x.title = title;
+        x.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          const p = parts();
+          view.dispatch({ effects: closeHoverTooltips });
+          if (p) run(p);
+        });
+        dom.append(x);
+      }
       return el ? { dom, getCoords: () => el.getBoundingClientRect() } : { dom };
     }
   };
@@ -258,7 +276,7 @@ const theme = EditorView.baseTheme({
   '.cm-linkhover': { display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 8px 4px 4px', fontFamily: 'var(--ui)', fontSize: '12px', maxWidth: '520px' },
   '.cm-linkhover .lh-go': { flex: 'none', whiteSpace: 'nowrap', font: 'inherit', fontWeight: '600', border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--sel)', color: 'var(--tx)', padding: '2px 8px', cursor: 'pointer' },
   '.cm-linkhover .lh-go:hover': { borderColor: 'var(--ac)' },
-  '.cm-linkhover .lh-target': { color: 'var(--mu)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--mono)' },
+  '.cm-linkhover .lh-target': { flex: '1 1 auto', minWidth: '0', color: 'var(--mu)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--mono)' },
   '&:not(.cm-rendered) .cm-line.cm-src-li': { paddingLeft: 'calc(6px + var(--src-hang))', textIndent: 'calc(-1 * var(--src-hang))' },
   '&:not(.cm-rendered) .cm-src-li *': { textIndent: '0' },
   '&:not(.cm-rendered) .cm-tagref': { color: 'var(--ac)', textDecoration: 'underline', textUnderlineOffset: '2px' },

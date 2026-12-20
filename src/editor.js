@@ -13,6 +13,7 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
 import { livePreview } from './livepreview.js';
+import { formatBar } from './formatbar.js';
 import { writingModes } from './focus.js';
 import { spellcheck } from './spell.js';
 import { columnKeys, overwriteKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
@@ -141,7 +142,7 @@ const sourceMode = [lineNumbers(), foldGutter(), highlightActiveLineGutter()];
 
 /** Extensions for the given view mode. */
 export function modeExtensions(mode) {
-  return mode === 'rendered' ? livePreview({ tables: true }) : sourceMode;
+  return mode === 'rendered' ? [livePreview({ tables: true }), formatBar()] : sourceMode;
 }
 
 /**

@@ -719,6 +719,9 @@ const field = StateField.define({
   provide: (f) => EditorView.decorations.from(f, (v) => v.decos)
 });
 
+/** What is drawn now. `held` is true while the mouse button is down in the text. */
+export { field as preview };
+
 /** For tests: the decorations a full rebuild gives. */
 export const _test = { field, full: (state) => full(state).decos };
 

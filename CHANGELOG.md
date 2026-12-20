@@ -4,8 +4,18 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
+### Added
+
+- Selecting text in Rendered mode shows a small toolbar: bold, italic, strikethrough, code, link and
+  clear formatting. It works in table cells too. (#25)
+- A box to make or edit a link, from the toolbar or with Ctrl+K. Hovering a link also offers Edit and
+  Remove. Pasting a web address over selected text makes it a link. (#25)
+- Ctrl+Shift+X for strikethrough.
+
 ### Changed
 
+- In Rendered mode, Ctrl+B, Ctrl+I and Ctrl+` follow the formatting already there: part of a bold text
+  can be made normal, and bold next to bold becomes one. Symbols no longer pile up.
 - In Rendered mode, Markdown symbols show only for the bold text, link, code or other markup the
   caret is in, not for the whole line. Bullets, task boxes and quotes stay drawn while you type in
   them, and pictures stay visible while you edit their link. Text no longer moves while you click or

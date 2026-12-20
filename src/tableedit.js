@@ -10,6 +10,7 @@ import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { BR, docDir, docPath, livePreview, loadPicture, noPicture, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
+import { formatBar } from './formatbar.js';
 import { highlight } from './editor.js';
 
 /** On in the editor that sits inside a cell. */
@@ -235,7 +236,7 @@ export class TableWidget extends WidgetType {
 // ---------------------------------------------------------------- the editor in a cell
 
 const fromOutside = Annotation.define(); // the cell was brought up to date with the document
-const fromCell = Annotation.define();    // the document was changed by typing in the cell
+export const fromCell = Annotation.define();    // the document was changed by typing in the cell
 
 // A cell holds one line of text: no headings, lists or other blocks.
 const cellLanguage = () => markdown({
@@ -549,7 +550,7 @@ const tableEditor = ViewPlugin.fromClass(class {
         docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
         drawSelection(), closeBrackets(), oneCell, breaks,
-        wikiExtension(),
+        wikiExtension(), formatBar(),
         EditorView.contentAttributes.of({ spellcheck: view.contentDOM.getAttribute('spellcheck') || 'false', 'aria-label': 'Table cell' }),
         Prec.highest(EditorView.domEventHandlers({ keydown: (e) => this.backspaceHeld(e) })),
         Prec.high(keymap.of(this.keys())),
@@ -1051,6 +1052,9 @@ const theme = EditorView.theme({
   '.cm-lp-dragging .cm-lp-dragged': { position: 'relative', zIndex: '2', background: 'var(--ch)', boxShadow: '0 0 0 1px var(--ac)' },
   '.cm-lp-tabletools .gap': { width: '1px', alignSelf: 'stretch', margin: '3px 3px', background: 'var(--bd)' }
 });
+
+/** The editor of the open cell, if there is one. */
+export const cellView = (view) => view.plugin(tableEditor)?.cell?.inner || null;
 
 /** Part of Rendered mode. */
 export const tableEditing = () => [
