@@ -126,6 +126,11 @@ async function safeLoad(id) {
   try { return await L.load(id); } catch (e) { console.warn('language load failed', id, e); return []; }
 }
 
+// The frame that will put a newly shown tab back where it was scrolled. Whatever moves the
+// caret before then (a followed link, a search hit) wants its own place on screen, so it
+// cancels this.
+let scrollRestore = 0;
+
 function activate(i, { focus = true } = {}) {
   if (i < 0 || i >= tabs.length) return;
   if (active >= 0 && tabs[active] && active !== i) tabs[active].state = view.state;
@@ -141,7 +146,9 @@ function activate(i, { focus = true } = {}) {
       spellConf.reconfigure(spellcheck(settings.spell, tab.lang))
     ]
   });
-  if (tab.scrollTop != null) requestAnimationFrame(() => { view.scrollDOM.scrollTop = tab.scrollTop; });
+  cancelAnimationFrame(scrollRestore);
+  const top = tab.scrollTop ?? 0; // a new tab starts at the top, not where the last one was
+  scrollRestore = requestAnimationFrame(() => { view.scrollDOM.scrollTop = top; });
   renderTabs();
   renderBanner();
   refreshChrome();
@@ -155,6 +162,7 @@ view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSess
 
 function onEditorUpdate(tab, u) {
   if (tabs[active] !== tab) return;
+  if (u.selectionSet) cancelAnimationFrame(scrollRestore);
   if (u.docChanged && viewB && tabB === tab && !u.transactions.some((t) => t.annotation(syncAnn))) {
     viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
   }
