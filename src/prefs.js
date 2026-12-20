@@ -122,6 +122,8 @@ export function openPreferences(s, themes, apply, actions) {
         <p class="hint help">${P.isWindows
           ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
           : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>
+        <label class="chk"><input type="checkbox" data-k="pasteMarkdown"${s.pasteMarkdown !== false ? ' checked' : ''}> Paste web pages and documents as Markdown</label>
+        <p class="hint help">Headings, links, lists and tables pasted from a web page, Word or Google Docs, and cells from a spreadsheet, become Markdown. Ctrl+Shift+V always pastes plain text.</p>
         ${P.isWindows ? `<label class="chk"><input type="checkbox" data-k="emojiMenu"${s.emojiMenu ? ' checked' : ''}> Show Emoji in the right-click menu</label>
         <p class="hint help">Windows' emoji picker. Win+. opens it either way.</p>` : ''}
       </section>

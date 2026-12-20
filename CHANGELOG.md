@@ -4,7 +4,18 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.4.x)
 
-Nothing yet.
+### Added
+
+- Pasting into a Markdown note keeps the formatting: text from a web page, Word or Google Docs
+  becomes Markdown headings, bold and italic, links, lists, quotes, code and tables, and cells
+  copied from a spreadsheet become a table. Text from code editors and terminals, and anything
+  without formatting, goes in as it is, and so does any paste into code. Ctrl+Shift+V
+  (Edit › Paste as plain text) always pastes plain text, and Preferences › Writing turns the
+  conversion off. (#25)
+
+### Fixed
+
+- Pasting from Word or Excel no longer saves a picture of the copied text instead of the text.
 
 ## 1.4.6 (2026-12-20)
 

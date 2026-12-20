@@ -1,7 +1,9 @@
 // ForgePad: app controller. Tabs, files, hot exit (into the vault), recovery,
 // version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, Prec } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
+import { htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
 import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
@@ -54,7 +56,7 @@ const settings = {
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
   spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false,
+  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -114,7 +116,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     readOnly: binary,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
-    extensions: [imagePaste, wikiExtension(), LK.linkNavExtension()]
+    extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
   });
   if (selection) {
     const len = tab.state.doc.length;
@@ -500,8 +502,17 @@ async function clip(kind) {
   const view = ev();
   view.focus();
   const r = view.state.selection.main;
-  if (kind === 'paste') {
+  if (kind === 'paste' || kind === 'pastePlain') {
     try {
+      if (kind === 'paste' && !cellView(view)) {
+        // Edit › Paste: web pages and documents as Markdown, as Ctrl+V does.
+        const html = await navigator.clipboard.read().then(async (items) => {
+          const it = items.find((i) => i.types.includes('text/html'));
+          return it ? (await it.getType('text/html')).text() : '';
+        }).catch(() => '');
+        const md = html && markdownPaste(view, html);
+        if (md) { insertPasted(view, md, true); return; }
+      }
       const text = await navigator.clipboard.readText();
       if (pasteLink(cellView(view) || view, text)) return;
       const ranges = view.state.selection.ranges;
@@ -593,6 +604,7 @@ const commands = {
   'edit.cut': () => clip('cut'),
   'edit.copy': () => clip('copy'),
   'edit.paste': () => clip('paste'),
+  'edit.pastePlain': () => clip('pastePlain'),
   'edit.selectAll': () => { selectAll(ev()); ev().focus(); },
   'edit.columnEditor': () => openColumnEditor(ev(), modal),
   'edit.blockMode': () => setBlockMode(!isBlockMode()),
@@ -682,7 +694,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine',
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
   'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
 window.addEventListener('keydown', (e) => {
@@ -714,7 +726,7 @@ const menus = {
   ],
   Edit: [
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
-    ['Cut', 'edit.cut', 'Ctrl+X'], ['Copy', 'edit.copy', 'Ctrl+C'], ['Paste', 'edit.paste', 'Ctrl+V'], '-',
+    ['Cut', 'edit.cut', 'Ctrl+X'], ['Copy', 'edit.copy', 'Ctrl+C'], ['Paste', 'edit.paste', 'Ctrl+V'], ['Paste as plain text', 'edit.pastePlain', 'Ctrl+Shift+V'], '-',
     ['Select All', 'edit.selectAll', 'Ctrl+A'], '-',
     ['Insert Template…', 'note.insertTemplate', ''], '-',
     ['Line operations', { sub: () => lineMenu.map((x) => (x === '-' ? x : [x[0], 'line.' + x[1], x[2] || ''])) }],
@@ -931,7 +943,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }
@@ -2263,7 +2275,7 @@ async function stateForB(tab, mode) {
     langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell, writing: writingOpts(),
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
-    extensions: [imagePaste, wikiExtension(), LK.linkNavExtension()],
+    extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()],
     onUpdate: (u) => {
       if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
       const t = tabB;
@@ -2354,6 +2366,45 @@ function insertLinks(v, links) {
   v.dispatch(v.state.replaceSelection(text));
   v.focus();
 }
+
+// ---------------------------------------------------------------- paste web pages and documents as Markdown
+
+/** Markdown for pasted HTML in a Markdown note, or null when the plain text should go in as it is. */
+function markdownPaste(v, html) {
+  const tab = tabOfView(v);
+  if (!tab || !L.isMarkdown(tab.lang) || settings.pasteMarkdown === false) return null;
+  if (v.state.selection.ranges.length > 1 || inCodeAt(syntaxTree(v.state), v.state.selection.main.from)) return null;
+  return htmlToMarkdown(html);
+}
+/** Puts pasted text in place of the selection. A heading, list or table pasted into the middle of a line gets lines of its own. */
+function insertPasted(v, text, markdown = false) {
+  const { from, to } = v.state.selection.main;
+  if (markdown && isBlockMarkdown(text)) {
+    const before = v.state.doc.lineAt(from), after = v.state.doc.lineAt(to);
+    if (v.state.sliceDoc(before.from, from).trim()) text = '\n\n' + text;
+    if (v.state.sliceDoc(to, after.to).trim()) text += '\n\n';
+  }
+  v.dispatch(v.state.replaceSelection(text), { userEvent: 'input.paste', scrollIntoView: true });
+}
+
+// Before the picture paste: Word and Excel put a picture of the copied text on the clipboard too.
+const htmlPaste = Prec.high(EditorView.domEventHandlers({
+  paste(e, v) {
+    const html = e.clipboardData?.getData('text/html') || '', text = e.clipboardData?.getData('text/plain') || '';
+    if (!html) return false;
+    if (text && pasteLink(v, text)) { e.preventDefault(); return true; }
+    const md = markdownPaste(v, html);
+    if (md) { e.preventDefault(); insertPasted(v, md, true); return true; }
+    // Not converted, but text with a picture of itself (Word, Excel): the text, not the picture.
+    const pictured = [...(e.clipboardData?.items || [])].some((i) => i.kind === 'file' && i.type.startsWith('image/'));
+    if (pictured && text.trim() && !/^\s*(<[^>]+>\s*)*<img\b[^>]*>(\s*<[^>]+>)*\s*$/i.test(html.replace(/<!--[\s\S]*?-->/g, ''))) {
+      e.preventDefault();
+      insertPasted(v, text.replace(/\r\n?/g, '\n'));
+      return true;
+    }
+    return false;
+  }
+}));
 
 const imagePaste = EditorView.domEventHandlers({
   paste(e, v) {
