@@ -16,6 +16,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 ### Fixed
 
 - Pasting from Word or Excel no longer saves a picture of the copied text instead of the text.
+- On Windows, Ctrl+Shift+V and Edit › Paste no longer ask whether ForgePad may see the clipboard.
 
 ## 1.4.6 (2026-12-20)
 

@@ -848,6 +848,56 @@ fn trim_menu(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
+/// Lets ForgePad's own page read the clipboard without asking. Paste as plain text (Ctrl+Shift+V)
+/// and Edit › Paste read it through the web clipboard API, which WebView2 otherwise answers with a
+/// "wants to see text and images copied to the clipboard" prompt. Only for ForgePad's own address,
+/// and only the clipboard. Linux's WebKitGTK doesn't ask.
+fn allow_clipboard(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use webview2_com::take_pwstr;
+        use webview2_com::PermissionRequestedEventHandler;
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        };
+        use windows_core::PWSTR;
+
+        let _ = window.with_webview(|webview| {
+            let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                // SAFETY: COM calls on the window's own thread, where WebView2 raises the event.
+                unsafe {
+                    let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                    args.PermissionKind(&mut kind)?;
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    let uri = take_pwstr(uri);
+                    let own = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
+                        .iter()
+                        .any(|o| uri == *o || uri.starts_with(&format!("{o}/")));
+                    if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ && own {
+                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            // SAFETY: see above.
+            let done = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|view| view.add_PermissionRequested(&handler, &mut token))
+            };
+            if let Err(e) = done {
+                eprintln!("Couldn't allow the clipboard: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -856,6 +906,7 @@ pub fn run() {
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
                 trim_menu(&w);
+                allow_clipboard(&w);
             }
             Ok(())
         })
