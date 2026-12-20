@@ -3,12 +3,12 @@
 // every edit in the cell becomes an edit of just those characters in the main editor, whose
 // caret follows along, so undo, menus, search and the other pane work as usual.
 import { Annotation, EditorSelection, EditorState, Facet, Prec, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
+import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import { selectAll, standardKeymap } from '@codemirror/commands';
+import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { docDir, docPath, livePreview } from './livepreview.js';
+import { BR, docDir, docPath, livePreview, loadPicture, noPicture } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { highlight } from './editor.js';
 
@@ -168,8 +168,10 @@ export function spannedTables(state) {
 
 // ---------------------------------------------------------------- the drawn table
 
-const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip'; // parts of a drawn table that handle their own events
+const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip, .cm-lp-hint'; // parts of a drawn table that handle their own events
 const htmlOf = new WeakMap(); // table element -> the HTML it shows
+
+const drawnAs = new WeakMap(); // cell -> the HTML it was drawn from; a missing picture may have been swapped since
 
 const sameShape = (a, b) => !!a && !!b && a.rows.length === b.rows.length && [...a.rows].every((r, i) => r.cells.length === b.rows[i].cells.length);
 
@@ -183,21 +185,28 @@ function paint(dom, html) {
   [...a.rows].forEach((r, i) => [...r.cells].forEach((td, j) => {
     const n = b.rows[i].cells[j];
     if (td.style.cssText !== n.style.cssText) td.style.cssText = n.style.cssText;
-    if (!td.querySelector('.cm-lp-cell') && td.innerHTML !== n.innerHTML) td.innerHTML = n.innerHTML;
+    if (!td.querySelector('.cm-lp-cell') && (drawnAs.get(td) ?? td.innerHTML) !== n.innerHTML) { drawnAs.set(td, n.innerHTML); td.innerHTML = n.innerHTML; }
   }));
 }
 
 export class TableWidget extends WidgetType {
-  constructor(html) { super(); this.html = html; }
+  constructor(html, dir) { super(); this.html = html; this.dir = dir; }
   eq(o) { return o.html === this.html; }
   toDOM(view) {
     const d = document.createElement('div');
     d.className = 'cm-lp-block';
     d.innerHTML = this.html;
     htmlOf.set(d, this.html);
+    for (const td of d.querySelectorAll('td, th')) drawnAs.set(td, td.innerHTML);
+    d.addEventListener('error', (e) => {
+      const i = e.target;
+      if (i.tagName === 'IMG' && !i.closest('.cm-lp-cell')) i.replaceWith(noPicture(i.dataset.src, i.alt, this.dir));
+    }, true);
     const linkOf = (e) => e.target.closest?.('a[href]');
     d.addEventListener('mousedown', (e) => {
       if (e.target.closest(CONTROLS)) return;
+      const web = e.button === 0 && e.target.closest('.cm-lp-remote');
+      if (web) { e.preventDefault(); e.stopPropagation(); loadPicture(view, web.dataset.src); return; }
       // Ctrl+click follows a link in the table, like anywhere else; a plain click edits.
       const a = e.button === 0 && (e.ctrlKey || e.metaKey) && linkOf(e);
       if (a) {
@@ -245,6 +254,111 @@ const oneCell = EditorState.transactionFilter.of((tr) => {
   return changes.length ? [tr, { changes, sequential: true }] : tr;
 });
 
+/** A selection of one caret. (A bare EditorSelection.cursor loses its side and column when dispatched.) */
+const caretAt = (pos, assoc, goal) => EditorSelection.create([EditorSelection.cursor(pos, assoc, undefined, goal)]);
+
+class Break extends WidgetType {
+  eq() { return true; }
+  toDOM() { return document.createElement('br'); }
+}
+/** Holds the empty line after a break that ends the cell, so the caret can be drawn on it. */
+class LastLine extends WidgetType {
+  eq() { return true; }
+  toDOM() { const s = document.createElement('span'); s.textContent = '\u200b'; return s; }
+}
+/** Draws <br> as a line break. The caret steps over it and Backspace deletes it as one character. */
+const breaks = StateField.define({
+  create: findBreaks,
+  update: (v, tr) => (tr.docChanged ? findBreaks(tr.state) : v),
+  provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((v) => v.state.field(f)), EditorState.transactionFilter.of(lineEnds)]
+});
+function findBreaks(state) {
+  const out = [];
+  (ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state)).iterate({ enter: (n) => {
+    if (n.name === 'HTMLTag' && BR.test(state.sliceDoc(n.from, n.to))) out.push(Decoration.replace({ widget: new Break() }).range(n.from, n.to));
+  } });
+  const end = state.doc.length;
+  if (out.length && out[out.length - 1].to === end) out.push(Decoration.widget({ widget: new LastLine(), side: 1 }).range(end));
+  return Decoration.set(out);
+}
+/** The break that starts (or with `end`, ends) at this position. */
+function breakAt(state, pos, end = false) {
+  let hit = null;
+  state.field(breaks).between(pos, pos, (from, to) => { if (from < to && (end ? to : from) === pos) hit = { from, to }; });
+  return hit;
+}
+/** A caret sent to the end of a line by a click, Up or Down stops before the break, not after it. */
+function lineEnds(tr) {
+  const m = tr.newSelection.main;
+  if (!tr.selection || tr.docChanged || !m.empty || m.assoc >= 0) return tr;
+  const b = breakAt(tr.startState, m.head, true);
+  if (!b) return tr;
+  const past = tr.startState.selection.main.head === b.from; // Right: over the break
+  return [tr, { selection: caretAt(past ? b.to : b.from, 1, m.goalColumn), sequential: true }];
+}
+/** End, and Shift+End: to the break that ends this line. */
+const toLineEnd = (select) => (v) => {
+  const m = v.state.selection.main;
+  let head = m.head;
+  if (!breakAt(v.state, head)) {
+    head = v.moveToLineBoundary(m, true).head;
+    const b = breakAt(v.state, head, true);
+    if (b && b.from >= m.head) head = b.from;
+  }
+  v.dispatch({ selection: select ? EditorSelection.range(m.anchor, head) : caretAt(head, breakAt(v.state, head) ? 1 : -1), scrollIntoView: true, userEvent: 'select' });
+  return true;
+};
+
+/** The nearest place from here on where <br> is a line break: in code, an address or a picture it would be text. */
+function breakPlace(state, pos) {
+  const tree = ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
+  for (let x = tree.resolveInner(pos, 0); x; x = x.parent) {
+    const address = x.name === 'Link' && x.getChildren('LinkMark')[1]; // "](…)": past the link's text
+    if (pos > x.from && pos < x.to && (/^(InlineCode|Image|URL|Autolink)$/.test(x.name) || (address && pos > address.from))) pos = x.to;
+  }
+  return pos;
+}
+
+/** Starts a new line in the cell, in place of the selection. */
+function lineBreak(v) {
+  const { state } = v;
+  let { from, to } = state.selection.main;
+  // With all of some code selected, its backticks go too: left empty they would take in the <br>.
+  if (from < to) {
+    for (let x = syntaxTree(state).resolveInner(from, 1); x; x = x.parent) {
+      if (x.name !== 'InlineCode' || to > x.to) continue;
+      const a = x.firstChild.to, b = x.lastChild.from;
+      if (from >= a && to <= b && !state.sliceDoc(a, from).trim() && !state.sliceDoc(to, b).trim()) ({ from, to } = x);
+    }
+  }
+  // What the place is in can change with the selection gone, so look then.
+  const cut = state.update({ changes: { from, to } }), text = cut.newDoc.toString();
+  let a = breakPlace(cut.state, cut.changes.mapPos(from)), b = a;
+  // Spaces around a break don't show in the drawn table.
+  while (a > 0 && text[a - 1] === ' ') a--;
+  while (text[b] === ' ') b++;
+  const put = cut.state.changes({ from: a, to: b, insert: '<br>' });
+  v.dispatch({ changes: cut.changes.compose(put), selection: { anchor: a + 4 }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
+/** Where the caret is drawn. At the end of a wrapped line that isn't where the next character is. */
+const caretBox = (v) => { const m = v.state.selection.main; return v.coordsAtPos(m.head, m.assoc || 1); };
+/** Are these on the same drawn line? Code is in smaller type, so their tops may differ a little. */
+const sameLine = (a, b) => a.top < b.bottom && b.top < a.bottom;
+/** How far across the caret is, or was before Up and Down took it over shorter lines. */
+function caretX(v) {
+  const { goalColumn } = v.state.selection.main;
+  return goalColumn != null ? v.contentDOM.getBoundingClientRect().left + goalColumn : caretBox(v)?.left;
+}
+/** Puts the caret as near as it gets to `x`, on the same drawn line as `pos`. */
+function landAt(v, pos, x) {
+  const line = v.coordsAtPos(pos, 1);
+  if (x == null || !line) return;
+  const to = v.posAndSideAtCoords({ x, y: (line.top + line.bottom) / 2 }, false);
+  v.dispatch({ selection: caretAt(to.pos, to.assoc, x - v.contentDOM.getBoundingClientRect().left), userEvent: 'select' });
+}
+
 const ICONS = {
   l: '<path d="M4 6h16M4 12h10M4 18h13"/>', c: '<path d="M4 6h16M7 12h10M5.5 18h13"/>', r: '<path d="M4 6h16M10 12h10M7 18h13"/>',
   source: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>'
@@ -257,6 +371,11 @@ const tableEditor = ViewPlugin.fromClass(class {
     this.queued = false;
     this.peek = false;   // a search hit in a table opens its cell without taking the focus
     this.gone = false;
+    this.held = false;   // Backspace is being held down
+    this.spent = false;  // the press that is held down has deleted a row
+    // A web picture was loaded by clicking it elsewhere: the open cell may show it too.
+    this.redraw = () => this.cell?.inner.dispatch({});
+    window.addEventListener('fp-redraw', this.redraw);
   }
 
   update(u) {
@@ -269,7 +388,7 @@ const tableEditor = ViewPlugin.fromClass(class {
     if (u.docChanged || u.selectionSet || u.viewportChanged || u.transactions.length) this.queue();
   }
 
-  destroy() { this.gone = true; this.close(); }
+  destroy() { this.gone = true; window.removeEventListener('fp-redraw', this.redraw); this.close(); }
 
   queue() {
     if (this.queued) return;
@@ -380,6 +499,8 @@ const tableEditor = ViewPlugin.fromClass(class {
     c.dom.removeEventListener('fp-tablegone', c.onGone);
     c.inner.destroy();
     c.td.replaceChildren();
+    drawnAs.delete(c.td);
+    c.hint?.remove();
     c.tools.remove();
     c.grips.remove();
     if (c.td.isConnected && htmlOf.has(c.dom)) paint(c.dom, htmlOf.get(c.dom));
@@ -427,9 +548,10 @@ const tableEditor = ViewPlugin.fromClass(class {
         cellMode.of(true),
         docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
-        drawSelection(), closeBrackets(), oneCell,
+        drawSelection(), closeBrackets(), oneCell, breaks,
         wikiExtension(),
         EditorView.contentAttributes.of({ spellcheck: view.contentDOM.getAttribute('spellcheck') || 'false', 'aria-label': 'Table cell' }),
+        Prec.highest(EditorView.domEventHandlers({ keydown: (e) => this.backspaceHeld(e) })),
         Prec.high(keymap.of(this.keys())),
         keymap.of([...closeBracketsKeymap, ...standardKeymap]),
         Prec.lowest(EditorView.domEventHandlers({ keydown: (e) => this.otherKey(e) })),
@@ -485,7 +607,7 @@ const tableEditor = ViewPlugin.fromClass(class {
   }
 
   /** To the line above or below the table. With `make`, a line is added if the table ends the note. */
-  leave(dir, make = false) {
+  leave(dir, make = false, x = null) {
     const { view } = this, doc = view.state.doc;
     const t = this.cell && tableAround(view.state, this.cell.from);
     if (!t) return true;
@@ -497,6 +619,18 @@ const tableEditor = ViewPlugin.fromClass(class {
     this.close();
     view.dispatch({ ...spec, scrollIntoView: true });
     view.focus();
+    landAt(view, spec.selection.anchor, x);
+    return true;
+  }
+
+  /** Up and Down keep the caret as far across as it was, as they do in plain text. */
+  upDown(dir) {
+    const c = this.cell, t = tableAround(this.view.state, c.from), row = c.row + dir, x = caretX(c.inner);
+    if (!t) return true;
+    if (row < 0 || row >= t.rows.length) return this.leave(dir, false, x);
+    this.go(row, c.col, dir > 0 ? 'start' : 'end');
+    const v = this.cell?.inner;
+    if (v) landAt(v, dir > 0 ? 0 : v.state.doc.length, x);
     return true;
   }
 
@@ -514,10 +648,10 @@ const tableEditor = ViewPlugin.fromClass(class {
   keys() {
     const at = (v) => v.state.selection.main;
     const edge = (v, dir) => {
-      const here = v.coordsAtPos(at(v).head), end = v.coordsAtPos(dir > 0 ? v.state.doc.length : 0);
-      return !here || !end || Math.abs(here.top - end.top) < 4;
+      const here = caretBox(v), end = v.coordsAtPos(dir > 0 ? v.state.doc.length : 0);
+      return !here || !end || sameLine(here, end);
     };
-    const upDown = (dir) => (v) => edge(v, dir) && this.go(this.cell.row + dir, this.cell.col, dir > 0 ? 'start' : 'end');
+    const upDown = (dir) => (v) => edge(v, dir) && this.upDown(dir);
     const first = (v) => at(v).empty && at(v).head === 0, last = (v) => at(v).empty && at(v).head === v.state.doc.length;
     const side = (dir) => (v) => {
       if (!(dir > 0 ? last(v) : first(v))) return false;
@@ -529,16 +663,18 @@ const tableEditor = ViewPlugin.fromClass(class {
     };
     return [
       { key: 'Tab', run: () => this.tab(1), shift: () => this.tab(-1) },
-      { key: 'Enter', run: () => (this.isLast() ? this.leave(1, true) : this.go(this.cell.row + 1, this.cell.col, 'end')), shift: () => this.go(this.cell.row - 1, this.cell.col, 'end') },
+      { key: 'Enter', run: () => (this.isLast() ? this.leave(1, true) : this.go(this.cell.row + 1, this.cell.col, 'end')), shift: lineBreak },
       { key: 'Mod-Enter', run: () => this.addRow(1) }, // in a link, wiki.js follows it first
       { key: 'ArrowUp', run: upDown(-1) }, { key: 'ArrowDown', run: upDown(1) },
       { key: 'ArrowLeft', run: side(-1) }, { key: 'ArrowRight', run: side(1) },
       { key: 'Alt-ArrowUp', run: () => this.moveBy('row', -1) }, { key: 'Alt-ArrowDown', run: () => this.moveBy('row', 1) },
       { key: 'Alt-Shift-ArrowLeft', run: () => this.moveBy('col', -1) }, { key: 'Alt-Shift-ArrowRight', run: () => this.moveBy('col', 1) },
-      { key: 'Alt-F10', run: () => { this.controls()[0].focus(); return true; } }, // the usual key for an editor's toolbar
+      // Alt+F10 is the usual key for an editor's toolbar, but graphics drivers take it on many computers.
+      ...['Alt-t', 'Alt-F10'].map((key) => ({ key, run: () => { this.controls()[0].focus(); return true; } })),
+      { key: 'End', run: toLineEnd(false), shift: toLineEnd(true) },
       { key: 'Escape', run: () => this.leave(1) },
       // Never eat the bars around the cell.
-      { key: 'Backspace', run: first, shift: first }, { key: 'Mod-Backspace', run: first },
+      { key: 'Backspace', run: (v) => first(v) && this.emptyRow(), shift: first }, { key: 'Mod-Backspace', run: first },
       { key: 'Delete', run: last }, { key: 'Mod-Delete', run: last },
       // Once for the cell, twice for the whole note.
       { key: 'Mod-a', run: (v) => {
@@ -577,13 +713,49 @@ const tableEditor = ViewPlugin.fromClass(class {
     return true;
   }
 
-  deleteRow() {
+  deleteRow(up = false) {
     const { view } = this, doc = view.state.doc, c = this.cell;
     const t = tableAround(view.state, c.from);
     if (!t || c.row === 0 || t.rows.length < 3) return;
     const line = doc.lineAt(t.rows[c.row].from);
-    view.dispatch({ changes: { from: line.from - 1, to: line.to }, userEvent: 'delete' });
-    this.reopen(t.from, Math.min(c.row, t.rows.length - 2), c.col);
+    view.dispatch({ changes: { from: line.from - 1, to: line.to }, userEvent: 'delete', annotations: isolateHistory.of('full') });
+    if (up) this.reopen(t.from, c.row - 1, c.col, Infinity);
+    else this.reopen(t.from, Math.min(c.row, t.rows.length - 2), c.col);
+  }
+
+  /** Notes whether Backspace is held down. The rest of a press that deleted a row does nothing. */
+  backspaceHeld(e) {
+    this.held = e.key === 'Backspace' && e.repeat;
+    if (!this.held) this.spent = false;
+    return this.held && this.spent;
+  }
+
+  /** Backspace in an empty cell: in an empty row, one press asks and the next deletes the row. Holding it down does neither. */
+  emptyRow() {
+    const c = this.cell, t = tableAround(this.view.state, c.from);
+    if (this.held || !t || c.row === 0 || t.rows.length < 3 || t.rows[c.row].cells.some((x) => x.to > x.from)) return true;
+    if (c.hint) { this.spent = true; this.deleteRow(true); }
+    else c.hint = this.hint(c, 'Press Backspace again to delete this row');
+    return true;
+  }
+
+  /** A short message under the cell, until another key, a click or a few seconds. */
+  hint(c, text) {
+    const { dom, td } = c, el = document.createElement('div');
+    el.className = 'cm-lp-hint';
+    el.setAttribute('role', 'status');
+    el.textContent = text;
+    dom.append(el);
+    const o = dom.getBoundingClientRect(), a = td.getBoundingClientRect(), h = el.getBoundingClientRect(), s = this.view.scrollDOM.getBoundingClientRect();
+    const below = a.bottom + 5 + h.height < s.bottom;
+    el.style.left = `${Math.max(0, Math.min(a.left, s.right - h.width - 20) - o.left)}px`;
+    el.style.top = `${(below ? a.bottom + 5 : a.top - h.height - 5) - o.top}px`;
+    const stop = new AbortController(), on = { capture: true, signal: stop.signal };
+    const remove = () => { stop.abort(); clearTimeout(timer); el.remove(); if (c.hint?.el === el) c.hint = null; };
+    const timer = setTimeout(remove, 4000);
+    window.addEventListener('keydown', (e) => { if (e.key !== 'Backspace' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) remove(); }, on);
+    for (const type of ['mousedown', 'blur']) window.addEventListener(type, remove, on);
+    return { el, remove };
   }
 
   addCol(dir) {
@@ -804,18 +976,21 @@ const step = (dir, sideways) => (view) => {
   if (!at || !editor) return false;
   const { t, ln, head } = at;
   const row = dir > 0 ? 0 : t.rows.length - 1;
-  let col = dir > 0 ? 0 : t.cols - 1;
+  let col = dir > 0 ? 0 : t.cols - 1, x = null;
   if (sideways) { if (head !== (dir > 0 ? ln.to : ln.from)) return false; }
   else {
-    const here = view.coordsAtPos(head), end = view.coordsAtPos(dir > 0 ? ln.to : ln.from);
-    if (here && end && Math.abs(here.top - end.top) > 4) return false; // more wrapped lines to go
+    const here = caretBox(view), end = view.coordsAtPos(dir > 0 ? ln.to : ln.from);
+    if (here && end && !sameLine(here, end)) return false; // more wrapped lines to go
     const dom = [...view.contentDOM.querySelectorAll('.cm-lp-block')].find((d) => view.posAtDOM(d) === t.from);
     const cells = dom?.querySelector('table')?.rows[row]?.cells;
-    if (here && cells) col = Math.max(0, [...cells].findLastIndex((td) => td.getBoundingClientRect().left <= here.left));
+    x = caretX(view);
+    if (x != null && cells) col = Math.max(0, [...cells].findLastIndex((td) => td.getBoundingClientRect().left <= x));
   }
   const c = cellAt(t, row, Math.min(col, t.cols - 1));
   const pos = dir > 0 ? c.from : c.to;
-  return editor.open(t, c, pos, pos, { reveal: true });
+  const ok = editor.open(t, c, pos, pos, { reveal: true });
+  if (ok && x != null) landAt(editor.cell.inner, pos - editor.cell.from, x);
+  return ok;
 };
 
 /** Text typed on the line right under a table would become a row of it: start a paragraph instead. */
@@ -839,6 +1014,8 @@ const theme = EditorView.theme({
     margin: '0 !important', padding: '0 !important', whiteSpace: 'pre-wrap', wordBreak: 'normal', overflowWrap: 'break-word'
   },
   [`${cellRoot} .cm-scroller .cm-content .cm-line`]: { padding: '0' },
+  // Popups in a cell are not part of the table: no bold from the header, no breaking inside words.
+  '.cm-lp-cell .cm-tooltip': { fontWeight: 'normal', fontSize: '14px', lineHeight: '1.4', textAlign: 'left', wordBreak: 'normal', overflowWrap: 'normal', whiteSpace: 'normal' },
   // The main editor's copy of the selection sits behind the whole table: the cell shows it instead.
   '&:has(.cm-lp-cell) > .cm-scroller > .cm-selectionLayer': { display: 'none' },
   '.cm-lp-block :is(td, th):has(.cm-lp-cell)': { boxShadow: 'inset 0 0 0 1px var(--ac)' },
@@ -865,6 +1042,10 @@ const theme = EditorView.theme({
   '.cm-lp-grip.fixed': { cursor: 'pointer' },
   '.cm-lp-grip:focus-visible, .cm-lp-tabletools button:focus-visible': { outline: '2px solid var(--ac)', outlineOffset: '1px' },
   '.cm-lp-grip:hover': { borderColor: 'var(--ac)', color: 'var(--ac)' },
+  '.cm-lp-hint': {
+    position: 'absolute', zIndex: '7', width: 'max-content', padding: '4px 9px', borderRadius: '6px', fontSize: '12.5px', lineHeight: '1.5', pointerEvents: 'none',
+    background: 'var(--pn)', color: 'var(--tx)', border: '1px solid var(--bd)', boxShadow: '0 4px 14px rgba(0,0,0,.25)'
+  },
   '.cm-lp-dragging, .cm-lp-dragging *': { cursor: 'grabbing !important' },
   '.cm-lp-dragging :is(td, th):not(.cm-lp-dragged)': { transition: 'transform .15s' },
   '.cm-lp-dragging .cm-lp-dragged': { position: 'relative', zIndex: '2', background: 'var(--ch)', boxShadow: '0 0 0 1px var(--ac)' },
