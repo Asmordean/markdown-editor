@@ -37,6 +37,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Fixed
 
+- On Windows, F5, Ctrl+R, Ctrl+P, F12 and the browser's other keys no longer reload the window, print
+  the page or open the browser's own tools. ForgePad's own shortcuts, such as Ctrl+F, still work.
+- On Windows, the right-click menu no longer starts with Emoji. Preferences › Writing › *Show Emoji in
+  the right-click menu* brings it back, and Win+. opens the emoji picker either way.
 - Up and Down from inline code in a table cell no longer go to the start or end of that cell first.
 - Pictures in tables are found from the note's folder, also when you're not editing their cell.
 - Web pictures in tables wait for a click when *Load images from the internet automatically* is off.

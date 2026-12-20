@@ -9,6 +9,8 @@ import * as dialog from '@tauri-apps/plugin-dialog';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export const isWindows = typeof navigator !== 'undefined' && /Win/.test(navigator.platform);
+/** Keeps or removes Windows' Emoji item in the right-click menu. */
+export const setEmojiMenu = (on) => (isTauri && isWindows ? invoke('set_emoji_menu', { on }).catch(() => {}) : Promise.resolve());
 
 const FILTERS = [
   { name: 'All files', extensions: ['*'] },
