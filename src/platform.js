@@ -227,6 +227,10 @@ export function setTitle(title) {
   document.title = title;
   if (isTauri) getCurrentWindow().setTitle(title).catch(() => {});
 }
+/** Matches the system-drawn title bar to the app theme ('dark' or 'light'). */
+export function setWindowTheme(theme) {
+  if (isTauri) getCurrentWindow().setTheme(theme).catch(() => {});
+}
 /** cb runs before the window closes; the session is flushed there. */
 export function onCloseRequested(cb) {
   if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
