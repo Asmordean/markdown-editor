@@ -7,10 +7,15 @@ hot exit, with Typora's outline and in-place rendered editing. Built with
 [Tauri 2](https://tauri.app) (Rust) and [CodeMirror 6](https://codemirror.net).
 Runs on Windows and Linux.
 
-## Why ForgePad, when Notepad++ exists?
+## Why ForgePad, when Notepad++ and a thousand alternatives exists?
 
 Notepad++ is excellent, and ForgePad borrows its tabs, toolbar, hot exit and column tools.
-ForgePad exists for the things it doesn't do, or that are rare in any single editor:
+ForgePad exists for the things it doesn't do, or that are rare in any single editor.
+
+Really, though, I just wanted the text editor that did everything I wanted how I wanted.
+Notepad++, Obsidian, and many other programs are great. I still have them installed and use
+them for some tasks but my goal is to put every feature I use across all the different text
+editors I use into a single application without going too far overboard.
 
 - **Runs on Windows and Linux.** The same app and settings on both. Notepad++ is Windows-only.
 - **Markdown you edit as it looks.** Switch any Markdown tab between source and a
