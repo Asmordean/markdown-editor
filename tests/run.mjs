@@ -26,10 +26,33 @@ const root = mkdtempSync(join(tmpdir(), 'forgepad-tests-'));
 const parallel = Math.max(1, Math.min(+(process.env.FORGEPAD_TEST_JOBS || 0) || Math.floor(cpus().length / 4), 6));
 const results = [];
 
-function runOne(file, i) {
+/**
+ * A D-Bus session bus of the test's own. ForgePad lets only one copy run per bus (the
+ * single-instance plugin): a second copy hands its files to the first and quits, so tests
+ * sharing a bus took each other's place and timed out. Without dbus-daemon, tests share the
+ * usual bus.
+ */
+function privateBus() {
+  return new Promise((resolve) => {
+    let bus;
+    try { bus = spawn('dbus-daemon', ['--session', '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] }); }
+    catch { return resolve(null); }
+    let out = '';
+    const give = (address) => { clearTimeout(timer); resolve(address ? { address, stop: () => bus.kill() } : null); };
+    const timer = setTimeout(() => { bus.kill(); give(null); }, 5000);
+    bus.on('error', () => give(null));
+    bus.stdout.on('data', (d) => { out += d; if (out.includes('\n')) give(out.trim()); });
+  });
+}
+
+let warned = false;
+async function runOne(file, i) {
+  const bus = await privateBus();
+  if (!bus && !warned) { warned = true; console.log('No dbus-daemon: tests share one D-Bus session and may start each other’s app.'); }
   return new Promise((done) => {
     const dir = mkdtempSync(join(root, file.replace('.test.mjs', '') + '-'));
     const env = { ...process.env, FORGEPAD_BIN: bin, FORGEPAD_TEST_DIR: dir, FORGEPAD_TEST_PORT: String(14300 + i * 2) };
+    if (bus) env.DBUS_SESSION_BUS_ADDRESS = bus.address;
     const child = spawn(process.execPath, [join(repo, 'tests/app', file)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -37,6 +60,7 @@ function runOne(file, i) {
     const timer = setTimeout(() => { out += `\nFAIL took longer than ${TIMEOUT / 1000} s`; child.kill('SIGKILL'); }, TIMEOUT);
     child.on('close', (code) => {
       clearTimeout(timer);
+      bus?.stop();
       const pass = (out.match(/^PASS/gm) || []).length, fail = (out.match(/^FAIL/gm) || []).length;
       const ok = code === 0 && !fail && pass > 0;
       results.push({ file, ok, pass, fail, out });
