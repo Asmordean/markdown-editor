@@ -45,6 +45,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   text but not the link, which would have pointed at a file on this computer.
 - A few messages used straight apostrophes among curly ones.
 - Turning the minimap off left some of its mouse listeners behind.
+- Canvas arrows couldn't be clicked or dragged with older versions of WebKitGTK, such as the
+  one in Ubuntu 22.04.
 
 ### Development
 
