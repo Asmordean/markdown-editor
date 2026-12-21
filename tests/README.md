@@ -15,8 +15,12 @@ npm run test:app -- paste tables  # only those whose names contain "paste" or "t
 node tests/app/paste.test.mjs     # one, with all of its output
 ```
 
-Several run at once (`FORGEPAD_TEST_JOBS` sets how many). App windows can take the keyboard
-focus from each other, so a file that fails gets one more run by itself before it counts.
+Several run at once (`FORGEPAD_TEST_JOBS` sets how many). Each test gets a D-Bus session of
+its own (`dbus-daemon`, set up by `tests/session-bus.conf`), because ForgePad lets only one
+copy run per session. With `xvfb-run` (Arch: `xorg-server-xvfb`; Debian and Ubuntu: `xvfb`)
+each also gets a virtual screen, so the windows can't take the focus from each other and none
+open on your desktop; `FORGEPAD_TEST_SCREEN=1` shows them on your screen instead. A file that
+fails gets one more run by itself before it counts.
 
 The Rust tests: `cd src-tauri && cargo test --lib`.
 

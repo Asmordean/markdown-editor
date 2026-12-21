@@ -30,7 +30,7 @@ jobs:
       - name: Linux build and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf webkit2gtk-driver xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf webkit2gtk-driver xvfb dbus
 
       - uses: actions/setup-node@v7
         with:
@@ -64,12 +64,12 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked --lib
 
-      # Three apps at once (the runner's default is one per 4 cores, so one here). A file that
-      # fails while sharing the screen gets one more run by itself before it counts.
+      # Four apps at once, one per core (the runner's default is one per 4 cores). Each gets its
+      # own virtual screen and D-Bus session, so they don't get in each other's way.
       - name: App tests
         env:
-          FORGEPAD_TEST_JOBS: 3
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app
+          FORGEPAD_TEST_JOBS: 4
+        run: npm run test:app
 
       # The screenshots the tests took, to see what a failing test saw.
       - name: Keep test screenshots

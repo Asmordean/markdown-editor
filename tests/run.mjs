@@ -7,7 +7,7 @@
 // Build the app first:
 //   npm run tauri -- build --debug --no-bundle --config '{"identifier":"ca.forgepad.dev"}'
 // Linux only: needs WebKitWebDriver (webkit2gtk-driver) and, for the dialogs test, Chromium.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,13 +29,14 @@ const results = [];
 /**
  * A D-Bus session bus of the test's own. ForgePad lets only one copy run per bus (the
  * single-instance plugin): a second copy hands its files to the first and quits, so tests
- * sharing a bus took each other's place and timed out. Without dbus-daemon, tests share the
- * usual bus.
+ * sharing a bus took each other's place and timed out. The bus starts no desktop services
+ * (tests/session-bus.conf): a portal or keyring started on it would outlive the test. Without
+ * dbus-daemon, tests share the usual bus.
  */
 function privateBus() {
   return new Promise((resolve) => {
     let bus;
-    try { bus = spawn('dbus-daemon', ['--session', '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] }); }
+    try { bus = spawn('dbus-daemon', [`--config-file=${join(repo, 'tests/session-bus.conf')}`, '--nofork', '--print-address=1'], { stdio: ['ignore', 'pipe', 'ignore'] }); }
     catch { return resolve(null); }
     let out = '';
     const give = (address) => { clearTimeout(timer); resolve(address ? { address, stop: () => bus.kill() } : null); };
@@ -45,6 +46,11 @@ function privateBus() {
   });
 }
 
+// With xvfb-run each test also gets a virtual screen of its own: windows can't take the keyboard
+// or the mouse from each other, and none open on your desktop. FORGEPAD_TEST_SCREEN=1 shows them.
+const ownScreen = !process.env.FORGEPAD_TEST_SCREEN && spawnSync('which', ['xvfb-run']).status === 0;
+if (!ownScreen && parallel > 1) console.log('Test windows share the screen and can take the focus from each other; xvfb-run (Arch: xorg-server-xvfb, Debian and Ubuntu: xvfb) gives each its own.');
+
 let warned = false;
 async function runOne(file, i) {
   const bus = await privateBus();
@@ -53,7 +59,15 @@ async function runOne(file, i) {
     const dir = mkdtempSync(join(root, file.replace('.test.mjs', '') + '-'));
     const env = { ...process.env, FORGEPAD_BIN: bin, FORGEPAD_TEST_DIR: dir, FORGEPAD_TEST_PORT: String(14300 + i * 2) };
     if (bus) env.DBUS_SESSION_BUS_ADDRESS = bus.address;
-    const child = spawn(process.execPath, [join(repo, 'tests/app', file)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const cmd = [process.execPath, join(repo, 'tests/app', file)];
+    if (ownScreen) {
+      // A display number per file (xvfb-run -a can pick the same one for two at once), and X11
+      // rather than a Wayland desktop.
+      cmd.unshift('xvfb-run', '-n', String(100 + i), '-s', '-screen 0 1920x1080x24');
+      env.GDK_BACKEND = 'x11';
+      delete env.WAYLAND_DISPLAY;
+    }
+    const child = spawn(cmd[0], cmd.slice(1), { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });
