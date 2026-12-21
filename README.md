@@ -69,9 +69,12 @@ editors I use into a single application without going too far overboard.
 - **Moving vault files**: drag files and folders onto a folder in the Vault panel, or onto
   the Vault title to move them to the top level. Files dropped from your file manager onto
   the Vault panel are copied into that folder (and remember where they came from).
-- **Preferences** (`Ctrl+,`): fonts (interface, code, rendered text), rendered text size
-  and maximum width (480 px up to the full window), spell check for prose (code is
-  skipped), default view mode, vault folder and version history.
+- **Preferences** (`Ctrl+,`), laid out like KDE's settings windows: a search box and the
+  categories (Appearance, Rendered Markdown, Pictures, Notes, Writing, Vault, Remote Vault Sync,
+  Updates) on the left, the page with its tabs on the right, and OK / Apply / Cancel. Changes
+  wait for Apply or OK. Fonts (interface, code, rendered text), rendered text size and maximum
+  width (480 px up to the full window), spell check for prose (code is skipped), default view
+  mode, vault folder and version history.
 - **Recent files** and **Open files** lists under the File menu.
 - **Print and PDF** (`Ctrl+P`, `Ctrl+Shift+E`): prints a clean, light-themed render of
   the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to

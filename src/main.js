@@ -2134,6 +2134,7 @@ function showPreferences() {
     editTheme, newTheme, editMdStyle, themeWindow: showThemeWindow,
     changeVault: chooseVault,
     editDaily: NU.editDailyTemplate,
+    templates: () => NU.openTemplatesWindow(),
     checkUpdates: () => checkForUpdates(false),
     forgetPictures: async () => {
       if (await P.confirm('Are you sure you want to clear the picture permission history?\n\nEvery note will ask again before it shows pictures from the web or from outside the vault.', 'Clear')) setSetting('pictureChoices', {});

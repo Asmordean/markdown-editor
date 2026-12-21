@@ -6,6 +6,19 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 Nothing yet.
 
+## 1.6.0 (2026-12-21)
+
+### Changed
+
+- **Preferences** is laid out like KDE's (Kate's) settings window: a search box and a list of
+  categories on the left, the chosen page on the right with tabs where it has several parts
+  (Appearance: General / Spacing; Rendered Markdown: Text / Behaviour; Writing: Spelling /
+  Pasting; Vault: Folder / Version history), labels on the left of their settings, and Help,
+  OK, Apply and Cancel at the bottom. Changes now wait for Apply or OK; Cancel, Esc or the X
+  drop them. Searching shows only the categories with a matching setting (help texts count),
+  opens the tab it's on and marks it. Preferences reopens on the last page you used. Notes has
+  a Templates… button.
+
 ## 1.5.1 (2026-12-20)
 
 ### Fixed
