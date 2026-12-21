@@ -1,7 +1,7 @@
 // ForgePad: app controller. Tabs, files, hot exit (into the vault), recovery,
 // version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
-import { EditorSelection, Prec } from '@codemirror/state';
+import { EditorSelection, Prec, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
@@ -124,6 +124,9 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     extraKeys: formatKeys,
     extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
   });
+  // The text as it was last saved, to tell when undo gets back to it (#39). An untitled tab
+  // starts out empty; null: not known, so any edit counts as a change.
+  tab.saved = !dirty ? tab.state.doc : path ? null : Text.empty;
   if (selection) {
     const len = tab.state.doc.length;
     try {
@@ -224,6 +227,32 @@ function redrawPictures() {
 function rememberScroll() { const t = cur(); if (t) t.scrollTop = view.scrollDOM.scrollTop; }
 view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSession(2000); }, { passive: true });
 
+const textOf = (str) => Text.of(str.split('\n'));
+
+/**
+ * After an edit: is the tab's text still different from what was saved? Texts of different
+ * lengths are told apart at once, and equal parts of two versions are skipped, so this is
+ * cheap enough for every key.
+ */
+function refreshDirty(tab) {
+  if (tab.binary) return;
+  const doc = masterState(tab).doc;
+  const dirty = !tab.saved?.eq(doc);
+  if (dirty === tab.dirty) return;
+  tab.dirty = dirty;
+  if (!dirty && tab.path) {
+    tab.baseHash = S.hash(doc.toString());
+    // Bars about unsaved changes no longer apply.
+    if (['recovered', 'external', 'deleted'].includes(tab.banner?.kind)) {
+      tab.banner = null;
+      if (tab.diffOn) setDiff(tab, null);
+      if (tab === cur()) renderBanner();
+    }
+  }
+  renderTabs();
+  refreshTitle();
+}
+
 function onEditorUpdate(tab, u) {
   if (tabs[active] !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(scrollRestore);
@@ -233,7 +262,7 @@ function onEditorUpdate(tab, u) {
   }
   if (u.docChanged) {
     if (canvasView?.visible) canvasView.load();
-    if (!tab.dirty && !tab.binary) { tab.dirty = true; renderTabs(); refreshTitle(); }
+    refreshDirty(tab);
     scheduleOutline();
     scheduleSession();
     updateStatus();
@@ -307,7 +336,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     path = await P.pickSavePath(suggested);
     if (!path) return false;
   }
-  const text = docText(tab);
+  const text = docText(tab), doc = masterState(tab).doc;
   const problem = NU.templateStatus(path, text)?.error;
   if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
@@ -324,7 +353,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   const renamed = path !== tab.path;
   tab.path = path;
   tab.name = P.baseName(path);
-  tab.dirty = false;
+  tab.saved = doc;
+  tab.dirty = !doc.eq(masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -1894,6 +1924,7 @@ async function restoreRecord(r) {
   tab.tempFile = r.temp;
   // An existing file with unsaved edits from last time: offer restore / revert.
   if (r.path && r.dirty && r.temp) {
+    if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
     else if (disk === tab.state.doc.toString()) tab.dirty = false;
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
@@ -2092,6 +2123,7 @@ async function revertToSaved(t) {
   if (!(await P.confirm(`Throw away your unsaved changes to ${t.name} and reload the saved file?`, 'Revert'))) return;
   setDiff(t, null);
   t.banner = null;
+  t.saved = textOf(disk);
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -2374,7 +2406,7 @@ async function stateForB(tab, mode) {
       if (t === cur()) view.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
       else {
         t.state = t.state.update({ changes: u.changes, annotations: syncAnn.of(true) }).state;
-        if (!t.dirty) { t.dirty = true; renderTabs(); }
+        refreshDirty(t);
         scheduleSession();
       }
     }
@@ -2606,7 +2638,8 @@ async function checkDisk() {
         if (!t.goneNotified) {
           t.goneNotified = true;
           t.banner = { kind: 'deleted' };
-          if (!t.dirty) { t.dirty = true; renderTabs(); scheduleSession(); }
+          t.saved = null; // there's no saved file to get back to
+          if (!t.dirty) { t.dirty = true; renderTabs(); refreshTitle(); scheduleSession(); }
           if (t === cur()) renderBanner();
         }
         continue;
@@ -2622,8 +2655,11 @@ async function checkDisk() {
       let disk;
       try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
       const h = S.hash(disk);
+      const wasDirty = t.dirty;
+      if (wasDirty) { t.saved = textOf(disk); refreshDirty(t); if (!t.dirty) scheduleSession(); }
       if (h === t.baseHash) continue;
-      if (!t.dirty) {
+      if (!wasDirty) {
+        t.saved = textOf(disk);
         replaceDoc(t, disk);
         t.dirty = false;
         t.baseHash = h;
@@ -2688,7 +2724,7 @@ initFindInFiles({
     const after = fn(before);
     if (after === before) return false;
     replaceDoc(t, after);
-    if (!t.dirty) { t.dirty = true; renderTabs(); }
+    refreshDirty(t);
     scheduleSession();
     return true;
   }
