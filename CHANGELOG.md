@@ -6,14 +6,18 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 Nothing yet.
 
-## 1.9.0 (2026-12-21)
+## 1.5.2 (2026-12-21)
 
-### Changed
+Everything below was built on main as 1.6.0 to 1.9.0 and is released together as 1.5.2.
+
+### Part 1.9 (built as 1.9.0 during development)
+
+#### Changed
 
 - The side panel button shows which way it goes: a ‹ on its left while the panel is open,
   a › on its right when it's folded.
 
-### Fixed
+#### Fixed
 
 - Opening a file from Explorer or a file manager while ForgePad is running opens it as a tab in
   the window that's already open and brings it to the front, instead of starting another
@@ -21,9 +25,9 @@ Nothing yet.
 - New tabs are named with the lowest free number: closing "new 2" and "new 3" makes the next
   ones "new 2" and "new 3" again, and closing the only "new 1" gives a fresh "new 1" (#44).
 
-## 1.8.0 (2026-12-21)
+### Part 1.8 (built as 1.8.0 during development)
 
-### Changed
+#### Changed
 
 - The Settings menu no longer lists Theme…, Templates… and Remote Vault Sync…: they are in
   Preferences. "Remote Sync: on/off" opens Preferences › Vault › Remote Vault.
@@ -31,9 +35,9 @@ Nothing yet.
   the panel down to the width of the button with a short animation, and opens it again.
 - In its old toolbar place, the same icon turned around shows or hides the minimap.
 
-## 1.7.0 (2026-12-21)
+### Part 1.7 (built as 1.7.0 during development)
 
-### Changed
+#### Changed
 
 - **Preferences, second round.** Categories are now Appearance (with a **Theme** page under
   it), Markdown, Pictures, Templates, Writing, Printing, Vault and Updates.
@@ -55,9 +59,9 @@ Nothing yet.
   - Updates shows the current version first.
 - The server's files moved from the sync settings' Server files button to **File › Remote Vault…**.
 
-## 1.6.0 (2026-12-21)
+### Part 1.6 (built as 1.6.0 during development)
 
-### Changed
+#### Changed
 
 - **Preferences** is laid out like KDE's (Kate's) settings window: a search box and a list of
   categories on the left, the chosen page on the right with tabs where it has several parts
