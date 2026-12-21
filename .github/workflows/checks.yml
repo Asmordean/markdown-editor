@@ -3,11 +3,19 @@
 # The installers are built by build.yml.
 name: Checks
 
+# Pushes that only change documentation (Markdown files, the licence) skip it.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
   pull_request:
+    paths-ignore: ['**.md', 'LICENSE']
   workflow_dispatch:
+
+# A newer push to the same branch or pull request stops the run still going for an older one.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -56,7 +64,11 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked --lib
 
+      # Three apps at once (the runner's default is one per 4 cores, so one here). A file that
+      # fails while sharing the screen gets one more run by itself before it counts.
       - name: App tests
+        env:
+          FORGEPAD_TEST_JOBS: 3
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app
 
       # The screenshots the tests took, to see what a failing test saw.
