@@ -4,6 +4,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Open containing folder** in a tab's right-click menu shows the file in Explorer or the file
+  manager (#40).
+
 ### Fixed
 
 - The dot marking a tab as changed goes away when undo (or any other edit) brings the text back

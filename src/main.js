@@ -1080,7 +1080,8 @@ function renderTabs() {
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
       items.push(['Open in split view', () => openSplit(t)]);
       items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
-        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path]);
+        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path],
+        ['Open containing folder', () => P.revealPath(t.path).catch((err) => P.showError(String(err))), '', null, !t.path]);
       showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
     });
     b.addEventListener('dragstart', (e) => { dragFrom = i; b.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-tab', String(i)); });
