@@ -58,3 +58,13 @@ jobs:
 
       - name: App tests
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app
+
+      # The screenshots the tests took, to see what a failing test saw.
+      - name: Keep test screenshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-screenshots
+          path: /tmp/forgepad-tests-*/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7

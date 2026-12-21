@@ -34,7 +34,12 @@ try {
   const shot = async (n) => { await painted(); writeFileSync(`${S}/${n}.png`, Buffer.from(await call('GET', `/session/${sid}/screenshot`), 'base64')); };
   const node = (id) => `.cv-node[data-id="${id}"]`, head = (id) => `.cv-eend[data-edge="${id}"][data-end="to"] .cv-egrab`, tail = (id) => `.cv-eend[data-edge="${id}"][data-end="from"] .cv-egrab`;
   // a point on an arrow's line, halfway
-  const onLine = (id) => ev(`const p=document.querySelector('.cv-ehit[data-edge="'+arguments[0]+'"]'),q=p.getPointAtLength(p.getTotalLength()/2),m=p.getScreenCTM();return [q.x*m.a+m.e,q.y*m.d+m.f]`, id);
+  // (the first point from the middle out that nothing covers: a card or the edge of a small window can)
+  const onLine = (id) => ev(`const p=document.querySelector('.cv-ehit[data-edge="'+arguments[0]+'"]'),L=p.getTotalLength(),m=p.getScreenCTM();
+    const at=(f)=>{const q=p.getPointAtLength(L*f);return [q.x*m.a+m.e,q.y*m.d+m.f]};
+    for (const f of [.5,.45,.55,.4,.6,.35,.65,.3,.7,.25,.75]) { const [x,y]=at(f); if (document.elementFromPoint(x,y)?.closest?.('.cv-e[data-edge="'+arguments[0]+'"]')) return [x,y]; }
+    const [x,y]=at(.5), e=document.elementFromPoint(x,y);
+    throw Error('nothing of the arrow is free to click; at its middle ('+Math.round(x)+','+Math.round(y)+') is '+(e?e.tagName+'.'+e.getAttribute('class'):'nothing')+' in a '+innerWidth+'x'+innerHeight+' window');`, id);
   const a = await mid(node('a')), b = await mid(node('b')), c = await mid(node('c')), d = await mid(node('d'));
   const blank = [(a[0] + b[0]) / 2, (a[1] + d[1]) / 2];
   await shot('arrows-plain');
