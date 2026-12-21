@@ -8,7 +8,7 @@
 // editor's own syntax tree, and drawing waits for the next frame. How many rows each line wraps to
 // is kept for the whole note (see RowMap), worked out again only for the lines an edit touches. Its error markers
 // (lint) and gutters are left out: ForgePad doesn't use them.
-import { Facet, combineConfig } from '@codemirror/state';
+import { ChangeSet, Facet, RangeSet, combineConfig } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { foldEffect, unfoldEffect, foldedRanges, highlightingFor, syntaxTree } from '@codemirror/language';
 import { highlightTree } from '@lezer/highlight';
@@ -33,37 +33,122 @@ const foldsChanged = (u) => u.transactions.some((tr) => tr.effects.some((e) => e
 
 /**
  * The minimap is a picture of its own rows, like VS Code's: every line takes the rows it wraps to
- * at the editor's width, worked out here from its text, and a fold takes one row. Those only
- * change when the text, the folds or the width do, never while scrolling. (Taking the heights
- * from the editor instead meant taking its guesses for lines off screen, which it corrects as
- * they come on screen: rows came and went, and everything below them moved.)
+ * as it shows on screen, worked out here from its text, and a fold takes one row. Those only
+ * change when the text, the folds, what Rendered mode hides or the width do, never while
+ * scrolling. (Taking the heights from the editor instead meant taking its guesses for lines off
+ * screen, which it corrects as they come on screen: rows came and went, and everything below them
+ * moved.)
+ *
+ * Rows are measured in plain lines (`unit`, a plain line's height in the editor). A heading takes
+ * its own height in them, a drawn table its height, and in Rendered mode a line's text is what
+ * shows: a link's text without its address, no # or ** symbols.
  */
 
-/** Splits a line of text into the rows it wraps to, at spaces where it can: [[from, to]]. */
-function wrapLine(text, from, cols) {
-  const out = [];
-  let i = 0;
-  while (text.length - i > cols) {
-    let j = text.lastIndexOf(' ', i + cols);
-    j = j <= i ? i + cols : j + 1;
-    out.push([from + i, from + j]);
-    i = j;
+// Text widths in a line's font, measured on a canvas: words come up again and again, so they're kept.
+const measurer = document.createElement('canvas').getContext('2d');
+const widths = new Map(); // font -> word -> width
+function textWidth(font, s) {
+  let byWord = widths.get(font);
+  if (!byWord) widths.set(font, (byWord = new Map()));
+  let w = byWord.get(s);
+  if (w === undefined) {
+    if (measurer.font !== font) measurer.font = font;
+    w = measurer.measureText(s).width;
+    if (s.length <= 40) { if (byWord.size > 20000) byWord.clear(); byWord.set(s, w); }
   }
-  out.push([from + i, from + text.length]);
-  return out;
+  return w;
 }
-const rowsOfText = (text, cols) => (text.length <= cols ? 1 : wrapLine(text, 0, cols).length);
 
 /**
- * The characters across that the editor wraps at (Infinity without wrapping), from the width of
- * the text area and a plain line's character width (`m`, see Painter.metrics): not from the lines
- * on screen, which differ (headings, code) and change while scrolling.
+ * Splits a line of text into the rows it wraps to in `width` pixels of `font`, as the editor
+ * wraps it: at spaces, a word too long for a row broken where it fills one. [[from, to]] offsets.
  */
-function wrapColumns(view, m) {
-  if (!view.lineWrapping) return Infinity;
-  const cs = getComputedStyle(view.contentDOM);
-  const width = view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - m.padX;
-  return Math.max(10, Math.floor(width / m.charWidth));
+function wrapText(text, font, width) {
+  if (!(width < Infinity) || textWidth(font, text) <= width) return [[0, text.length]];
+  const out = [], re = /\S+\s*|\s+/g;
+  let start = 0, x = 0, t;
+  while ((t = re.exec(text))) {
+    const word = t[0].trimEnd(), w = word ? textWidth(font, word) : 0;
+    if (x > 0 && x + w > width) { out.push([start, t.index]); start = t.index; x = 0; }
+    if (w > width) { // longer than a row: break it by the letter
+      let i = t.index, end = t.index + word.length;
+      while (i < end) {
+        let j = i + 1;
+        while (j < end && textWidth(font, text.slice(i, j + 1)) <= width - x) j++;
+        if (j < end) { out.push([start, j]); start = j; x = 0; } else x += textWidth(font, text.slice(i, j));
+        i = j;
+      }
+      x += textWidth(font, t[0].slice(word.length));
+    } else x += textWidth(font, t[0]);
+  }
+  out.push([start, text.length]);
+  return out;
+}
+
+const LINE_SIDE = -2e8; // how CodeMirror marks a line decoration
+
+/**
+ * The decoration sets that cover the whole note (from state fields, as Rendered mode's are).
+ * A view plugin's cover only what's on screen: going by those, the rows would change while
+ * scrolling.
+ */
+const noteDecos = (state) => state.facet(EditorView.decorations).filter((d) => typeof d !== 'function');
+
+/**
+ * What line n shows on screen, going by those decorations:
+ *   { under: true }      a line under a block widget that starts on an earlier line (a drawn table);
+ *   { block, last }      the first line of such a widget: its estimated height (or -1), its last line;
+ *   { look, styles, parts, extra } otherwise: its line styles (and a key for them), its text as shown
+ *     ({ from, to } runs and { at, gap: 1 } for an inline widget), and the height of block widgets
+ *     drawn under it (a diagram's preview).
+ */
+function lineView(state, sets, n) {
+  const line = state.doc.line(n), cuts = [];
+  let block = null, under = false, extra = 0;
+  const styles = []; // the line's own styles: [class, attributes]
+  for (const set of sets) {
+    set.between(line.from, line.to, (from, to, d) => {
+      if (!d.point) return; // marks only colour the text
+      const spec = d.spec;
+      if (d.startSide === LINE_SIDE) {
+        if (from === line.from) styles.push([spec.class || '', spec.attributes || null]);
+      } else if (spec.block) {
+        if (from < line.from && to >= line.from) under = true;
+        else if (from === line.from && to > from) block = { height: spec.widget?.estimatedHeight ?? -1, to };
+        else if (from === to) extra += Math.max(0, spec.widget?.estimatedHeight ?? 0);
+      } else cuts.push([Math.max(from, line.from), Math.min(to, line.to), !!spec.widget]);
+    });
+  }
+  if (under) return { under: true };
+  if (block) return { block: block.height, last: state.doc.lineAt(block.to).number };
+  cuts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const parts = [];
+  let p = line.from;
+  for (const [a, b, widget] of cuts) {
+    if (a > p) parts.push({ from: p, to: a });
+    if (widget) parts.push({ at: Math.max(a, p), gap: 1 });
+    p = Math.max(p, b);
+  }
+  if (line.to > p || !parts.length) parts.push({ from: p, to: Math.max(p, line.to) });
+  return { look: styles.length ? JSON.stringify(styles) : '', styles, parts, extra };
+}
+
+/** The text a line shows (an inline widget as one character), with where each part starts in it. */
+function shownText(state, parts) {
+  let text = '';
+  for (const q of parts) { q.v = text.length; text += q.gap ? 'x' : state.sliceDoc(q.from, q.to); }
+  return text;
+}
+
+/** The pieces of the shown text from a to b, back in document positions: { from, to } or { from, to, gap }. */
+function piecesOf(parts, a, b) {
+  const out = [];
+  for (const q of parts) {
+    const len = q.gap ? 1 : q.to - q.from, s = Math.max(a, q.v), e = Math.min(b, q.v + len);
+    if (e <= s) continue;
+    out.push(q.gap ? { from: q.at, to: q.at, gap: e - s } : { from: q.from + s - q.v, to: q.from + e - q.v });
+  }
+  return out;
 }
 
 /** Lines in a fold join the row the fold starts on: [{ line, last }], overlapping folds merged. */
@@ -78,66 +163,104 @@ function foldGroups(state) {
 }
 
 /**
- * Rows per line, kept up to date with the document: edits work out only the lines they touch.
- * `start[n - 1]` is the row line n starts on (the lines in a fold share the fold's row), and
- * `start[lines]` the number of rows.
+ * Rows per line, kept up to date with the note: an edit marks only the lines it touches to be
+ * counted again, and they're counted when the minimap is next drawn. Changes in what Rendered mode
+ * hides without an edit (it shows a line's symbols around the caret) are looked for when typing
+ * pauses (recheck()): comparing the decorations of a long note on every key took 3 ms a key. `start[n - 1]` is the row line n
+ * starts on, `start[lines]` the rows in all, and `unit[n - 1]` the first line of what line n is
+ * drawn with (itself, a fold, or a table above it).
  */
 class RowMap {
-  constructor() { this.counts = null; this.cols = 0; this.unit = 20; this.doc = null; this.start = null; this.folds = null; }
+  constructor() { this.counts = null; this.key = ''; this.doc = null; this.start = null; this.folds = null; this.unitLine = 20; this.checked = null; this.pending = null; }
 
-  /** The rows of every line, worked out again (on opening, or when the width changes). */
-  rebuild(doc, cols) {
-    this.counts = new Array(doc.lines);
-    let i = 0;
-    for (const text of doc.iterLines()) this.counts[i++] = rowsOfText(text, cols);
-    this.cols = cols;
-    this.doc = doc;
+  /** Marks lines from..to (in the new document) to be counted again. */
+  mark(doc, from, to) {
+    for (let n = doc.lineAt(Math.min(from, doc.length)).number, e = doc.lineAt(Math.min(to, doc.length)).number; n <= e; n++) this.counts[n - 1] = NaN;
     this.start = null;
   }
 
-  /** Brings the counts up to date with a change to the document. */
-  edit(u) {
+  /** Follows an update: edits to the text now, changes in the decorations at the next recheck(). */
+  update(u) {
     if (!this.counts || u.startState.doc !== this.doc) { this.counts = null; return; }
-    const a = u.startState.doc, b = u.state.doc, spans = [];
-    u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
-      const s = { a0: a.lineAt(fromA).number, a1: a.lineAt(toA).number, b0: b.lineAt(fromB).number, b1: b.lineAt(toB).number };
-      const prev = spans[spans.length - 1];
-      if (prev && s.a0 <= prev.a1) { prev.a1 = Math.max(prev.a1, s.a1); prev.b1 = Math.max(prev.b1, s.b1); }
-      else spans.push(s);
-    });
-    for (let i = spans.length - 1; i >= 0; i--) {
-      const s = spans[i], next = [];
-      for (let n = s.b0; n <= s.b1; n++) next.push(rowsOfText(b.line(n).text, this.cols));
-      this.counts.splice(s.a0 - 1, s.a1 - s.a0 + 1, ...next);
+    const a = u.startState.doc, b = u.state.doc;
+    if (u.docChanged) {
+      const spans = [];
+      u.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+        const s = { a0: a.lineAt(fromA).number, a1: a.lineAt(toA).number, b0: b.lineAt(fromB).number, b1: b.lineAt(toB).number };
+        const prev = spans[spans.length - 1];
+        if (prev && s.a0 <= prev.a1) { prev.a1 = Math.max(prev.a1, s.a1); prev.b1 = Math.max(prev.b1, s.b1); }
+        else spans.push(s);
+      });
+      for (let i = spans.length - 1; i >= 0; i--) {
+        const s = spans[i];
+        this.counts.splice(s.a0 - 1, s.a1 - s.a0 + 1, ...new Array(s.b1 - s.b0 + 1).fill(NaN));
+      }
+      this.doc = b;
+      this.start = null;
     }
-    this.doc = b;
-    this.start = null;
+    if (this.checked) this.pending = this.pending ? this.pending.compose(u.changes) : u.changes;
   }
 
-  /** Up to date for this state and width; `unit` is a plain line's height in the editor. Returns this. */
-  sync(state, cols, unit) {
-    this.unit = unit;
-    // another document (a tab switch swaps the whole state) or another width: all of it again
-    if (!this.counts || cols !== this.cols || state.doc !== this.doc) this.rebuild(state.doc, cols);
+  /**
+   * Marks the lines whose decorations changed since they were last checked (or counts them all
+   * again if the decorations come from different places now). Returns whether any were.
+   */
+  recheck(state) {
+    if (!this.counts || !this.checked || state.doc !== this.doc) return false;
+    const now = noteDecos(state), was = this.checked, changes = this.pending || ChangeSet.empty(state.doc.length);
+    this.checked = now;
+    this.pending = null;
+    if (was.length !== now.length) { this.counts = null; return true; }
+    if (was.every((s, i) => s === now[i])) return false;
+    let any = false;
+    const mark = (from, to) => { any = true; this.mark(state.doc, from, to); };
+    RangeSet.compare(was, now, changes, { compareRange: mark, comparePoint: mark }, -1);
+    return any;
+  }
+
+  /**
+   * Counts what needs counting, for this state and look. `measure` is { key, unit, rowsOf(view of
+   * a line) }; a new key (another width or theme) counts every line again. Returns this.
+   */
+  sync(state, measure) {
+    const doc = state.doc;
+    if (!this.counts || measure.key !== this.key || doc !== this.doc) {
+      this.counts = new Array(doc.lines).fill(NaN);
+      this.key = measure.key;
+      this.doc = doc;
+      this.start = null;
+      this.checked = noteDecos(state);
+      this.pending = null;
+    }
+    this.unitLine = measure.unit;
+    this.measure = measure;
     const folds = foldedRanges(state);
     if (this.start && folds === this.folds) return this;
+    const sets = noteDecos(state), counts = this.counts;
+    for (let n = 1; n <= counts.length; n++) {
+      if (!Number.isNaN(counts[n - 1])) continue;
+      const v = lineView(state, sets, n);
+      counts[n - 1] = v.under ? 0 : measure.rowsOf(v, n);
+    }
     this.folds = folds;
-    const n = this.counts.length, start = (this.start = new Float64Array(n + 1)), groups = foldGroups(state);
+    const total = counts.length, start = (this.start = new Float64Array(total + 1)), unit = (this.unit = new Int32Array(total));
+    const groups = foldGroups(state);
     let r = 0, g = 0;
-    for (let i = 1; i <= n; ) {
+    for (let i = 1; i <= total; ) {
       const f = groups[g];
       if (f && f.line === i) {
-        for (let j = i; j <= f.last; j++) start[j - 1] = r;
+        for (let j = i; j <= f.last; j++) { start[j - 1] = r; unit[j - 1] = i; }
         r += 1;
         i = f.last + 1;
         g++;
       } else {
         start[i - 1] = r;
-        r += this.counts[i - 1];
+        unit[i - 1] = counts[i - 1] === 0 && i > 1 ? unit[i - 2] : i;
+        r += counts[i - 1];
         i++;
       }
     }
-    start[n] = r;
+    start[total] = r;
     return this;
   }
 
@@ -151,31 +274,13 @@ class RowMap {
     return lo;
   }
 
-  /** The first line of the row unit (a line, or a fold) that line n is in. */
-  unitStart(n) {
-    while (n > 1 && this.start[n - 2] === this.start[n - 1]) n--;
-    return n;
+  /** The lines drawn together with line n: [first, last]. */
+  unitOf(n) {
+    const first = this.unit[n - 1];
+    let last = first;
+    while (last < this.unit.length && this.unit[last] === first) last++;
+    return [first, last];
   }
-}
-
-/**
- * The rows of lines n to last (one line, or the lines of a fold): each a list of pieces,
- * { from, to } of text and { folded: true } where a fold shows as "…".
- */
-function unitRows(state, n, last, cols) {
-  const doc = state.doc, from = doc.line(n).from, to = doc.line(last).to, folds = [];
-  foldedRanges(state).between(from, to, (a, b) => { folds.push({ from: a, to: b }); });
-  if (!folds.length) return wrapLine(doc.sliceString(from, to), from, cols).map(([a, b]) => [{ from: a, to: b }]);
-  const pieces = [];
-  let p = from;
-  for (const f of folds) {
-    if (f.to <= p) continue;
-    if (f.from > p) pieces.push({ from: p, to: f.from });
-    pieces.push({ from: f.from, to: f.to, folded: true });
-    p = f.to;
-  }
-  if (to > p) pieces.push({ from: p, to });
-  return [pieces];
 }
 
 /** The row (with a fraction) at a height in the editor: the rows of a block share its height evenly. */
@@ -198,7 +303,7 @@ function heightOfRow(view, map, r) {
  * that row goes from the first to the last it can be (`r0max`, at the end of the note).
  */
 function geometry(view, map, lineHeight, canvasHeight) {
-  const s = view.scrollDOM, { top: pTop, bottom: pBottom } = view.documentPadding, dlh = map.unit;
+  const s = view.scrollDOM, { top: pTop, bottom: pBottom } = view.documentPadding, dlh = map.unitLine;
   const pad = (pTop / dlh) * lineHeight, total = map.total, docH = view.contentHeight - pTop - pBottom;
   const slide = Math.max(0, pad + ((pBottom / dlh) + total) * lineHeight - canvasHeight);
   const rowAt = (seen) => (seen < 0 ? seen / dlh : rowAtHeight(view, map, Math.min(seen, docH - 0.01)));
@@ -216,40 +321,86 @@ class Painter {
     this.fonts = new Map();
     this.look = '';
     this.selColor = null;
+    this.sizes = new Map();
   }
 
   /** Colours and fonts are looked up again when the theme or the editor's look changes. */
   checkLook() {
     const root = document.documentElement;
     const look = this.view.dom.className + '|' + (root.dataset.theme || '') + '|' + (root.getAttribute('style') || '');
-    if (look !== this.look) { this.look = look; this.fonts.clear(); this.selColor = null; this.sizes = null; }
+    if (look !== this.look) { this.look = look; this.fonts.clear(); this.selColor = null; this.sizes = new Map(); }
   }
 
   /**
-   * A plain line's height, padding and character width in the editor, measured once on a hidden
-   * line (and again when the look changes), so they stay the same whatever is on screen.
+   * A line's height, side padding and character width in the editor, for a line style (`look`
+   * from lineView(); '' for a plain line). Measured once on a hidden line, and again when the
+   * look changes, so they stay the same whatever is on screen.
    */
-  metrics() {
+  metrics(look = '', styles = []) {
     this.checkLook();
-    if (this.sizes) return this.sizes;
+    let m = this.sizes.get(look);
+    if (m) return m;
     // In a stand-in for the content element, beside it: the editor reads text put in the real one
     // as typing.
     const box = Object.assign(document.createElement('div'), { className: this.view.contentDOM.className });
     box.style.cssText = 'position: absolute; visibility: hidden; top: 0; left: 0; width: auto; min-height: 0; padding: 0';
     box.setAttribute('aria-hidden', 'true');
     const line = box.appendChild(Object.assign(document.createElement('div'), { className: 'cm-line' }));
+    for (const [cls, attrs] of styles) {
+      if (cls) line.classList.add(...cls.split(/\s+/).filter(Boolean));
+      for (const [k, v] of Object.entries(attrs || {})) {
+        if (k === 'class') line.classList.add(...String(v).split(/\s+/).filter(Boolean));
+        else if (k === 'style') line.style.cssText += ';' + v;
+        else line.setAttribute(k, v);
+      }
+    }
     line.style.whiteSpace = 'pre';
     const text = line.appendChild(document.createElement('span'));
     text.textContent = 'n'.repeat(100);
     this.view.scrollDOM.appendChild(box);
     const cs = getComputedStyle(line), r = text.getBoundingClientRect();
-    this.sizes = {
+    const ts = getComputedStyle(text);
+    m = {
+      font: `${ts.fontStyle} ${ts.fontWeight} ${ts.fontSize} ${ts.fontFamily}`,
       charWidth: r.width / 100 || this.view.defaultCharacterWidth,
-      lineHeight: parseFloat(cs.lineHeight) || r.height || this.view.defaultLineHeight,
+      lineHeight: line.getBoundingClientRect().height || parseFloat(cs.lineHeight) || this.view.defaultLineHeight,
       padX: parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
     };
     box.remove();
-    return this.sizes;
+    this.sizes.set(look, m);
+    return m;
+  }
+
+  /** The rows lines first..last are drawn as: [{ dy (in rows), pieces }]. See RowMap. */
+  unitRows(state, map, first, last) {
+    const doc = state.doc, from = doc.line(first).from, to = doc.line(last).to, folds = [];
+    foldedRanges(state).between(from, to, (a, b) => { folds.push({ from: a, to: b }); });
+    if (folds.length) { // a fold: one row, "…" where the folded text is
+      const pieces = [];
+      let p = from;
+      for (const f of folds) {
+        if (f.to <= p) continue;
+        if (f.from > p) pieces.push({ from: p, to: f.from });
+        pieces.push({ from: f.from, to: f.to, folded: true });
+        p = f.to;
+      }
+      if (to > p) pieces.push({ from: p, to });
+      return [{ dy: 0, pieces }];
+    }
+    const v = lineView(state, noteDecos(state), first);
+    // Under a table that was drawn since the rows were counted (they're counted again once typing
+    // pauses): its text, as it is.
+    if (v.under) return Array.from({ length: last - first + 1 }, (_, i) => { const l = doc.line(first + i); return { dy: i, pieces: [{ from: l.from, to: l.to }] }; });
+    if (v.block !== undefined) { // a drawn table: its lines, as many as fit in its rows
+      const fit = Math.max(1, Math.min(last - first + 1, Math.floor(map.counts[first - 1])));
+      return Array.from({ length: fit }, (_, i) => { const l = doc.line(first + i); return { dy: i, pieces: [{ from: l.from, to: l.to }] }; });
+    }
+    const m = this.metrics(v.look, v.styles), text = shownText(state, v.parts), step = m.lineHeight / map.unitLine;
+    const fallback = [{ from: doc.line(first).from, to: doc.line(first).from }]; // an empty line
+    return wrapText(text, m.font, map.measure.widthOf(m)).map(([a, b], i) => {
+      const pieces = piecesOf(v.parts, a, b);
+      return { dy: i * step, pieces: pieces.length ? pieces : fallback };
+    });
   }
 
   font(tags) {
@@ -291,25 +442,14 @@ class Painter {
 
     // Which rows show: the minimap slides along with the note.
     const { canvasTop, pad } = geometry(view, map, lineHeight, canvas.height), doc = state.doc;
-    // For the tests: the rows in all, and the line (fractional) at a height in the minimap, in CSS pixels.
-    canvas.fpRows = map.total;
-    canvas.fpLineAt = (y) => {
-      const r = (y * Scale.PixelMultiplier + canvasTop - pad) / lineHeight, n = map.unitStart(map.lineAtRow(Math.max(0, r)));
-      let last = n;
-      while (last < doc.lines && map.start[last] === map.start[n - 1]) last++;
-      const r0 = map.start[n - 1], r1 = map.start[last];
-      return n + (last + 1 - n) * Math.min(1, Math.max(0, (r - r0) / Math.max(1e-9, r1 - r0)));
-    };
     const pieces = [];
-    for (let n = map.unitStart(map.lineAtRow(Math.max(0, (canvasTop - pad) / lineHeight))); n <= doc.lines; ) {
-      let last = n;
-      while (last < doc.lines && map.start[last] === map.start[n - 1]) last++; // the rest of a fold
-      const top = pad + map.start[n - 1] * lineHeight - canvasTop;
+    for (let n = map.lineAtRow(Math.max(0, (canvasTop - pad) / lineHeight)); n <= doc.lines; ) {
+      const [first, last] = map.unitOf(n), top = pad + map.start[first - 1] * lineHeight - canvasTop;
       if (top >= canvas.height) break;
-      unitRows(state, n, last, map.cols).forEach((row, i) => {
-        const y = top + i * lineHeight;
+      for (const { dy, pieces: row } of this.unitRows(state, map, first, last)) {
+        const y = top + dy * lineHeight;
         if (y + lineHeight > 0 && y < canvas.height) { row.y = y; pieces.push(row); }
-      });
+      }
       n = last + 1;
     }
     if (!pieces.length) return;
@@ -328,6 +468,7 @@ class Painter {
       for (const p of row) {
         cols.push([p, x]);
         if (p.folded) { x += this.text(ctx, '…', '', x, y, charWidth, displayText).w; continue; }
+        if (p.gap) { x += p.gap * charWidth; continue; }
         let pos = p.from;
         while (m < marks.length && marks[m].to <= pos) m++;
         for (let k = m; k < marks.length && marks[k].from < p.to; k++) {
@@ -406,6 +547,7 @@ const minimapView = ViewPlugin.fromClass(class {
 
   remove() {
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.recheckTimer);
     this.frame = 0;
     this.dom?.remove();
     this.dom = this.inner = this.canvas = null;
@@ -416,7 +558,12 @@ const minimapView = ViewPlugin.fromClass(class {
     const was = u.startState.facet(showMinimap), now = u.state.facet(showMinimap);
     if (was && !now) { this.remove(); return; }
     if (!was && now) { this.create(); return; }
-    if (now && u.docChanged) this.map.edit(u);
+    if (now) {
+      this.map.update(u);
+      // what Rendered mode hides changes with the caret too: looked at once typing pauses
+      clearTimeout(this.recheckTimer);
+      this.recheckTimer = setTimeout(() => { if (this.dom && this.map.recheck(this.view.state)) this.schedule(); }, 300);
+    }
     if (now && (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.focusChanged || foldsChanged(u) || u.state.facet(Config) !== u.startState.facet(Config))) this.schedule();
   }
 
@@ -445,12 +592,39 @@ const minimapView = ViewPlugin.fromClass(class {
     if (canvas.height !== Math.round(h * Scale.PixelMultiplier)) canvas.height = Math.round(h * Scale.PixelMultiplier);
     this.painter.draw(canvas, view.state.facet(Config).displayText, this.rows());
     view.plugin(overlayView)?.place(); // the box, from the same rows
+    this.testHooks();
   }
 
-  /** The rows, up to date for the current text, folds and width. */
+  /** For the tests: the rows in all, a plain line's height, the rows of lines a..b, and the line (fractional) at a height in the minimap, in CSS pixels. */
+  testHooks() {
+    const { canvas, view } = this;
+    if (canvas.fpLineAt) return;
+    Object.defineProperty(canvas, 'fpRows', { configurable: true, get: () => this.rows().total });
+    Object.defineProperty(canvas, 'fpUnit', { configurable: true, get: () => this.rows().unitLine });
+    canvas.fpRowSpan = (a, b) => { const map = this.rows(); return map.start[b] - map.start[a - 1]; };
+    canvas.fpLineAt = (y) => {
+      const map = this.rows(), lineHeight = this.painter.font('').lineHeight, { canvasTop, pad } = geometry(view, map, lineHeight, canvas.height);
+      const r = (y * Scale.PixelMultiplier + canvasTop - pad) / lineHeight, [n, last] = map.unitOf(map.lineAtRow(Math.max(0, r)));
+      const r0 = map.start[n - 1], r1 = map.start[last];
+      return n + (last + 1 - n) * Math.min(1, Math.max(0, (r - r0) / Math.max(1e-9, r1 - r0)));
+    };
+  }
+
+  /** The rows, up to date for the current text, folds, decorations, look and width. */
   rows() {
-    const m = this.painter.metrics();
-    return this.map.sync(this.view.state, wrapColumns(this.view, m), m.lineHeight);
+    const { view, painter } = this, plain = painter.metrics(''), cs = getComputedStyle(view.contentDOM);
+    const width = view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), wrap = view.lineWrapping;
+    const widthOf = (m) => (wrap ? Math.max(4 * m.charWidth, width - m.padX) : Infinity);
+    return this.map.sync(view.state, {
+      key: `${width}|${wrap}|${painter.look}`,
+      unit: plain.lineHeight,
+      widthOf,
+      rowsOf: (v, n) => {
+        if (v.block !== undefined) return Math.max(1, v.block > 0 ? v.block / plain.lineHeight : v.last - n + 1);
+        const m = painter.metrics(v.look, v.styles);
+        return (wrapText(shownText(view.state, v.parts), m.font, widthOf(m)).length * m.lineHeight + v.extra) / plain.lineHeight;
+      }
+    });
   }
 
   destroy() { this.remove(); }
