@@ -39,6 +39,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 ### Fixed
 
 - On Windows, Ctrl+Shift+V and Edit › Paste no longer ask whether ForgePad may see the clipboard. (#34)
+- The window's title bar follows the theme: dark with a dark theme, light with a light one,
+  whatever the system theme is. (#35)
 - A link pasted from a web page with only part of an address (such as `/wiki/Markdown`) keeps its
   text but not the link, which would have pointed at a file on this computer.
 - A few messages used straight apostrophes among curly ones.

@@ -236,6 +236,13 @@ export function setTitle(title) {
   document.title = title;
   if (isTauri) getCurrentWindow().setTitle(title).catch(() => {});
 }
+/** Matches the system-drawn title bar to the app theme ('dark' or 'light'). */
+export function setWindowTheme(theme) {
+  if (!isTauri) return;
+  // On Windows a Rust command also redraws the title bar when the window isn't active.
+  if (isWindows) invoke('set_title_bar_theme', { dark: theme === 'dark' }).catch(() => {});
+  else getCurrentWindow().setTheme(theme).catch(() => {});
+}
 /** cb runs before the window closes; the session is flushed there. */
 export function onCloseRequested(cb) {
   if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
