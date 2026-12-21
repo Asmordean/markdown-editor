@@ -16,6 +16,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 - On Windows, tabs can be dragged to reorder them, as on Linux. The tab follows the
   mouse while the others make room, with a marked gap where it will land. The strip scrolls when
   you reach its end, and Esc puts the tab back (#41).
+- Selected text is highlighted where the text is. Across a wrapped line, each row is covered from
+  its first selected character to its last, instead of running out to the edges: in a code block
+  the highlight no longer spills into the block's padding, and in Rendered mode it no longer
+  reaches past the note's column. A selection that goes on to the next line shows a small block
+  at the line's end, and a table in a selection is highlighted, not the whole width (#42).
 
 ## 1.5.2 (2026-12-21)
 
