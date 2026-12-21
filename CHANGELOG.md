@@ -6,6 +6,21 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 Nothing yet.
 
+## 1.9.0 (2026-12-21)
+
+### Changed
+
+- The side panel button shows which way it goes: a ‹ on its left while the panel is open,
+  a › on its right when it's folded.
+
+### Fixed
+
+- Opening a file from Explorer or a file manager while ForgePad is running opens it as a tab in
+  the window that's already open and brings it to the front, instead of starting another
+  window with the last session. A file that's already open just becomes the current tab (#38).
+- New tabs are named with the lowest free number: closing "new 2" and "new 3" makes the next
+  ones "new 2" and "new 3" again, and closing the only "new 1" gives a fresh "new 1" (#44).
+
 ## 1.8.0 (2026-12-21)
 
 ### Changed

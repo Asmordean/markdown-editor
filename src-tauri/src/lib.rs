@@ -436,13 +436,16 @@ fn list_versions(dir: String, stem: String, original: String) -> Vec<Version> {
     out
 }
 
-/// Files passed on the command line (e.g. "Open with…").
-#[tauri::command]
-fn startup_files() -> Vec<String> {
-    // Any argument that names an existing file, even one whose name starts with '-'.
-    std::env::args_os()
+/// The arguments that name existing files (even ones whose names start with '-'), as full paths.
+/// `cwd` resolves relative paths from a second launch, which may start in another folder.
+fn files_in_args<I: IntoIterator<Item = std::ffi::OsString>>(args: I, cwd: Option<&Path>) -> Vec<String> {
+    args.into_iter()
         .skip(1)
-        .filter_map(|a| fs::canonicalize(&a).ok())
+        .filter_map(|a| {
+            let p = PathBuf::from(&a);
+            let p = match cwd { Some(c) if p.is_relative() => c.join(p), _ => p };
+            fs::canonicalize(&p).ok()
+        })
         .filter(|p| p.is_file())
         .map(|p| {
             let s = p.to_string_lossy().into_owned();
@@ -450,6 +453,12 @@ fn startup_files() -> Vec<String> {
             s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
         })
         .collect()
+}
+
+/// Files passed on the command line (e.g. "Open with…").
+#[tauri::command]
+fn startup_files() -> Vec<String> {
+    files_in_args(std::env::args_os(), None)
 }
 
 /// System print dialog for the main window ("Microsoft Print to PDF" on Windows,
@@ -1187,6 +1196,19 @@ fn picture_menu(window: &tauri::WebviewWindow) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // One ForgePad: opening a file again (Explorer, "Open with…") hands it to the window
+        // that is already open, which comes to the front (#38).
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            use tauri::Emitter;
+            let cwd = PathBuf::from(cwd);
+            let files = files_in_args(argv.into_iter().map(std::ffi::OsString::from), Some(&cwd));
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+                let _ = w.emit("open-files", files);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())

@@ -346,6 +346,11 @@ export function onPasteAsImage(cb) {
   if (!isTauri) return;
   listen('paste-as-image', (e) => cb(e.payload));
 }
+/** cb(paths) when ForgePad is started again with files: they open in this window. */
+export function onOpenFiles(cb) {
+  if (!isTauri) return;
+  listen('open-files', (e) => cb(e.payload));
+}
 /** cb({ done, total, file }) while a backup runs. */
 export function onBackupProgress(cb) {
   if (!isTauri) return;

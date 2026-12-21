@@ -64,7 +64,6 @@ const settings = {
 let configDir = '';
 const tabs = [];
 let active = -1;
-let untitledCounter = 0;
 let nextId = 1;
 let restoring = true;
 
@@ -85,7 +84,13 @@ view.contentDOM.addEventListener('focus', () => setFocusB(false));
 
 // ---------------------------------------------------------------- tabs
 
-function untitledName() { return 'new ' + ++untitledCounter; }
+/** "new N" with the lowest N no open tab uses (#44). */
+function untitledName() {
+  const used = new Set(tabs.map((t) => /^new (\d+)$/.exec(t.name)?.[1]).filter(Boolean).map(Number));
+  let n = 1;
+  while (used.has(n)) n++;
+  return 'new ' + n;
+}
 
 /** Hex view text, with a note when only the start of a big file is shown. */
 function binaryText(o) {
@@ -1854,7 +1859,7 @@ async function writeSession() {
   // Secure tabs that couldn't be reopened because the folders stayed locked: keep them.
   for (const r of heldRecords) { records.push(r); if (r.temp) keep.add(r.temp); }
   // Skip the write (and its fsync) when nothing in the session changed.
-  const json = JSON.stringify({ v: 2, active, untitledCounter, tabs: records }, null, 1);
+  const json = JSON.stringify({ v: 2, active, tabs: records }, null, 1);
   if (dir + json === lastSession) return;
   await P.writeText(P.join(dir, S.SESSION_FILE), json);
   lastSession = dir + json;
@@ -1910,7 +1915,6 @@ async function restoreSession() {
     try { data = JSON.parse(await P.readText(P.join(S.tempDir(settings.vault), S.SESSION_FILE))); } catch { /* none yet */ }
   }
   if (data?.tabs?.length) {
-    untitledCounter = data.untitledCounter || 0;
     if (data.tabs.some((r) => r.secure) && !SEC.isUnlocked()) await SEC.ensureUnlocked('Some of last session’s tabs are in secure folders.');
     for (const r of data.tabs) {
       if (r.secure && !SEC.isUnlocked()) { heldRecords.push(r); continue; }
@@ -1923,6 +1927,8 @@ async function restoreSession() {
   if (tabs.length) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
   if (files.length) await openPaths(files);
   refreshSide();
+  // A file opened while ForgePad is running (Explorer, "Open with…") comes here (#38).
+  P.onOpenFiles((paths) => { if (paths?.length) openPaths(paths); });
 }
 
 // ---------------------------------------------------------------- recovery banner and diff

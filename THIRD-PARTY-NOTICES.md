@@ -634,6 +634,7 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | tauri-plugin-dialog | 2.9.0 | Apache-2.0 OR MIT |
 | tauri-plugin-fs | 2.8.0 | Apache-2.0 OR MIT |
 | tauri-plugin-process | 2.4.0 | Apache-2.0 OR MIT |
+| tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT |
 | tauri-plugin-updater | 2.14.1 | Apache-2.0 OR MIT |
 | tauri-runtime | 2.13.1 | Apache-2.0 OR MIT |
 | tauri-runtime-wry | 2.14.0 | Apache-2.0 OR MIT |

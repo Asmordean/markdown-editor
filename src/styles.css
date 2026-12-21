@@ -474,7 +474,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 /* Side panel: its button sits at the end of the tab row; collapsed, the panel is just that button. */
 .side { overflow: hidden; transition: width .16s ease-out; }
 .side-tabs .side-toggle { margin-left: auto; flex: none; }
-.app.no-side .side { width: calc(var(--ui-zoom, 1) * 46px); }
+.app.no-side .side { width: calc(var(--ui-zoom, 1) * 54px); }
+.side-tabs .side-toggle { width: 40px; }
+.side-tabs .side-toggle svg { width: 21.25px; height: 17px; }
+.side-toggle .st-closed, .app.no-side .side-toggle .st-open { display: none; }
+.app.no-side .side-toggle .st-closed { display: block; }
 .app.no-side .side-tabs { padding: 8px 6px; border-bottom: 0; }
 .app.no-side .side-tabs > :not(.side-toggle), .app.no-side .side > :not(.side-tabs) { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .side { transition: none; } }

@@ -1,6 +1,6 @@
 [package]
 name = "forgepad"
-version = "1.8.0"
+version = "1.9.0"
 license = "MIT"
 description = "A light, fast Markdown and code editor"
 edition = "2021"
@@ -23,6 +23,7 @@ base64 = "0.22"
 trash = "5"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
 russh = { version = "0.66", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 tokio = { version = "1", features = ["io-util", "time"] }
 russh-sftp = "4"
