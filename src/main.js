@@ -1047,20 +1047,19 @@ function showShortcuts() {
 // ---------------------------------------------------------------- rendering chrome
 
 const tabsEl = $('tabs');
-let dragFrom = -1;
+let draggedTab = null;
 
 function renderTabs() {
   tabsEl.innerHTML = '';
   tabs.forEach((t, i) => {
     const b = document.createElement('div');
-    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '');
+    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '') + (t === draggedTab ? ' dragging' : '');
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', i === active ? 'true' : 'false');
     b.tabIndex = 0;
     const inVault = isVaultFile(t.path);
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
     else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
-    b.draggable = true;
     b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
@@ -1084,25 +1083,87 @@ function renderTabs() {
         ['Open containing folder', () => P.revealPath(t.path).catch((err) => P.showError(String(err))), '', null, !t.path]);
       showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
     });
-    b.addEventListener('dragstart', (e) => { dragFrom = i; b.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-tab', String(i)); });
-    b.addEventListener('dragend', () => { b.classList.remove('dragging'); dragFrom = -1; });
-    b.addEventListener('dragover', (e) => { if (dragFrom >= 0) e.preventDefault(); });
-    b.addEventListener('drop', (e) => {
-      e.preventDefault();
-      if (dragFrom < 0 || dragFrom === i) return;
-      const curTab = tabs[active];
-      tabs[active].state = view.state;
-      const [moved] = tabs.splice(dragFrom, 1);
-      tabs.splice(i, 0, moved);
-      active = tabs.indexOf(curTab);
-      renderTabs();
-      scheduleSession();
-    });
     tabsEl.appendChild(b);
   });
   tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPaneB();
 }
+
+/** Moves a tab to another place in the strip; the current tab stays current. */
+function moveTab(tab, to) {
+  const from = tabs.indexOf(tab);
+  if (from < 0 || from === to) return;
+  const current = tabs[active];
+  tabs.splice(from, 1);
+  tabs.splice(to, 0, tab);
+  active = tabs.indexOf(current);
+  renderTabs();
+  scheduleSession();
+}
+
+// Dragging a tab along the strip (#41). Pointer events, because on Windows the web page gets no
+// drag and drop events: Tauri takes them all to report files dropped on the window. Pressing a
+// tab redraws the strip, so the listeners are on the window, not on the tab.
+tabsEl.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.tab');
+  if (e.button !== 0 || !el || e.target.closest('.x')) return;
+  const tab = tabs[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
+  const home = tabs.indexOf(tab), x0 = e.clientX;
+  let x = x0, frame = 0;
+  // The tab goes after every other tab whose middle is left of the pointer.
+  const place = () => {
+    const at = tabs.indexOf(tab);
+    if (at < 0) return stop();
+    let to = 0;
+    [...tabsEl.querySelectorAll('.tab')].forEach((b, i) => {
+      const r = b.getBoundingClientRect();
+      if (i !== at && x > r.left + r.width / 2) to++;
+    });
+    moveTab(tab, to);
+  };
+  // Held near an end of the strip, it scrolls to the tabs beyond.
+  const scroll = () => {
+    const r = tabsEl.getBoundingClientRect(), before = tabsEl.scrollLeft;
+    if (x < r.left + 30) tabsEl.scrollLeft -= 8;
+    else if (x > r.right - 30) tabsEl.scrollLeft += 8;
+    if (tabsEl.scrollLeft !== before) place();
+    if (draggedTab) frame = requestAnimationFrame(scroll);
+  };
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    x = ev.clientX;
+    if (!draggedTab) {
+      if (Math.abs(x - x0) < 5) return;
+      draggedTab = tab;
+      tabsEl.setPointerCapture(e.pointerId); // keeps the drag going outside the window
+      frame = requestAnimationFrame(scroll);
+      renderTabs();
+    }
+    place();
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', key, true);
+    if (!draggedTab) return;
+    draggedTab = null;
+    renderTabs();
+  };
+  const cancel = () => { if (draggedTab) moveTab(tab, home); stop(); };
+  const key = (ev) => {
+    if (ev.key !== 'Escape' || !draggedTab) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    cancel();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('keydown', key, true);
+});
+
 // The tab strip's own scroll bar, below the tabs (#21).
 const tabsSb = $('tabs-sb'), tabsThumb = tabsSb.querySelector('.tabs-sb-thumb');
 function paintTabsBar() {
