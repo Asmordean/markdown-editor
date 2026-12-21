@@ -1051,7 +1051,7 @@ const theme = EditorView.theme({
   // Popups in a cell are not part of the table: no bold from the header, no breaking inside words.
   '.cm-lp-cell .cm-tooltip': { fontWeight: 'normal', fontSize: '14px', lineHeight: '1.4', textAlign: 'left', wordBreak: 'normal', overflowWrap: 'normal', whiteSpace: 'normal' },
   // The main editor's copy of the selection sits behind the whole table: the cell shows it instead.
-  '&:has(.cm-lp-cell) > .cm-scroller > .cm-selectionLayer': { display: 'none' },
+  '&:has(.cm-lp-cell) > .cm-scroller > .cm-selectionLayer, &:has(.cm-lp-cell) > .cm-scroller > .cm-selectionRows': { display: 'none' },
   '.cm-lp-block :is(td, th):has(.cm-lp-cell)': { boxShadow: 'inset 0 0 0 1px var(--ac)' },
   '.cm-lp-block :is(td, th)': { scrollMarginTop: '36px' }, // clear of the toolbar
   '.cm-lp-tablerail': { position: 'absolute', left: '0', top: '-30px', bottom: '0', width: 'max-content', zIndex: '6', pointerEvents: 'none' },
