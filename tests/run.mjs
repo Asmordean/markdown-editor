@@ -76,7 +76,7 @@ await Promise.all(Array.from({ length: parallel }, async () => { while (queue.le
 // Several app windows at once can take the keyboard focus from each other: a file that failed
 // gets one more run by itself before it counts as failed.
 for (const r of results.filter((x) => !x.ok)) {
-  console.log(`again ${r.file.replace('.test.mjs', '')} by itself…`);
+  console.log(`again ${r.file.replace('.test.mjs', '')} by itself, after:\n${r.out.split('\n').filter((l) => l.startsWith('FAIL')).map((l) => '  ' + l).join('\n')}`);
   results.splice(results.indexOf(r), 1);
   await runOne(r.file, files.indexOf(r.file));
 }
