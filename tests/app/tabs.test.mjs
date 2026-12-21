@@ -44,6 +44,8 @@ try {
   const first = await tab(0), last = await tab(2);
   const drag = (from, to, end) => mouse([{ type: 'pointerMove', duration: 0, x: from.left, y: from.y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 200, x: Math.round((from.left + to) / 2), y: from.y }, { type: 'pointerMove', duration: 200, x: to, y: from.y }, ...end]);
   const up = { type: 'pointerUp', button: 0 };
+  // The tests share one screen and pointer, so with other test apps open a drag can now and then
+  // see another app's pointer and fail: the runner then runs this file again by itself.
   await drag(first, last.mid + 8, [up]); ok('dragging moves the first tab to the end', (await names()) === 'two three one', await names());
   ok('the dragged tab is the current one, with its own text', (await ev(`return window.forgePad.view.state.doc.line(1).text`)) === '# one.md');
   await drag(await tab(2), 2, []); ok('the others make room while it is dragged', await ev(`return [...document.querySelectorAll('.tab')].every((t) => t.style.transform) && !!document.querySelector('.tab-gap')`));
