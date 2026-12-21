@@ -1,7 +1,7 @@
 // ForgePad: app controller. Tabs, files, hot exit (into the vault), recovery,
 // version history, menus, toolbar, outline, vault and status bar.
 import { EditorView } from '@codemirror/view';
-import { EditorSelection, Prec } from '@codemirror/state';
+import { EditorSelection, Prec, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
@@ -124,6 +124,9 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     extraKeys: formatKeys,
     extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
   });
+  // The text as it was last saved, to tell when undo gets back to it (#39). An untitled tab
+  // starts out empty; null: not known, so any edit counts as a change.
+  tab.saved = !dirty ? tab.state.doc : path ? null : Text.empty;
   if (selection) {
     const len = tab.state.doc.length;
     try {
@@ -224,6 +227,32 @@ function redrawPictures() {
 function rememberScroll() { const t = cur(); if (t) t.scrollTop = view.scrollDOM.scrollTop; }
 view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSession(2000); }, { passive: true });
 
+const textOf = (str) => Text.of(str.split('\n'));
+
+/**
+ * After an edit: is the tab's text still different from what was saved? Texts of different
+ * lengths are told apart at once, and equal parts of two versions are skipped, so this is
+ * cheap enough for every key.
+ */
+function refreshDirty(tab) {
+  if (tab.binary) return;
+  const doc = masterState(tab).doc;
+  const dirty = !tab.saved?.eq(doc);
+  if (dirty === tab.dirty) return;
+  tab.dirty = dirty;
+  if (!dirty && tab.path) {
+    tab.baseHash = S.hash(doc.toString());
+    // Bars about unsaved changes no longer apply.
+    if (['recovered', 'external', 'deleted'].includes(tab.banner?.kind)) {
+      tab.banner = null;
+      if (tab.diffOn) setDiff(tab, null);
+      if (tab === cur()) renderBanner();
+    }
+  }
+  renderTabs();
+  refreshTitle();
+}
+
 function onEditorUpdate(tab, u) {
   if (tabs[active] !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(scrollRestore);
@@ -233,7 +262,7 @@ function onEditorUpdate(tab, u) {
   }
   if (u.docChanged) {
     if (canvasView?.visible) canvasView.load();
-    if (!tab.dirty && !tab.binary) { tab.dirty = true; renderTabs(); refreshTitle(); }
+    refreshDirty(tab);
     scheduleOutline();
     scheduleSession();
     updateStatus();
@@ -307,7 +336,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     path = await P.pickSavePath(suggested);
     if (!path) return false;
   }
-  const text = docText(tab);
+  const text = docText(tab), doc = masterState(tab).doc;
   const problem = NU.templateStatus(path, text)?.error;
   if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
@@ -324,7 +353,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   const renamed = path !== tab.path;
   tab.path = path;
   tab.name = P.baseName(path);
-  tab.dirty = false;
+  tab.saved = doc;
+  tab.dirty = !doc.eq(masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -1017,7 +1047,7 @@ function showShortcuts() {
 // ---------------------------------------------------------------- rendering chrome
 
 const tabsEl = $('tabs');
-let dragFrom = -1;
+let tabDrag = null; // a tab being dragged: { paint }
 
 function renderTabs() {
   tabsEl.innerHTML = '';
@@ -1030,7 +1060,6 @@ function renderTabs() {
     const inVault = isVaultFile(t.path);
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
     else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
-    b.draggable = true;
     b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
@@ -1050,28 +1079,123 @@ function renderTabs() {
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
       items.push(['Open in split view', () => openSplit(t)]);
       items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
-        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path]);
+        ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path],
+        ['Open containing folder', () => P.revealPath(t.path).catch((err) => P.showError(String(err))), '', null, !t.path]);
       showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
-    });
-    b.addEventListener('dragstart', (e) => { dragFrom = i; b.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-tab', String(i)); });
-    b.addEventListener('dragend', () => { b.classList.remove('dragging'); dragFrom = -1; });
-    b.addEventListener('dragover', (e) => { if (dragFrom >= 0) e.preventDefault(); });
-    b.addEventListener('drop', (e) => {
-      e.preventDefault();
-      if (dragFrom < 0 || dragFrom === i) return;
-      const curTab = tabs[active];
-      tabs[active].state = view.state;
-      const [moved] = tabs.splice(dragFrom, 1);
-      tabs.splice(i, 0, moved);
-      active = tabs.indexOf(curTab);
-      renderTabs();
-      scheduleSession();
     });
     tabsEl.appendChild(b);
   });
-  tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (tabDrag) tabDrag.paint(); // redrawn in the middle of a drag: put everything back where it was
+  else tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPaneB();
 }
+
+/** Moves a tab to another place in the strip; the current tab stays current. */
+function moveTab(tab, to) {
+  const from = tabs.indexOf(tab);
+  if (from < 0 || from === to) return;
+  const current = tabs[active];
+  tabs.splice(from, 1);
+  tabs.splice(to, 0, tab);
+  active = tabs.indexOf(current);
+  renderTabs();
+  scheduleSession();
+}
+
+// Dragging a tab along the strip (#41). Pointer events, because on Windows the web page gets no
+// drag and drop events: Tauri takes them all to report files dropped on the window. Pressing a
+// tab redraws the strip, so the listeners are on the window, not on the tab.
+//
+// The tab follows the pointer and the others slide aside to leave a gap where it will land. Until
+// it's dropped that is all done with transforms: the tabs' order and the page's layout don't change.
+const tabGap = document.createElement('div');
+tabGap.className = 'tab-gap';
+tabsEl.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.tab');
+  if (e.button !== 0 || !el || e.target.closest('.x')) return;
+  const tab = tabs[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
+  const x0 = e.clientX;
+  let x = x0, scroll0 = 0, frame = 0, to = -1, left = 0;
+  // offsetLeft, scrollLeft and transforms are all in the strip's own pixels, before the
+  // interface size is applied; the pointer's are not.
+  const scale = settings.uiSize / 9.75;
+  const paint = () => {
+    const els = [...tabsEl.querySelectorAll('.tab')], from = tabs.indexOf(tab), me = els[from];
+    if (!me) return stop();
+    const width = me.offsetWidth, last = els[els.length - 1];
+    left = me.offsetLeft + (x - x0) / scale + tabsEl.scrollLeft - scroll0;
+    left = Math.max(0, Math.min(left, last.offsetLeft + last.offsetWidth - width));
+    to = from;
+    els.forEach((b, i) => {
+      if (i === from) return;
+      // A tab makes room once the dragged one's edge is past its middle.
+      const middle = b.offsetLeft + b.offsetWidth / 2;
+      const shift = i > from && left + width > middle ? -1 : i < from && left < middle ? 1 : 0;
+      to -= shift;
+      b.style.transform = shift ? `translateX(${shift * width}px)` : '';
+    });
+    me.classList.add('dragging');
+    me.style.transform = `translateX(${left - me.offsetLeft}px)`;
+    const there = els[to];
+    tabGap.style.width = width + 'px';
+    tabGap.style.left = (to > from ? there.offsetLeft + there.offsetWidth - width : there.offsetLeft) + 'px';
+    if (!tabGap.isConnected) tabsEl.appendChild(tabGap);
+  };
+  // Held near an end of the strip, it scrolls to the tabs beyond.
+  const scroll = () => {
+    const r = tabsEl.getBoundingClientRect(), before = tabsEl.scrollLeft;
+    if (x < r.left + 30) tabsEl.scrollLeft -= 8;
+    else if (x > r.right - 30) tabsEl.scrollLeft += 8;
+    if (tabsEl.scrollLeft !== before) paint();
+    if (tabDrag) frame = requestAnimationFrame(scroll);
+  };
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    x = ev.clientX;
+    if (!tabDrag) {
+      if (Math.abs(x - x0) < 4) return;
+      tabDrag = { paint };
+      scroll0 = tabsEl.scrollLeft;
+      tabsEl.classList.add('reordering');
+      tabsEl.setPointerCapture(e.pointerId); // keeps the drag going outside the window
+      frame = requestAnimationFrame(scroll);
+    }
+    paint();
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', drop);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', key, true);
+    tabDrag = null;
+    tabsEl.classList.remove('reordering');
+  };
+  const finish = (at) => {
+    if (!tabDrag) return stop();
+    const seen = left - tabsEl.scrollLeft;
+    stop();
+    if (at === tabs.indexOf(tab)) renderTabs(); else moveTab(tab, at);
+    // From where it was let go, it glides into its place.
+    const me = tabsEl.querySelectorAll('.tab')[tabs.indexOf(tab)];
+    if (!me || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const by = seen - (me.offsetLeft - tabsEl.scrollLeft), lift = { position: 'relative', zIndex: 1 };
+    me.animate([{ ...lift, transform: `translateX(${by}px)` }, { ...lift, transform: 'none' }], { duration: 120, easing: 'ease-out' });
+  };
+  const drop = (ev) => { if (ev.pointerId === e.pointerId) finish(to); };
+  const cancel = () => finish(tabs.indexOf(tab));
+  const key = (ev) => {
+    if (ev.key !== 'Escape' || !tabDrag) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    cancel();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', drop);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('keydown', key, true);
+});
+
 // The tab strip's own scroll bar, below the tabs (#21).
 const tabsSb = $('tabs-sb'), tabsThumb = tabsSb.querySelector('.tabs-sb-thumb');
 function paintTabsBar() {
@@ -1894,6 +2018,7 @@ async function restoreRecord(r) {
   tab.tempFile = r.temp;
   // An existing file with unsaved edits from last time: offer restore / revert.
   if (r.path && r.dirty && r.temp) {
+    if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
     else if (disk === tab.state.doc.toString()) tab.dirty = false;
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
@@ -2092,6 +2217,7 @@ async function revertToSaved(t) {
   if (!(await P.confirm(`Throw away your unsaved changes to ${t.name} and reload the saved file?`, 'Revert'))) return;
   setDiff(t, null);
   t.banner = null;
+  t.saved = textOf(disk);
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -2374,7 +2500,7 @@ async function stateForB(tab, mode) {
       if (t === cur()) view.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
       else {
         t.state = t.state.update({ changes: u.changes, annotations: syncAnn.of(true) }).state;
-        if (!t.dirty) { t.dirty = true; renderTabs(); }
+        refreshDirty(t);
         scheduleSession();
       }
     }
@@ -2606,7 +2732,8 @@ async function checkDisk() {
         if (!t.goneNotified) {
           t.goneNotified = true;
           t.banner = { kind: 'deleted' };
-          if (!t.dirty) { t.dirty = true; renderTabs(); scheduleSession(); }
+          t.saved = null; // there's no saved file to get back to
+          if (!t.dirty) { t.dirty = true; renderTabs(); refreshTitle(); scheduleSession(); }
           if (t === cur()) renderBanner();
         }
         continue;
@@ -2622,8 +2749,11 @@ async function checkDisk() {
       let disk;
       try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
       const h = S.hash(disk);
+      const wasDirty = t.dirty;
+      if (wasDirty) { t.saved = textOf(disk); refreshDirty(t); if (!t.dirty) scheduleSession(); }
       if (h === t.baseHash) continue;
-      if (!t.dirty) {
+      if (!wasDirty) {
+        t.saved = textOf(disk);
         replaceDoc(t, disk);
         t.dirty = false;
         t.baseHash = h;
@@ -2688,7 +2818,7 @@ initFindInFiles({
     const after = fn(before);
     if (after === before) return false;
     replaceDoc(t, after);
-    if (!t.dirty) { t.dirty = true; renderTabs(); }
+    refreshDirty(t);
     scheduleSession();
     return true;
   }
