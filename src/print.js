@@ -63,6 +63,17 @@ export const paperCss = `
 .paper .math-block{text-align:center;margin:8pt 0;overflow-x:auto}.paper .mermaid-block{text-align:center;margin:10pt 0;break-inside:avoid}.paper .mermaid-block svg{max-width:100%;height:auto}
 `;
 
+// Preferences › Printing: paper size, margins and text size of printed notes and PDFs.
+const PAPER = { letter: 'letter', legal: 'legal', a4: 'A4', a5: 'A5' };
+const MARGIN = { narrow: '0.5in', normal: '0.75in', wide: '1in' };
+let pageEl;
+export function setPrintOptions({ paper = 'letter', margin = 'normal', size = 11 } = {}) {
+  if (!pageEl) { pageEl = document.createElement('style'); pageEl.id = 'print-page'; document.head.appendChild(pageEl); }
+  const pt = Math.min(24, Math.max(6, Number(size) || 11));
+  pageEl.textContent = `@page{size:${PAPER[paper] || 'letter'};margin:${MARGIN[margin] || MARGIN.normal}}`
+    + `@media print{.print-root .paper{font-size:${pt}pt}.print-root .paper.code pre{font-size:${(pt * 0.86).toFixed(1)}pt}}`;
+}
+
 let styleEl;
 function ensureStyle() {
   if (styleEl) return;

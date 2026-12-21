@@ -7,37 +7,60 @@ import { modal } from './prefs.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SWATCHES = ['background', 'panel', 'text', 'accent', 'heading', 'keyword', 'string', 'number'];
 
-/**
- * ctx: { current() → theme id, apply(id) (saves the setting), configDir,
- *        openPaths(paths), editMdStyle() }
- */
-export function openThemeWindow(ctx) {
-  const original = ctx.current();
-  let picked = original;
-  const m = modal(`
-    <h2>Theme</h2>
-    <div class="dlg-tools">
+/** The theme buttons, for a dialog's tool row or a Preferences page. */
+export const THEME_TOOLS = `
       <button class="bt" data-t="new" title="Copy the selected theme to a new file and open it">New</button>
       <button class="bt" data-t="edit" title="Open the selected theme's JSON in a tab; saving it applies the changes">Edit</button>
       <button class="bt" data-t="import" title="Add a theme .json file">Import</button>
       <button class="bt" data-t="export" title="Save a copy of the selected theme">Export</button>
       <button class="bt" data-t="folder" title="Open the themes folder">Folder</button>
-      <button class="bt" data-t="md" title="Fonts, sizes and colours of headings, quotes, code and more in Rendered mode">Markdown</button>
+      <button class="bt" data-t="md" title="Fonts, sizes and colours of headings, quotes, code and more in Rendered mode">Markdown</button>`;
+export const THEME_HELP = `
+      <p>Click a theme to try it. <b>Apply</b> keeps it; <b>Cancel</b> goes back to the one you had.</p>
+      <p><b>New</b> copies the selected theme to a new file. <b>Edit</b> opens the selected theme as JSON; saving it applies the changes. <b>Markdown</b> opens the file that sets how headings, quotes, code and more look in Rendered mode.</p>`;
+
+/**
+ * ctx: { current() → theme id, apply(id) (saves the setting), configDir,
+ *        openPaths(paths), editMdStyle() }
+ */
+export function openThemeWindow(ctx) {
+  const m = modal(`
+    <h2>Theme</h2>
+    <div class="dlg-tools th-tools">${THEME_TOOLS}
       <button class="bt" data-help>Help</button>
     </div>
-    <div class="help hint">
-      <p>Click a theme to try it. <b>Apply</b> keeps it; <b>Cancel</b> goes back to the one you had.</p>
-      <p><b>New</b> copies the selected theme to a new file. <b>Edit</b> opens the selected theme as JSON; saving it applies the changes. <b>Markdown</b> opens the file that sets how headings, quotes, code and more look in Rendered mode.</p>
-    </div>
+    <div class="help hint">${THEME_HELP}</div>
     <div class="th-list" role="listbox" tabindex="0"></div>
     <div class="modal-actions">
       <button class="bt" id="th-cancel">Cancel</button>
       <button class="bt primary" id="th-apply">Apply</button>
     </div>`, { onDismiss: () => finish(false) }); // the X, Esc and a click outside count as Cancel
   m.el.querySelector('.modal').classList.add('th-modal');
-  const list = m.el.querySelector('.th-list');
+  let done = false;
+  const finish = (apply) => {
+    if (done) return;
+    done = true;
+    m.close();
+    if (apply) ctx.apply(themes.picked());
+    else T.applyTheme(themes.original);
+  };
+  const themes = wireThemes(m.el, ctx, { commit: () => finish(true) });
+  m.el.querySelector('#th-apply').onclick = () => finish(true);
+  m.el.querySelector('#th-cancel').onclick = () => finish(false);
+  setTimeout(() => m.el.querySelector('.th-list').focus(), 0);
+}
 
-  const preview = (id) => { picked = id; T.applyTheme(id); draw(); list.focus(); };
+/**
+ * The theme list and its buttons inside `root` (the Theme window or Preferences › Theme).
+ * Clicking a theme previews it and calls onPick(id); `commit()` keeps the picked theme and
+ * closes what holds the list (before a button opens a file in a tab).
+ */
+export function wireThemes(root, ctx, { commit, onPick = () => {} }) {
+  const original = ctx.current();
+  let picked = original;
+  const list = root.querySelector('.th-list');
+
+  const preview = (id) => { picked = id; T.applyTheme(id); draw(); list.focus(); onPick(id); };
   const draw = () => {
     list.innerHTML = Object.entries(T.themes)
       .sort((a, b) => a[1].name.localeCompare(b[1].name))
@@ -52,7 +75,7 @@ export function openThemeWindow(ctx) {
   draw();
 
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (b) preview(b.dataset.id); });
-  list.addEventListener('dblclick', (e) => { if (e.target.closest('[data-id]')) finish(true); });
+  list.addEventListener('dblclick', (e) => { if (e.target.closest('[data-id]')) commit(); });
   list.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     e.preventDefault();
@@ -61,17 +84,6 @@ export function openThemeWindow(ctx) {
     if (ids[i]) preview(ids[i]);
   });
 
-  let done = false;
-  const finish = (apply) => {
-    if (done) return;
-    done = true;
-    m.close();
-    if (apply) ctx.apply(picked);
-    else T.applyTheme(original);
-  };
-  m.el.querySelector('#th-apply').onclick = () => finish(true);
-  m.el.querySelector('#th-cancel').onclick = () => finish(false);
-
   const reload = async (select) => {
     T.themeErrors.length = 0;
     await T.loadThemes(ctx.configDir);
@@ -79,8 +91,9 @@ export function openThemeWindow(ctx) {
     preview(T.themes[select] ? select : T.themes[picked] ? picked : Object.keys(T.themes)[0]);
   };
 
-  m.el.querySelector('.dlg-tools').addEventListener('click', async (e) => {
+  root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-t]');
+    if (!b || !b.closest('.th-tools')) return;
     if (!b) return;
     const t = T.themes[picked];
     switch (b.dataset.t) {
@@ -90,12 +103,12 @@ export function openThemeWindow(ctx) {
         const id = P.baseName(path).replace(/\.json$/i, '');
         await P.writeText(path, JSON.stringify({ name: id.replace(/[-_]/g, ' '), dark: t.dark, colors: t.colors }, null, 2) + '\n');
         await reload(id);
-        finish(true);
+        commit();
         await ctx.openPaths([path]);
         return;
       }
       case 'edit':
-        finish(true);
+        commit();
         await ctx.openPaths([T.themePath(picked)]);
         return;
       case 'import': {
@@ -124,9 +137,9 @@ export function openThemeWindow(ctx) {
         P.revealPath(T.themePath(picked)).catch((err) => P.showError(String(err)));
         return;
       case 'md':
-        finish(true);
+        commit();
         await ctx.editMdStyle();
     }
   });
-  setTimeout(() => list.focus(), 0);
+  return { original, picked: () => picked };
 }

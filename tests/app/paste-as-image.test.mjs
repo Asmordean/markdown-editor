@@ -10,7 +10,7 @@ for (const d of [vault, conf, outside]) mkdirSync(d, { recursive: true });
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 writeFileSync(outside + '/far away.png', Buffer.from(png, 'base64'));
 const choices = { [vault + '/old.md']: { web: true }, [vault + '/sub/b.md']: { web: false, outside: true }, [outside + '/x.md']: { outside: false } };
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, remoteImages: 'ask', pictureChoices: choices, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: 'ask', pictureChoices: choices, templatePlacesAsked: { [vault]: true } }));
 for (const n of ['a', 'b', 'c']) writeFileSync(`${vault}/${n}.md`, `# ${n}\n\n`);
 const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });
 const until = async (f, what, ms = 15000) => { const end = Date.now() + ms; let last; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw Error('timeout: ' + what + ' ' + (last?.message ?? '')); await new Promise((r) => setTimeout(r, 50)); } };
@@ -57,8 +57,8 @@ try {
   // Preferences › Pictures, like a browser's site data
   await ev(`void window.forgePad.run('settings.prefs')`);
   await until(() => ev(`return !!document.getElementById('manage-pictures')`), 'prefs');
-  const head = await ev(`const s=document.getElementById('pic-history').closest('section');return {h:s.querySelector('h3').textContent,t:document.getElementById('pic-history').textContent,b:[...s.querySelectorAll('.sd-buttons .bt')].map(b=>b.textContent)}`);
-  ok('Preferences has a Pictures section with the count, Clear… and Manage…', head.h === 'Pictures' && head.t === 'Your answers about pictures are kept for 5 notes.' && head.b.join() === 'Clear…,Manage…', head);
+  const head = await ev(`const s=document.getElementById('manage-pictures').closest('section');return {h:s.querySelector('h3').textContent,t:document.getElementById('manage-pictures').closest('.fld').firstElementChild.textContent,b:[...s.querySelectorAll('.sd-buttons .bt')].map(b=>b.textContent)}`);
+  ok('Preferences has a Pictures page with Permission cache: Clear… and Manage…', head.h === 'Pictures' && head.t === 'Permission cache' && head.b.join() === 'Clear…,Manage…', head);
   await ev(`document.getElementById('manage-pictures').click()`);
   await until(() => ev(`return !!document.querySelector('.pm-rows')`), 'manage');
   const rows = () => ev(`return [...document.querySelectorAll('.pm-rows .pm-row')].map(r=>[...r.children].map(c=>c.textContent).join('|'))`);
@@ -80,14 +80,14 @@ try {
   await ev(`document.getElementById('manage-pictures').click()`); await until(() => ev(`return !!document.querySelector('.pm-rows')`), 'manage');
   await click((await rows()).findIndex((t) => t.startsWith('a.md|'))); await ev(`document.getElementById('pm-remove').click()`); await ev(`document.getElementById('pm-save').click()`); await sleep(200);
   ok('Save changes keeps the removal', !((vault + '/a.md') in (await got())) && Object.keys(await got()).length === 4, await got());
-  ok('and the count follows', (await ev(`return document.getElementById('pic-history').textContent`)) === 'Your answers about pictures are kept for 4 notes.');
+  ok('Clear… stays available', !(await ev(`return document.getElementById('forget-pictures').disabled`)));
   await ev(`document.getElementById('manage-pictures').click()`); await until(() => ev(`return !!document.querySelector('.pm-rows')`), 'manage');
   await click(1);
   writeFileSync(S + '/pic-manage.png', Buffer.from(await call('GET', `/session/${sid}/screenshot`), 'base64'));
   await ev(`document.getElementById('pm-remove-all').click()`);
   ok('Remove all empties the list', (await ev(`return document.querySelector('.pm-empty')?.textContent`)) === 'No note has an answer about pictures.');
   await ev(`document.getElementById('pm-save').click()`); await sleep(200);
-  ok('saved: no answers, Clear… greyed out', JSON.stringify(await got()) === '{}' && (await ev(`return document.getElementById('forget-pictures').disabled && document.getElementById('pic-history').textContent`)) === 'No note has an answer about pictures yet.');
+  ok('saved: no answers, Clear… greyed out', JSON.stringify(await got()) === '{}' && (await ev(`return document.getElementById('forget-pictures').disabled`)) === true);
 } catch (e) { fails++; console.log('FAIL', e.message); }
 finally { if (sid) await call('DELETE', `/session/${sid}`).catch(() => {}); const gone = new Promise((r) => drv.once('exit', r)); drv.kill(); await gone; }
 process.exit(fails ? 1 : 0);

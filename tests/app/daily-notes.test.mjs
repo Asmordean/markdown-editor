@@ -8,7 +8,7 @@ for (const d of [vault, conf, outside, T, vault + '/Journal']) mkdirSync(d, { re
 const p2 = (n) => String(n).padStart(2, '0'), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return { y: String(d.getFullYear()), m: p2(d.getMonth() + 1), name: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}` }; };
 const at = (d) => `${vault}/Journal/${d.y}/${d.m}/${d.name}.md`, today = day(0), tomorrow = day(1), yesterday = day(-1);
 // the owner's situation: the setting still says Daily, the folder was renamed, the template has no settings block
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', templatesSetup: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', templatesSetup: { [vault]: true } }));
 writeFileSync(T + '/Daily note.md', '# {{date:dddd, MMMM D, YYYY}}\n\n[[{{yesterday}}]] [[{{tomorrow}}]]\n\n- {{cursor}}\n');
 writeFileSync(T + '/Client note.md', '# {{title}}\r\nmy own client text\r\n');
 writeFileSync(T + '/Mine.md', 'custom\n');
@@ -89,7 +89,10 @@ try {
   await pick(); await name('Budget'); await onTab(mt, 'meeting'); ok('other templates use their folder and name, and keep other properties', read(mt) === '---\ntags: work\n---\n# Budget\n', read(mt));
 
   await run('settings.prefs'); await until(async () => /Preferences/.test(await dialog()), 'preferences'); ok('folder and name are gone from Preferences', !(await ev(`return !!document.querySelector('[data-k=dailyFolder],[data-k=dailyFormat]')`)));
-  await ev(`document.querySelector('[data-act=editDaily]').click()`); await onTab(daily, 'template from preferences'); ok('Edit… opens the daily template', true);
+  await until(() => ev(`return document.querySelectorAll('.pf-page[data-page=templates] .tp-list .th-item').length > 0`), 'templates listed');
+  const tp = await ev(`return {daily:document.querySelector('[data-k=dailyTemplate]')?.value,list:[...document.querySelectorAll('.pf-page[data-page=templates] .tp-list .th-item')].map(e=>e.textContent).join('|')}`);
+  ok('Preferences › Templates lists the templates, with the daily note template below', !!tp.daily && tp.list.includes(tp.daily), tp);
+  await ev(`document.getElementById('pref-cancel').click()`);
   await ev(`window.forgePad.settings.vault`); console.log('files made:', tree(vault).map((f) => f.slice(vault.length + 1)).filter((f) => !f.startsWith('.temp/')).join(', '));
 } catch (e) { fails++; console.log('FAIL', e.message); }
 finally { if (sid) await call('DELETE', `/session/${sid}`).catch(() => {}); const gone = new Promise(r => drv.once('exit', r)); drv.kill(); await gone; }

@@ -4,7 +4,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 mkdirSync(vault); mkdirSync(conf, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false }));
 const card = (id, x, y) => ({ id, type: 'text', text: 'Card ' + id, x, y, width: 200, height: 120 });
 writeFileSync(vault + '/board.canvas', JSON.stringify({ nodes: [card('a', 0, 0), card('b', 500, 0), card('c', 500, 320), card('d', 0, 320)], edges: [
   { id: 'e1', fromNode: 'a', fromSide: 'right', toNode: 'b', toSide: 'left' }, { id: 'e2', fromNode: 'd', toNode: 'c', color: '4' }] }));

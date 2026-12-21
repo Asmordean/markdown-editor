@@ -24,7 +24,7 @@ import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
 import { findUpdate } from './updater.js';
-import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer } from './backup.js';
+import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, wireBackupSettings } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
@@ -42,7 +42,7 @@ import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
 import { openThemeWindow } from './themepicker.js';
-import { printDocument, standaloneHtml } from './print.js';
+import { printDocument, standaloneHtml, setPrintOptions } from './print.js';
 
 const $ = (id) => document.getElementById(id);
 const appEl = $('app');
@@ -52,11 +52,12 @@ const appEl = $('app');
 // Saved to settings.json in the app config folder.
 const settings = {
   theme: 'dark', wrap: false, whitespace: false, minimap: true, side: true, sideTab: 'outline',
-  zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
+  zoom: 100, vault: null, defaultMode: 'rendered', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
-  uiFont: '', editorFont: '', proseFont: '',
+  uiFont: '', editorFont: '', proseFont: '', uiSize: 9.75, lineGap: 6, sideGap: 2.25, recentLimit: 10,
+  printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
+  focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -512,9 +513,14 @@ let emojiMenu = false; // what the right-click menu was last told
 function applySettings() {
   T.applyTheme(settings.theme);
   const root = document.documentElement.style;
-  root.setProperty('--ed-lh', String(settings.lineSpacing));
-  root.setProperty('--rd-lh', String(+(settings.lineSpacing + 0.1).toFixed(2)));
-  root.setProperty('--side-pad', settings.sideSpacing + 'px');
+  // Spacing in pt is added between the lines (it grows with the zoom, like the text).
+  const gap = (settings.lineGap * 4 / 3 * settings.zoom / 100).toFixed(2) + 'px';
+  root.setProperty('--ed-lh', `calc(1em + ${gap})`);
+  root.setProperty('--rd-lh', `calc(1.1em + ${gap})`);
+  root.setProperty('--side-pad', (settings.sideGap * 4 / 3).toFixed(2) + 'px');
+  // Interface text size in pt: 9.75 pt (13 px) is the size the interface was drawn for.
+  root.setProperty('--ui-zoom', String(+(settings.uiSize / 9.75).toFixed(4)));
+  setPrintOptions({ paper: settings.printPaper, margin: settings.printMargin, size: settings.printSize });
   root.setProperty('--ed-size', (14 * settings.zoom / 100).toFixed(2) + 'px');
   root.setProperty('--rd-size', (settings.rdSize * settings.zoom / 100).toFixed(2) + 'px');
   root.setProperty('--rd-width', settings.rdFill ? '100%' : settings.rdWidth + 'px');
@@ -542,7 +548,8 @@ function setSetting(k, v) {
   applySettings();
   if (k === 'remoteImages' || k === 'pictureChoices') redrawPictures();
   if (k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
-  if (k === 'lineSpacing') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
+  if (k === 'lineGap' || k === 'uiSize') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
+  if (k === 'recentLimit') settings.recent = settings.recent.slice(0, Math.max(0, v | 0));
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
 }
@@ -772,7 +779,7 @@ const menus = {
     ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save as Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
-    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], '-',
+    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], ['Remote Vault…', 'file.browseServer', ''], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['Compare with another file…', 'file.compareWith', ''], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
     ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
@@ -986,7 +993,7 @@ function openFileItems() {
 
 function addRecent(path) {
   if (!path || (settings.vault && P.inside(path, S.tempDir(settings.vault)))) return;
-  settings.recent = [path, ...settings.recent.filter((p) => !samePath(p, path))].slice(0, 15);
+  settings.recent = [path, ...settings.recent.filter((p) => !samePath(p, path))].slice(0, Math.max(0, settings.recentLimit | 0));
   scheduleSettings();
 }
 
@@ -1782,6 +1789,10 @@ async function loadSettings() {
   if (!['always', 'ask', 'deny'].includes(settings.remoteImages)) settings.remoteImages = 'ask';
   if (!settings.pictureChoices || typeof settings.pictureChoices !== 'object') settings.pictureChoices = {};
   delete settings.minimapWarn; // a 1.5 preview had a warning for long notes; the minimap no longer needs it
+  // Before 1.6 line spacing was a multiple of the 14 px editor text and the side panel's in px; now both are in pt.
+  if (typeof settings.lineSpacing === 'number') { settings.lineGap = Math.round((settings.lineSpacing - 1) * 14 * 0.75 * 2) / 2; delete settings.lineSpacing; }
+  if (typeof settings.sideSpacing === 'number') { settings.sideGap = Math.round(settings.sideSpacing * 0.75 * 4) / 4; delete settings.sideSpacing; }
+  settings.recent = settings.recent.slice(0, Math.max(0, settings.recentLimit | 0));
 }
 
 // ---------------------------------------------------------------- hot exit session (in $vault/.temp)
@@ -2119,15 +2130,15 @@ async function openVersion(t, v) {
 
 const syncActive = () => !!(settings.backup?.enabled && settings.backup?.host && settings.backup?.user && settings.backup?.keyPath);
 
-function showThemeWindow() {
-  openThemeWindow({
-    current: () => settings.theme,
-    apply: (id) => setSetting('theme', id),
-    configDir,
-    openPaths,
-    editMdStyle
-  });
-}
+const themeCtx = () => ({
+  current: () => settings.theme,
+  apply: (id) => setSetting('theme', id),
+  configDir,
+  openPaths,
+  editMdStyle
+});
+
+function showThemeWindow() { openThemeWindow(themeCtx()); }
 
 function showPreferences() {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
@@ -2143,7 +2154,12 @@ function showPreferences() {
     pictureChoices: () => ({ ...settings.pictureChoices }),
     setPictureChoices: (all) => setSetting('pictureChoices', all),
     vault: () => (settings.vault || '').replace(/\\/g, '/').replace(/\/$/, ''),
-    backupSettings: openBackupSettings
+    backupSettings: openBackupSettings,
+    backupHtml: backupSettingsHtml,
+    wireBackup: wireBackupSettings,
+    themeCtx,
+    previewTheme: (id) => T.applyTheme(id),
+    version: () => __APP_VERSION__
   });
 }
 

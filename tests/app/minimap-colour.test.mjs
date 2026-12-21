@@ -6,7 +6,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf, conf + '/themes']) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, templatesSetup: { [vault]: true }, theme: 'old' }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, templatesSetup: { [vault]: true }, theme: 'old' }));
 // a theme file from before minimapPosition, with its own muted colour
 writeFileSync(conf + '/themes/old.json', JSON.stringify({ name: 'Old', dark: true, colors: { background: '#101010', muted: '#aa5500' } }));
 const lines = (n) => Array.from({ length: n }, (_, i) => 'line ' + (i + 1)).join('\n');

@@ -8,7 +8,7 @@ for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const web = createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'image/png' }); r.end(png); });
 await new Promise((r) => web.listen(0, '127.0.0.1', r));
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
 writeFileSync(vault + '/here.png', png);
 const a = vault + '/missing.md', b = vault + '/web.md', c = vault + '/good.md';
 const A = '# Missing\n\ntext\n\n![my cat](gone.png)\n\nafter\n', B = `# Web\n\ntext\n\n![chart](http://127.0.0.1:${web.address().port}/x.png)\n\nafter\n`, C = '# Good\n\ntext\n\n![ok](here.png)\n\nafter\n';

@@ -458,3 +458,16 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .pf-actions .pf-gap { flex: 1; }
 .pf-actions .bt { min-width: 78px; text-align: center; }
 @media (max-width: 760px) { .pf-side { width: 170px; } .pf-pane .fld { grid-template-columns: 1fr; } .pf-pane .fld > span:first-child { text-align: left; } .pf-pane .chk { margin-left: 0; } }
+
+/* Preferences › Appearance › Size: the interface text (menus, toolbar, side panel, tabs, status bar)
+   is drawn for 13 px and scaled from there. */
+.menubar, .toolbar, .side > *, .tabs-wrap, .banner, .status { zoom: var(--ui-zoom, 1); }
+/* Preferences: sub-pages, units, embedded theme / template lists */
+.pf-cat.sub { padding-left: 30px; font-size: 13px; }
+.pf-pane .unit { color: var(--mu); margin-left: 4px; }
+.pf-pane .fld .inline input[type=number] { width: 84px; }
+.pf-pane .row.th-tools, .pf-pane .row.tp-tools, .pf-pane .row.bk-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pf-pane .th-list { max-height: none; min-height: 200px; }
+.pf-pane .pf-daily { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--bd); }
+.pf-version { font-weight: 600; }
+.pf-backup > .prefs { padding: 0; }

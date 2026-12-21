@@ -70,11 +70,12 @@ editors I use into a single application without going too far overboard.
   the Vault title to move them to the top level. Files dropped from your file manager onto
   the Vault panel are copied into that folder (and remember where they came from).
 - **Preferences** (`Ctrl+,`), laid out like KDE's settings windows: a search box and the
-  categories (Appearance, Rendered Markdown, Pictures, Notes, Writing, Vault, Remote Vault Sync,
-  Updates) on the left, the page with its tabs on the right, and OK / Apply / Cancel. Changes
-  wait for Apply or OK. Fonts (interface, code, rendered text), rendered text size and maximum
-  width (480 px up to the full window), spell check for prose (code is skipped), default view
-  mode, vault folder and version history.
+  categories (Appearance with its Theme page, Markdown, Pictures, Templates, Writing, Printing,
+  Vault with a Remote Vault tab, Updates) on the left, the page on the right, and
+  OK / Apply / Cancel. Changes wait for Apply or OK. Interface font and size, line spacing and
+  left panel spacing in points, recent file limit, Markdown text font, size and maximum width,
+  default display mode (Rendered or Source), automatic spell check and dictionary, paper size,
+  margins and text size for printing, vault folder and version history.
 - **Recent files** and **Open files** lists under the File menu.
 - **Print and PDF** (`Ctrl+P`, `Ctrl+Shift+E`): prints a clean, light-themed render of
   the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to
@@ -158,7 +159,7 @@ editors I use into a single application without going too far overboard.
 - **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
   `Journal/2026/12/2026-12-19.md`, creating it and its folders from the *Daily note* template. A
   link to a day without a note, such as tomorrow, makes that day's note the same way. Notes from
-  before the year folders are still found. The template is chosen in Preferences › Notes.
+  before the year folders are still found. The template is chosen in Preferences › Templates.
 - **Where a template's notes go**: start any template with these lines. They take the same
   fill-ins, stay out of the note, and are checked as you edit; a template with a mistake in them
   isn't saved. Notes can only go inside the vault.
@@ -208,7 +209,7 @@ editors I use into a single application without going too far overboard.
   drawing shows under it while you type, and keeps the last good one while the source has a mistake.
 - **Paste with formatting**: in a Markdown note, text pasted from a web page, Word or Google Docs
   becomes Markdown (headings, bold, italic, links, lists, quotes, code, tables), and spreadsheet
-  cells become a table. `Ctrl+Shift+V` pastes plain text; Preferences › Writing turns it off.
+  cells become a table. `Ctrl+Shift+V` pastes plain text; Preferences › Markdown turns it off.
 - **Code blocks** in Rendered mode have a header: click the language to pick another (type to filter),
   and Copy puts the code on the clipboard without the fences.
 - **Export as Word (.docx)** (File menu): headings, lists, task boxes, tables, links, code,
@@ -225,7 +226,7 @@ editors I use into a single application without going too far overboard.
 
 ## Vault sync (SFTP)
 
-**Settings › Remote Vault Sync…** keeps the vault in step with a folder on your
+**Preferences › Vault › Remote Vault** (or Settings › Remote Vault Sync…) keeps the vault in step with a folder on your
 own server over SSH, so every computer you use sees the same files. Any machine running
 OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 
@@ -241,7 +242,7 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
   changes banner if you have unsaved edits); changed on both, **both copies are kept**, the
   server's as `name (from LAPTOP, 2026-12-17 21-40).md`. Nothing is overwritten.
 - **Deletes** go to the server's trash (`.forgepad-sync/trash`) and to the other computers'
-  Recycle Bin / Trash. Server files (in Remote Vault Sync) shows the server's files and its trash, opens a
+  Recycle Bin / Trash. **File › Remote Vault…** shows the server's files and its trash, opens a
   read-only copy, or restores a file.
 - **Two computers open at once** is fine: a short lock stops them syncing at the same moment
   (it expires by itself if a computer dies mid-sync), and the status bar says

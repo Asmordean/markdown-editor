@@ -8,7 +8,7 @@ for (const d of [vault, conf, outside, T, vault + '/Journal']) mkdirSync(d, { re
 const p2 = (n) => String(n).padStart(2, '0'), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return { y: String(d.getFullYear()), m: p2(d.getMonth() + 1), name: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}` }; };
 const at = (d) => `${vault}/Journal/${d.y}/${d.m}/${d.name}.md`, today = day(0), tomorrow = day(1), yesterday = day(-1);
 // the owner's situation: the setting still says Daily, the folder was renamed, the template has no settings block
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', templatesSetup: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, dailyFolder: 'Daily', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', templatesSetup: { [vault]: true } }));
 writeFileSync(T + '/Daily note.md', '# {{date:dddd, MMMM D, YYYY}}\n\n[[{{yesterday}}]] [[{{tomorrow}}]]\n\n- {{cursor}}\n');
 writeFileSync(T + '/Meeting.md', '---\nfolder: Meetings/{{date:YYYY}}\nfilename: {{date:YYYY-MM-DD}} {{title}}\ntags: work\n---\n# {{title}}\n');
 writeFileSync(`${vault}/Journal/${yesterday.name}.md`, '# old flat note\n');

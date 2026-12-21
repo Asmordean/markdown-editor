@@ -304,23 +304,21 @@ export async function backupOnExit(seconds = 30) {
 
 // ---------------------------------------------------------------- settings dialog
 
-export function openBackupSettings() {
+/** The Remote Vault Sync settings: { tools, help, body } HTML, for its window or Preferences › Vault. */
+export function backupSettingsHtml() {
   const b = cfg();
   const sched = SCHEDULES.map(([v, t]) => `<option value="${v}"${b.schedule === v ? ' selected' : ''}>${t}</option>`).join('');
   const keyHint = P.isWindows ? 'C:\\Users\\you\\.ssh\\id_ed25519' : '~/.ssh/id_ed25519';
   const store = P.isWindows ? 'Windows Credential Manager' : 'the system keyring (Secret Service)';
-  const m = modal(`
-    <h2>Remote Vault Sync</h2>
-    <div class="dlg-tools">
+  return {
+    tools: `
       <button class="bt" id="bk-now">Sync now</button>
       <button class="bt" id="bk-test" title="Check that ForgePad can reach the server">Test</button>
-      <button class="bt" id="bk-browse-srv" title="See, open and restore the files on the server">Server files</button>
       <button class="bt" id="bk-restore" title="Download the whole vault into a folder">Restore</button>
       <button class="bt" id="bk-full" title="Compare every file by content, not just the ones that look changed">Check all</button>
-      <button class="bt" data-help>Help</button>
-    </div>
-    <p class="hint help">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>
-    <div class="prefs">
+    `,
+    help: `<p class="hint help">Keeps your vault in step with a folder on your own server over SSH, so every computer you use sees the same files. Only changes are sent. A file changed on two computers is kept twice, never overwritten.</p>`,
+    body: `<div class="prefs">
       <label class="chk"><input type="checkbox" data-b="enabled"${b.enabled ? ' checked' : ''}> Sync the vault automatically</label>
       <section>
         <h3>Server</h3>
@@ -348,15 +346,35 @@ export function openBackupSettings() {
         <label class="chk"><input type="checkbox" data-b="includeHistory"${b.includeHistory ? ' checked' : ''}> <span>Include version history (<code>.versionhistory</code>)</span></label>
         <p class="hint help" data-about="Unsaved drafts">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
         <label class="fld"><span>Leave out (one per line; * and ? work, a name matches files and folders anywhere)</span><textarea data-b="exclude" rows="4" spellcheck="false">${esc(b.exclude.join('\n'))}</textarea></label>
-        <p class="hint help" data-about="Deleted files">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Server files.</p>
+        <p class="hint help" data-about="Deleted files">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with File › Remote Vault….</p>
       </section>
       <p class="hint" id="bk-last"></p>
+    </div>`
+  };
+}
+
+export function openBackupSettings() {
+  const h = backupSettingsHtml();
+  const m = modal(`
+    <h2>Remote Vault Sync</h2>
+    <div class="dlg-tools bk-tools">${h.tools}
+      <button class="bt" data-help>Help</button>
     </div>
+    ${h.help}
+    ${h.body}
     <div class="modal-actions">
       <button class="bt primary" id="bk-done">Done</button>
     </div>`);
-  const $ = (s) => m.el.querySelector(s);
-  const busy = (on) => m.el.querySelectorAll('.dlg-tools .bt, .modal-actions .bt').forEach((x) => { x.disabled = on; });
+  wireBackupSettings(m.el);
+  m.el.querySelector('#bk-done').onclick = m.close;
+}
+
+/** Makes the Remote Vault Sync settings inside `root` work. Changes are saved as they're made. */
+export function wireBackupSettings(root) {
+  const b = cfg();
+
+  const $ = (s) => root.querySelector(s);
+  const busy = (on) => root.querySelectorAll('.bk-tools .bt, #bk-done').forEach((x) => { x.disabled = on; });
   const showLast = () => {
     const l = cfg().last;
     $('#bk-last').textContent = l ? `Last sync ${new Date(l.time).toLocaleString()}: ${l.ok ? '' : 'failed. '}${friendly(l.msg || '')}` : '';
@@ -383,7 +401,7 @@ export function openBackupSettings() {
     P.hasPassphrase(wire()).then((has) => { b.savePass = has; $('#bk-savepass').checked = has; }).catch(() => {});
   };
 
-  m.el.querySelectorAll('[data-b]').forEach((inp) => {
+  root.querySelectorAll('[data-b]').forEach((inp) => {
     const k = inp.dataset.b;
     const ev = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';
     inp.addEventListener(ev, () => {
@@ -433,10 +451,8 @@ export function openBackupSettings() {
     busy(false);
   };
   $('#bk-now').onclick = () => go(false);
-  $('#bk-browse-srv').onclick = () => { if (configured()) browseServer(); else P.showInfo('Fill in the server, user name and key file first.'); };
   $('#bk-restore').onclick = () => { if (configured()) restoreAll(); else P.showInfo('Fill in the server, user name and key file first.'); };
   $('#bk-full').onclick = () => go(true);
-  $('#bk-done').onclick = m.close;
   if (configured()) P.hasPassphrase(wire()).then((has) => { b.savePass = has; $('#bk-savepass').checked = has; ctx.saveSettings(); }).catch(() => {});
 }
 

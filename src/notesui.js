@@ -339,47 +339,62 @@ async function importTemplates() {
 }
 
 /** Settings › Templates…: the installed templates. A click opens one to edit. */
-export async function openTemplatesWindow() {
-  if (!ctx.settings.vault) { P.showError('Templates are kept in the vault. Choose a vault in Preferences first.'); return; }
-  let list = await listTemplates();
-  let action = ''; // 'rename' or 'delete' while waiting for a template to be picked
-  const m = modal(`
-    <h2>Templates</h2>
-    <div class="dlg-tools">
+/** The template buttons, help, first-use offer and list: for the Templates window or Preferences. */
+export const TEMPLATE_TOOLS = `
       <button class="bt" data-t="new" title="Create an empty template and open it">New</button>
       <button class="bt" data-t="import" title="Add Markdown, text or canvas files as templates">Import</button>
       <button class="bt" data-t="rename" title="Then click the template to rename">Rename</button>
-      <button class="bt" data-t="delete" title="Then click the template to move to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}">Delete</button>
-      <button class="bt" data-help>Help</button>
-    </div>
-    <div class="help hint">
+      <button class="bt" data-t="delete" title="Then click the template to move to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}">Delete</button>`;
+export const TEMPLATE_HELP = `
       <p>Click a template to edit it. Use one with File › New Note from Template… or Edit › Insert Template…. File › Save as Template… turns the current tab into one.</p>
       <p>These are filled in when a template is used: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>. <code>{{cursor}}</code> is where the caret goes.</p>
       <p>To choose where new notes go, start the template with these lines. They aren't copied into the note. Folders are inside the vault and are made when needed.</p>
       <p><code>---</code><br><code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code><br><code>filename: {{date:YYYY-MM-DD}}</code><br><code>---</code></p>
-      <p>Templates are kept in the vault's hidden <code>${TEMPLATE_DIR}</code> folder.</p>
-    </div>
+      <p>Templates are kept in the vault's hidden <code>${TEMPLATE_DIR}</code> folder.</p>`;
+export const TEMPLATE_BODY = `
     <p class="tp-note" role="status" hidden></p>
     <div class="tp-setup" hidden>
       <p>Would you like to start with some ready-made templates?</p>
       <p class="hint">Daily note, Meeting and Client note. You can change or delete them at any time.</p>
       <div class="row"><button class="bt primary" data-t="defaults">Add defaults</button><button class="bt" data-t="none">Start empty</button></div>
     </div>
-    <div class="th-list tp-list"></div>`);
-  const $ = (q) => m.el.querySelector(q);
-  $('.modal').classList.add('th-modal');
+    <div class="th-list tp-list"></div>`;
+
+export async function openTemplatesWindow() {
+  if (!ctx.settings.vault) { P.showError('Templates are kept in the vault. Choose a vault in Preferences first.'); return; }
+  const m = modal(`
+    <h2>Templates</h2>
+    <div class="dlg-tools tp-tools">${TEMPLATE_TOOLS}
+      <button class="bt" data-help>Help</button>
+    </div>
+    <div class="help hint">${TEMPLATE_HELP}</div>
+    ${TEMPLATE_BODY}`);
+  m.el.querySelector('.modal').classList.add('th-modal');
+  await wireTemplates(m.el, m.el.querySelector('.modal'), { close: m.close });
+  setTimeout(() => (m.el.querySelector('.tp-setup:not([hidden]) .primary') || m.el.querySelector('[data-p]') || m.el.querySelector('[data-t=new]')).focus(), 0);
+}
+
+/**
+ * The template list and its buttons inside `root`. `close()` closes what holds it before a
+ * template opens in a tab; Esc on `keys` stops a Rename or Delete that waits for a click.
+ */
+export async function wireTemplates(root, keys, { close }) {
+  let list = await listTemplates();
+  let action = ''; // 'rename' or 'delete' while waiting for a template to be picked
+  const $ = (q) => root.querySelector(q);
+  const tools = $('.tp-tools');
   const box = $('.tp-list');
   const kind = (f) => /\.canvas$/i.test(f) ? 'Canvas' : /\.txt$/i.test(f) ? 'Text' : 'Markdown';
   const draw = () => {
     const setup = !list.length && !ctx.settings.templatesSetup?.[ctx.settings.vault];
     $('.tp-setup').hidden = !setup;
-    $('.dlg-tools').hidden = box.hidden = setup;
+    tools.hidden = box.hidden = setup;
     if (!list.length) action = '';
     box.innerHTML = list.length
       ? list.map((t) => `<button class="th-item" data-p="${esc(t.path)}"><span class="th-name">${esc(t.name)}</span><span class="th-kind">${kind(t.file)}</span></button>`).join('')
       : '<div class="tp-empty"><p class="hint">No templates yet. Use <b>New</b> or <b>Import</b>, or start with the ready-made ones.</p><button class="bt" data-t="defaults">Add defaults</button></div>';
     for (const k of ['rename', 'delete']) {
-      const b = $(`[data-t=${k}]`);
+      const b = tools.querySelector(`[data-t=${k}]`);
       b.disabled = !list.length;
       b.setAttribute('aria-pressed', String(action === k));
     }
@@ -387,8 +402,7 @@ export async function openTemplatesWindow() {
     $('.tp-note').textContent = action ? `Click the template to ${action}, or press Esc to cancel.` : '';
   };
   const reload = async () => { action = ''; list = await listTemplates(); draw(); };
-  const open = async (path) => { m.close(); await ctx.openPaths([path]); };
-
+  const open = async (path) => { close(); await ctx.openPaths([path]); };
   const create = async () => {
     const name = await askTemplateName('New template', 'My template', 'Create', '.md');
     if (!name) return;
@@ -412,7 +426,8 @@ export async function openTemplatesWindow() {
     if (await P.confirm(`Move the template “${t.name}” to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}?`, 'Delete')) await P.trashPath(t.path);
   };
 
-  m.el.addEventListener('click', async (e) => {
+  root.addEventListener('click', async (e) => {
+    if (!e.target.closest('.tp-tools, .tp-list, .tp-setup')) return;
     const item = list.find((t) => t.path === e.target.closest('[data-p]')?.dataset.p);
     const t = e.target.closest('[data-t]')?.dataset.t;
     try {
@@ -427,7 +442,7 @@ export async function openTemplatesWindow() {
       else if (t === 'none') { setupDone(); draw(); }
     } catch (err) { P.showError(String(err)); }
   });
-  $('.modal').addEventListener('keydown', (e) => {
+  keys.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && action) { e.stopPropagation(); action = ''; draw(); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const items = [...box.querySelectorAll('[data-p]')];
@@ -437,7 +452,6 @@ export async function openTemplatesWindow() {
     items[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
   });
   draw();
-  setTimeout(() => ($('.tp-setup:not([hidden]) .primary') || $('[data-p]') || $('[data-t=new]')).focus(), 0);
 }
 
 function pickTemplate(list, placeholder) {

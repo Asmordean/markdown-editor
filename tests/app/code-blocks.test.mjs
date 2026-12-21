@@ -5,7 +5,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
 const f = vault + '/code.md';
 const T0 = '# Code\n\ntext\n\n```bash\necho "hi"\nls -la\n```\n\n1. Step one\n\n   ```python\n   print(1)\n   ```\n\nMath $E = mc^2$ inline.\n\n$$\nx^2 + y^2\n$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n\nend\n';
 writeFileSync(f, T0);

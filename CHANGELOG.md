@@ -2,9 +2,33 @@
 
 Changes to ForgePad, newest first. Work in progress is listed under **Unreleased**.
 
-## Unreleased (1.5.x)
+## Unreleased
 
 Nothing yet.
+
+## 1.7.0 (2026-12-21)
+
+### Changed
+
+- **Preferences, second round.** Categories are now Appearance (with a **Theme** page under
+  it), Markdown, Pictures, Templates, Writing, Printing, Vault and Updates.
+  - Appearance: interface **Size** (pt; scales the menus, toolbar, side panel, tabs and status
+    bar), **Spacing** (pt between lines, replaces Text line spacing), **Left panel spacing**
+    (pt, replaces Outline and Vault spacing), **Recent file limit** (default 10), plus the
+    Stay rendered and Highlight-after-link check boxes. Old spacing settings are converted.
+  - Theme: the theme list and its New / Edit / Import / Export / Folder / Markdown buttons.
+    Picking one previews it; Cancel, Esc or the X put the old one back.
+  - Markdown (was Rendered Markdown, no tabs): **Default Markdown display mode** (Rendered or
+    Source; new notes now open Rendered by default), text size in pt, maximum line width as a
+    number box, full width, and pasting as Markdown.
+  - Pictures: "Answers kept" is now **Permission cache**, without the count message.
+  - Templates (was Notes): the template list and buttons, with the daily note template below.
+  - Writing: **Automatic spell check** and **Dictionary**.
+  - Printing (new): paper size, margins and text size, used by Print and Export as PDF.
+  - Vault: the folder and version history together, and a **Remote Vault** tab with all the
+    sync settings. The Remote Vault Sync category is gone.
+  - Updates shows the current version first.
+- The server's files moved from the sync settings' Server files button to **File › Remote Vault…**.
 
 ## 1.6.0 (2026-12-21)
 

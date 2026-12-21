@@ -1,6 +1,8 @@
 // Preferences dialog and the first-run "choose your vault" dialog.
 import * as P from './platform.js';
 import { frameDialog } from './dialog.js';
+import { THEME_TOOLS, THEME_HELP, wireThemes } from './themepicker.js';
+import { TEMPLATE_TOOLS, TEMPLATE_HELP, TEMPLATE_BODY, wireTemplates } from './notesui.js';
 
 const FONT_SUGGESTIONS = [
   'Inter', 'Segoe UI', 'Noto Sans', 'Ubuntu', 'Cantarell', 'Arial', 'Georgia', 'Charter', 'Cambria', 'Merriweather',
@@ -68,12 +70,13 @@ export function chooseVaultFirstRun(defaultVault) {
 // Category icons (stroke icons, like the rest of the app).
 const ICONS = {
   appearance: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
-  rendered: '<path d="M4 5h16M4 10h10M4 15h16M4 20h8"/>',
+  theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/>',
+  markdown: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 15V9l2.5 3L11 9v6M15.5 9v6M13.5 13l2 2 2-2"/>',
   pictures: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 8"/>',
-  notes: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  templates: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   writing: '<path d="M4 7V5h16v2M12 5v14M9 19h6"/>',
   vault: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3.2"/><path d="M12 8.8V7M12 17v-1.8M15.2 12H17M7 12h1.8"/>',
-  sync: '<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
+  printing: '<path d="M7 9V3h10v6M7 17H4v-7h16v7h-3"/><rect x="7" y="14" width="10" height="7"/>',
   updates: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'
 };
 
@@ -89,74 +92,79 @@ let lastPage = 'appearance';
 export function openPreferences(s, themes, apply, actions, page = lastPage) {
   const fontList = `<datalist id="font-list">${FONT_SUGGESTIONS.map((f) => `<option value="${esc(f)}">`).join('')}</datalist>`;
   const sec = (title, body, shown = false) => `<section><h3${shown ? '' : ' class="sr-only"'}>${title}</h3>${body}</section>`;
+  // A number box; `pt` shows a px setting in points (px × 0.75).
+  const num = (k, { min, max, step, pt = false, unit = '' }) => {
+    const v = pt ? +(s[k] * 0.75).toFixed(2) : s[k];
+    return `<span class="inline"><input type="number" data-k="${k}"${pt ? ' data-pt' : ''} min="${min}" max="${max}" step="${step}" value="${v}">${unit ? ` <span class="unit">${unit}</span>` : ''}</span>`;
+  };
+  const sel = (k, opts) => `<select data-k="${k}">${opts.map(([v, t]) => `<option value="${v}"${(s[k] ?? '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const bk = actions.backupHtml?.() || { tools: '', help: '', body: '' };
   const PAGES = [
-    { id: 'appearance', name: 'Appearance', tabs: [
-      ['General', sec('Appearance', `
-        <label class="fld"><span>Theme</span><span class="inline"><input readonly value="${esc(themes[s.theme]?.name || s.theme)}"><button class="bt" data-act="themeWindow">Theme…</button></span></label>
-        <p class="hint help">Preview, apply, import, export and edit themes, and the Markdown appearance.</p>
+    { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
+        <label class="fld"><span>Size</span>${num('uiSize', { min: 7, max: 18, step: 0.25, unit: 'pt' })}</label>
+        <p class="hint help" data-about="Size">The size of the menus, toolbar, side panel, tabs and status bar. 9.75 pt is the usual size.</p>
         <label class="fld"><span>Code and Source mode font</span><input data-k="editorFont" list="font-list" placeholder="Default (JetBrains Mono / Cascadia Code)" value="${esc(s.editorFont)}"></label>
-        <p class="hint help" data-about="Fonts">Any font installed on your system works. Type its exact name.</p>`)],
-      ['Spacing', sec('Spacing', `
-        <label class="fld"><span>Text line spacing</span><span class="inline wide"><input type="range" min="1" max="2.4" step="0.05" data-k="lineSpacing" value="${s.lineSpacing}"><b class="val" id="ls-val">${s.lineSpacing}</b></span></label>
-        <p class="hint help">Rendered Markdown uses a little more (this value + 0.1).</p>
-        <label class="fld"><span>Outline and Vault list spacing</span><span class="inline wide"><input type="range" min="0" max="8" step="1" data-k="sideSpacing" value="${s.sideSpacing}"><b class="val" id="ss-val">${s.sideSpacing} px</b></span></label>`)]
-    ] },
-    { id: 'rendered', name: 'Rendered Markdown', tabs: [
-      ['Text', sec('Rendered Markdown', `
-        <label class="fld"><span>Text font</span><input data-k="proseFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.proseFont)}"></label>
-        <label class="fld"><span>Text size (px)</span><span class="inline"><input type="number" min="10" max="40" step="0.5" data-k="rdSize" value="${s.rdSize}"></span></label>
-        <label class="fld"><span>Maximum line width</span><span class="inline wide"><input type="range" min="480" max="2400" step="20" data-k="rdWidth" value="${s.rdWidth}"${s.rdFill ? ' disabled' : ''}><b class="val" id="w-val">${s.rdFill ? 'window width' : s.rdWidth + ' px'}</b></span></label>
-        <label class="chk"><input type="checkbox" data-k="rdFill"${s.rdFill ? ' checked' : ''}> Use the full window width</label>`)],
-      ['Behaviour', sec('Rendered Markdown behaviour', `
-        <label class="fld"><span>New Markdown tabs open in</span><select data-k="defaultMode">
-          <option value="source"${s.defaultMode === 'source' ? ' selected' : ''}>Source mode</option>
-          <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
+        <p class="hint help" data-about="Fonts">Any font installed on your system works. Type its exact name.</p>
+        <label class="fld"><span>Spacing</span>${num('lineGap', { min: 0, max: 24, step: 0.5, unit: 'pt between lines' })}</label>
+        <p class="hint help" data-about="Spacing">Space added between the lines of a note, in Source and Rendered mode.</p>
+        <label class="fld"><span>Left panel spacing</span>${num('sideGap', { min: 0, max: 12, step: 0.25, unit: 'pt' })}</label>
+        <p class="hint help" data-about="Left panel spacing">Space above and below each line of the Outline and Vault lists.</p>
+        <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
         <label class="chk"><input type="checkbox" data-k="stayRendered"${s.stayRendered !== false ? ' checked' : ''}> Stay rendered while editing</label>
         <p class="hint help">Markdown symbols show only around the caret, tables are edited cell by cell, and selected text gets a formatting toolbar. When off, the whole line you’re on shows its symbols, and clicking a table shows its Markdown.</p>
-        <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>`)]
-    ] },
-    { id: 'pictures', name: 'Pictures', tabs: [['', sec('Pictures', `
-        <label class="fld"><span>Pictures from the web</span><select data-k="remoteImages">
-          ${[['always', 'Always load them'], ['ask', 'Ask for each note'], ['deny', 'Don’t load them']]
-            .map(([v, t]) => `<option value="${v}"${s.remoteImages === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <div class="fld"><span>Answers kept</span><div class="site-data">
-          <p id="pic-history"></p>
-          <span class="sd-buttons"><button class="bt" id="forget-pictures">Clear…</button><button class="bt" id="manage-pictures">Manage…</button></span>
-        </div></div>
-        <p class="hint help" data-about="Pictures">Loading a picture from the web lets its website see that the note was opened. With “Ask”, a box where the picture would be asks once for each note and keeps your answer; pictures not loaded show as a placeholder you can click. Pictures from outside the vault are asked about the same way, because they break if those files move. Manage… shows the notes with an answer and removes them one by one; Clear… removes them all, so every note asks again.</p>`)]] },
-    { id: 'notes', name: 'Notes', tabs: [['', sec('Notes', `
-        <label class="fld"><span>Daily note template</span><span class="inline"><input data-k="dailyTemplate" class="grow" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"><button class="bt" data-act="editDaily">Edit…</button></span></label>
-        <p class="hint help" data-about="Daily notes">The calendar button on the toolbar opens today's note. The lines at the top of its template say where daily notes go, such as <code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code> and <code>filename: {{date:YYYY-MM-DD}}</code>. Codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name.</p>
-        <div class="fld"><span>Templates</span><span class="inline"><button class="bt" data-act="templates">Templates…</button></span></div>
-        <p class="hint help" data-about="Templates">Templates are kept in the vault's hidden <code>.template</code> folder: manage them in Settings › Templates…, or turn the current tab into one with File › Save as Template…. Fill-ins: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>, and <code>{{cursor}}</code> for where the caret goes.</p>`)]] },
-    { id: 'writing', name: 'Writing', tabs: [
-      ['Spelling', sec('Spelling', `
-        <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Spell check Markdown and plain text (code is skipped)</label>
-        <label class="fld"><span>Spelling language</span><select data-k="spellLang">
-          ${[['', 'System default'], ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)']]
-            .map(([v, t]) => `<option value="${v}"${(s.spellLang || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <p class="hint help">${P.isWindows
-          ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
-          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>`)],
-      ['Pasting', sec('Pasting', `
+        <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>`)]] },
+    { id: 'theme', name: 'Theme', parent: 'appearance', tabs: [['', sec('Theme', `
+        <div class="row th-tools">${THEME_TOOLS}</div>
+        <div class="hint help">${THEME_HELP}</div>
+        <div class="th-list pf-list" role="listbox" tabindex="0"></div>`)]] },
+    { id: 'markdown', name: 'Markdown', tabs: [['', sec('Markdown', `
+        <label class="fld"><span>Default Markdown display mode</span>${sel('defaultMode', [['rendered', 'Rendered'], ['source', 'Source']])}</label>
+        <p class="hint help" data-about="Default Markdown display mode">How a Markdown note looks when it opens. Ctrl+/ switches a tab between the two.</p>
+        <label class="fld"><span>Text font</span><input data-k="proseFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.proseFont)}"></label>
+        <label class="fld"><span>Text size</span>${num('rdSize', { min: 7.5, max: 30, step: 0.25, pt: true, unit: 'pt' })}</label>
+        <label class="fld"><span>Maximum line width</span>${num('rdWidth', { min: 480, max: 2400, step: 20, unit: 'px' })}</label>
+        <label class="chk"><input type="checkbox" data-k="rdFill"${s.rdFill ? ' checked' : ''}> Use the full window width</label>
         <label class="chk"><input type="checkbox" data-k="pasteMarkdown"${s.pasteMarkdown !== false ? ' checked' : ''}> Paste web pages and documents as Markdown</label>
         <p class="hint help">Headings, links, lists and tables pasted from a web page, Word or Google Docs, and cells from a spreadsheet, become Markdown. Ctrl+Shift+V always pastes plain text.</p>
         ${P.isWindows ? `<label class="chk"><input type="checkbox" data-k="emojiMenu"${s.emojiMenu ? ' checked' : ''}> Show Emoji in the right-click menu</label>
-        <p class="hint help">Windows' emoji picker. Win+. opens it either way.</p>` : ''}`)]
-    ] },
+        <p class="hint help">Windows' emoji picker. Win+. opens it either way.</p>` : ''}`)]] },
+    { id: 'pictures', name: 'Pictures', tabs: [['', sec('Pictures', `
+        <label class="fld"><span>Pictures from the web</span>${sel('remoteImages', [['always', 'Always load them'], ['ask', 'Ask for each note'], ['deny', 'Don’t load them']])}</label>
+        <div class="fld"><span>Permission cache</span><span class="inline sd-buttons"><button class="bt" id="forget-pictures">Clear…</button><button class="bt" id="manage-pictures">Manage…</button></span></div>
+        <p class="hint help" data-about="Pictures">Loading a picture from the web lets its website see that the note was opened. With “Ask”, a box where the picture would be asks once for each note and keeps your answer; pictures not loaded show as a placeholder you can click. Pictures from outside the vault are asked about the same way, because they break if those files move. Manage… shows the notes with an answer and removes them one by one; Clear… removes them all, so every note asks again.</p>`)]] },
+    { id: 'templates', name: 'Templates', tabs: [['', sec('Templates', `
+        <div class="row tp-tools">${TEMPLATE_TOOLS}</div>
+        <div class="hint help">${TEMPLATE_HELP}</div>
+        ${TEMPLATE_BODY}
+        <label class="fld pf-daily"><span>Daily note template</span><input data-k="dailyTemplate" value="${esc(s.dailyTemplate)}" placeholder="(none)" spellcheck="false"></label>
+        <p class="hint help" data-about="Daily notes">The calendar button on the toolbar opens today's note, made from this template. The lines at the top of the template say where daily notes go, such as <code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code> and <code>filename: {{date:YYYY-MM-DD}}</code>. Codes: YYYY year, MM month, DD day, dddd weekday, MMMM month name.</p>`)]] },
+    { id: 'writing', name: 'Writing', tabs: [['', sec('Writing', `
+        <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Automatic spell check</label>
+        <p class="hint help" data-about="Spell check">Checks Markdown and plain text as you type. Code is skipped.</p>
+        <label class="fld"><span>Dictionary</span>${sel('spellLang', [['', 'System default'], ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)']])}</label>
+        <p class="hint help" data-about="Dictionary">${P.isWindows
+          ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
+          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>`)]] },
+    { id: 'printing', name: 'Printing', tabs: [['', sec('Printing', `
+        <label class="fld"><span>Paper size</span>${sel('printPaper', [['letter', 'Letter (8.5 × 11 in)'], ['legal', 'Legal (8.5 × 14 in)'], ['a4', 'A4 (210 × 297 mm)'], ['a5', 'A5 (148 × 210 mm)']])}</label>
+        <label class="fld"><span>Margins</span>${sel('printMargin', [['narrow', 'Narrow (0.5 in)'], ['normal', 'Normal (0.75 in)'], ['wide', 'Wide (1 in)']])}</label>
+        <label class="fld"><span>Text size</span>${num('printSize', { min: 6, max: 24, step: 0.5, unit: 'pt' })}</label>
+        <p class="hint help" data-about="Printing">Used by File › Print and Export as PDF. The print dialog can still change the paper and margins for one print.</p>`)]] },
     { id: 'vault', name: 'Vault', tabs: [
-      ['Folder', sec('Vault', `
-        <label class="fld"><span>Vault folder</span><span class="inline"><input id="vault-path" class="grow" value="${esc(s.vault)}" readonly><button class="bt" data-act="changeVault">Change…</button></span></label>`)],
-      ['Version history', sec('Version history', `
+      ['Vault', sec('Vault', `
+        <label class="fld"><span>Vault folder</span><span class="inline wide"><input id="vault-path" class="grow" value="${esc(s.vault)}" readonly><button class="bt" data-act="changeVault">Change…</button></span></label>
         <label class="chk"><input type="checkbox" data-k="historyEnabled"${s.historyEnabled ? ' checked' : ''}> Keep a version history when saving</label>
-        <label class="fld"><span>Keep last</span><span class="inline"><input type="number" min="1" max="500" data-k="historyKeep" value="${s.historyKeep}"> versions of each file</span></label>
-        <p class="hint help" data-about="Version history">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>`)]
+        <label class="fld"><span>Keep last</span>${num('historyKeep', { min: 1, max: 500, step: 1, unit: 'versions of each file' })}</label>
+        <p class="hint help" data-about="Version history">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>`)],
+      ['Remote Vault', sec('Remote Vault', `
+        <div class="row bk-tools">${bk.tools}</div>
+        ${bk.help}
+        <div class="pf-backup">${bk.body}</div>
+        <p class="hint help" data-about="Changes">Remote Vault settings are saved as you change them. The server's files are under File › Remote Vault….</p>`)]
     ] },
-    { id: 'sync', name: 'Remote Vault Sync', tabs: [['', sec('Remote Vault Sync', `
-        <div class="fld"><span>Status</span><p class="hint">${s.backup?.enabled ? `Syncing the vault with <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Off. Keep your vault in step with your own server over SSH (SFTP), for every computer you use.'}</p></div>
-        <div class="fld"><span></span><span class="inline"><button class="bt" data-act="backupSettings">Sync…</button></span></div>`)]] },
     { id: 'updates', name: 'Updates', tabs: [['', sec('Updates', `
+        <div class="fld"><span>Version</span><p class="pf-version">ForgePad ${esc(actions.version?.() || '')}</p></div>
         <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgePad starts</label>
         <div class="fld"><span></span><span class="inline"><button class="bt" data-act="checkUpdates">Check now</button></span></div>`)]] }
   ];
@@ -176,7 +184,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
       <div class="pf-side">
         <input type="search" class="pf-search" placeholder="Search…" aria-label="Search settings">
         <div class="pf-cats" role="tablist" aria-orientation="vertical">
-          ${PAGES.map((p) => `<button class="pf-cat" role="tab" data-page="${p.id}">${icon(p.id)}<span>${p.name}</span></button>`).join('')}
+          ${PAGES.map((p) => `<button class="pf-cat${p.parent ? ' sub' : ''}" role="tab" data-page="${p.id}">${icon(p.id)}<span>${p.name}</span></button>`).join('')}
         </div>
         <p class="pf-none hint" hidden>No setting matches.</p>
       </div>
@@ -195,7 +203,8 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         </div>
       </div>
     </div>
-    ${fontList}`);
+    ${fontList}`, { onDismiss: () => onDismiss() });
+  let onDismiss = () => {};
   const $ = (q) => m.el.querySelector(q);
   const all = (q) => [...m.el.querySelectorAll(q)];
   $('.modal').classList.add('pf-modal');
@@ -255,35 +264,41 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
     pending.clear();
     dirty();
   };
-  const refreshWidth = () => {
-    $('[data-k=rdWidth]').disabled = !!val('rdFill');
-    $('#w-val').textContent = val('rdFill') ? 'window width' : val('rdWidth') + ' px';
-  };
+  const refreshWidth = () => { $('[data-k=rdWidth]').disabled = !!val('rdFill'); };
+  refreshWidth();
   all('[data-k]').forEach((inp) => {
     const k = inp.dataset.k;
-    const ev = inp.type === 'range' || inp.type === 'text' || inp.tagName === 'INPUT' && inp.type !== 'checkbox' ? 'input' : 'change';
+    const ev = inp.type === 'text' || inp.tagName === 'INPUT' && inp.type !== 'checkbox' ? 'input' : 'change';
     inp.addEventListener(ev, () => {
-      const v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || inp.type === 'range' ? Number(inp.value) : inp.value;
-      if (inp.type === 'number' && (!isFinite(v) || v <= 0)) return;
+      let v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' ? Number(inp.value) : inp.value;
+      if (inp.type === 'number') {
+        if (inp.value === '' || !isFinite(v) || v < Number(inp.min || 0) || v > Number(inp.max || Infinity)) return;
+        if (inp.hasAttribute('data-pt')) v = +(v / 0.75).toFixed(3); // shown in pt, kept in px
+      }
       pending.set(k, v);
       dirty();
-      if (k === 'lineSpacing') $('#ls-val').textContent = v;
-      if (k === 'sideSpacing') $('#ss-val').textContent = v + ' px';
-      if (k === 'rdWidth' || k === 'rdFill') refreshWidth();
+      if (k === 'rdFill') refreshWidth();
     });
   });
+  // Theme: picking one shows it straight away; it's kept with Apply / OK, and Cancel puts the old one back.
+  const themeAtOpen = s.theme;
+  wireThemes($('.pf-page[data-page=theme]'), actions.themeCtx(), {
+    commit: () => { applyAll(); m.close(); },
+    onPick: (id) => { pending.set('theme', id); dirty(); }
+  });
+  const cancel = () => { if (val('theme') !== s.theme || s.theme !== themeAtOpen) actions.previewTheme(s.theme); };
   $('#pref-apply').onclick = applyAll;
   $('#pref-done').onclick = () => { applyAll(); m.close(); };
-  $('#pref-cancel').onclick = m.close;
+  $('#pref-cancel').onclick = () => { m.close(); cancel(); };
+  onDismiss = cancel;
+
+  // ---- Templates and Remote Vault act straight away, as in their own windows
+  if (s.vault) wireTemplates($('.pf-page[data-page=templates]'), $('.pf-page[data-page=templates]'), { close: () => { applyAll(); m.close(); } });
+  else $('.pf-page[data-page=templates] .tp-list').innerHTML = '<p class="hint">Templates are kept in the vault. Choose a vault first.</p>';
+  actions.wireBackup?.($('.pf-page[data-page=vault]'));
 
   // ---- buttons that act straight away
-  const forgetLabel = () => {
-    const n = Object.keys(actions.pictureChoices()).length;
-    $('#pic-history').textContent = n
-      ? `Your answers about pictures are kept for ${n} note${n > 1 ? 's' : ''}.`
-      : 'No note has an answer about pictures yet.';
-    $('#forget-pictures').disabled = !n;
-  };
+  const forgetLabel = () => { $('#forget-pictures').disabled = !Object.keys(actions.pictureChoices()).length; };
   forgetLabel();
   $('#forget-pictures').onclick = async () => { await actions.forgetPictures(); forgetLabel(); };
   $('#manage-pictures').onclick = () => managePictures(actions, forgetLabel);

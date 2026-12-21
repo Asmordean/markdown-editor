@@ -79,12 +79,12 @@ try {
   ok('a note outside the vault shows pictures in its own folder without asking', !(await asks()).length && (await pics()).img.length === 1, [await asks(), await pics()]);
 
   const prefsOpen = async () => { await ev(`void window.forgePad.run('settings.prefs')`); await until(() => ev(`return !!document.querySelector('[data-k=remoteImages]')`), 'prefs'); };
-  const history = () => ev(`return {text:document.getElementById('pic-history').textContent,off:document.getElementById('forget-pictures').disabled,label:document.getElementById('forget-pictures').textContent}`);
+  const history = () => ev(`return {text:document.getElementById('forget-pictures').closest('.fld').firstElementChild.textContent,off:document.getElementById('forget-pictures').disabled,label:document.getElementById('forget-pictures').textContent}`);
   await prefsOpen();
   const opts = await ev(`return [...document.querySelector('[data-k=remoteImages]').options].map(o=>o.value+'='+o.textContent).join('|')`);
   ok('Preferences: Always load them, Ask for each note, Don’t load them', opts === 'always=Always load them|ask=Ask for each note|deny=Don’t load them', opts);
   let h = await history();
-  ok('the Pictures section counts the answers, with Clear…', h.label === 'Clear…' && h.text === 'Your answers about pictures are kept for 3 notes.' && !h.off, h);
+  ok('the Pictures page has a Permission cache with Clear…', h.label === 'Clear…' && h.text === 'Permission cache' && !h.off, h);
   ok('the minimap warning box is gone', !(await ev(`return !!document.querySelector('[data-k=minimapWarn]')`)));
   await ev(`const s=document.querySelector('[data-k=remoteImages]');s.value='deny';s.dispatchEvent(new Event('change'))`);
   await ev(`document.getElementById('forget-pictures').click()`);
@@ -95,7 +95,7 @@ try {
   await ev(`document.getElementById('forget-pictures').click()`); await until(msgbox, 'confirm', 3000);
   await ev(`[...document.querySelectorAll('.msgbox .bt')].find(b=>b.textContent==='Clear').click()`); await sleep(200);
   h = await history();
-  ok('Clear empties them, and Preferences stays open', JSON.stringify(await choices()) === '{}' && h.text === 'No note has an answer about pictures yet.' && h.off, [await choices(), h]);
+  ok('Clear empties them, and Preferences stays open', JSON.stringify(await choices()) === '{}' && h.off, [await choices(), h]);
   await ev(`document.getElementById('pref-done').click()`);
   await open(vault + '/web3.md');
   ok('Don’t load them: no question, placeholders', !(await asks()).length && (await pics()).held.length === 1);
