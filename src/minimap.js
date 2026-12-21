@@ -17,7 +17,6 @@ const Scale = {
   SizeRatio: 4, // the note is drawn this many times smaller
   MaxWidth: 120 // widest the minimap gets, in pixels
 };
-const SCALE = Scale.PixelMultiplier * Scale.SizeRatio;
 const WIDTH_RATIO = 6;
 
 const Config = Facet.define({
@@ -67,6 +66,54 @@ function rowPieces(state, rows, i) {
   }
   if (end > pos || !out.length) out.push({ from: pos, to: Math.max(pos, end) });
   return out;
+}
+
+/** The row (from 0) that line `n` is drawn in. */
+function rowOfLine(rows, n) {
+  let row = n - 1;
+  for (const f of rows.folds) {
+    if (f.last < n) row -= f.last - f.line;
+    else { if (f.line < n) row -= n - f.line; break; }
+  }
+  return row;
+}
+
+/**
+ * The row, with a fraction, at a height in the editor (from the top of the document). A line
+ * block can be one wrapped line, a fold, or a widget standing for several lines; the rows of
+ * its lines share its height evenly.
+ */
+function rowAtHeight(view, rows, h) {
+  const doc = view.state.doc, b = view.lineBlockAtHeight(h);
+  const r0 = rowOfLine(rows, doc.lineAt(b.from).number), r1 = rowOfLine(rows, doc.lineAt(b.to).number) + 1;
+  const f = b.height > 0 ? Math.min(1, Math.max(0, (h - b.top) / b.height)) : 0;
+  return r0 + f * (r1 - r0);
+}
+
+/** The height in the editor (from the top of the document) where row `r` (with a fraction) is. */
+function heightOfRow(view, rows, r) {
+  const doc = view.state.doc, i = Math.min(rows.count - 1, Math.max(0, Math.floor(r)));
+  const b = view.lineBlockAt(doc.line(rowLines(rows, i).line).from);
+  const r0 = rowOfLine(rows, doc.lineAt(b.from).number), r1 = rowOfLine(rows, doc.lineAt(b.to).number) + 1;
+  return b.top + b.height * Math.min(1, Math.max(0, (r - r0) / (r1 - r0)));
+}
+
+/**
+ * Where things are in the minimap, all from the rows on screen rather than from the scroll
+ * position in pixels: lines differ in height (wrapping, headings, pictures), the rows don't.
+ * Canvas pixels: `canvasTop` is how far down the drawing starts, `top` and `bottom` are the rows
+ * on screen, `pad` the space drawn above the first row.
+ */
+function geometry(view, rows, lineHeight, canvasHeight) {
+  const { top: pTop, bottom: pBottom } = view.documentPadding;
+  const pad = pTop / Scale.SizeRatio, total = pad + pBottom / Scale.SizeRatio + rows.count * lineHeight;
+  const seen = view.scrollDOM.getBoundingClientRect().top - view.documentTop;
+  const shown = Math.max(0, Math.min(view.contentHeight - pTop - pBottom, seen));
+  const end = Math.max(0, Math.min(view.contentHeight - pTop - pBottom, seen + view.scrollDOM.clientHeight));
+  const r0 = rowAtHeight(view, rows, shown), r1 = Math.max(r0, end >= view.contentHeight - pTop - pBottom - 1 ? rows.count : rowAtHeight(view, rows, end));
+  const spare = rows.count - (r1 - r0), slide = Math.max(0, total - canvasHeight);
+  const canvasTop = spare > 0 ? Math.min(1, r0 / spare) * slide : 0;
+  return { canvasTop, pad, slide, spare, top: pad + r0 * lineHeight - canvasTop, bottom: pad + r1 * lineHeight - canvasTop, rows: r1 - r0 };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -125,12 +172,9 @@ class Painter {
     const rows = layout(state);
 
     // Which rows show: the minimap scrolls along with the note.
-    let { top: pTop, bottom: pBottom } = view.documentPadding;
-    pTop /= Scale.SizeRatio; pBottom /= Scale.SizeRatio;
-    const { clientHeight, scrollHeight, scrollTop } = view.scrollDOM;
-    const scrolled = scrollTop / (scrollHeight - clientHeight) || 0;
-    const total = pTop + pBottom + rows.count * lineHeight;
-    const canvasTop = Math.max(0, scrolled * (total - canvas.height));
+    const g = geometry(view, rows, lineHeight, canvas.height), { canvasTop } = g, pTop = g.pad;
+    // For the tests: the row (from 0, fractional) at a height in the minimap, in CSS pixels.
+    canvas.fpRowAt = (y) => (y * Scale.PixelMultiplier + canvasTop - pTop) / lineHeight;
     let y = Math.max(0, pTop - canvasTop);
     const first = Math.round(Math.max(0, canvasTop - pTop) / lineHeight);
     const last = Math.min(rows.count, first + Math.round((canvas.height - y) / lineHeight));
@@ -265,6 +309,7 @@ const minimapView = ViewPlugin.fromClass(class {
     if (canvas.width !== Math.round(w * Scale.PixelMultiplier)) canvas.width = Math.round(w * Scale.PixelMultiplier);
     if (canvas.height !== Math.round(h * Scale.PixelMultiplier)) canvas.height = Math.round(h * Scale.PixelMultiplier);
     this.painter.draw(canvas, view.state.facet(Config).displayText);
+    view.plugin(overlayView)?.place(); // the box, from the same rows
   }
 
   destroy() { this.remove(); }
@@ -298,8 +343,7 @@ const overlayView = ViewPlugin.fromClass(class {
     // The minimap's own plugin comes first, so its box is there to go into.
     this.view.dom.querySelector('.cm-minimap-inner')?.appendChild(this.container);
     this.showOrHide();
-    this.size();
-    this.place();
+    requestAnimationFrame(() => this.place());
   }
 
   remove() {
@@ -318,17 +362,20 @@ const overlayView = ViewPlugin.fromClass(class {
     if (!now) return;
     if (!this.container.isConnected) this.view.dom.querySelector('.cm-minimap-inner')?.appendChild(this.container);
     this.showOrHide();
-    if (u.geometryChanged) { this.size(); this.place(); }
+    // The layout can't be read during an update.
+    if (u.geometryChanged || u.docChanged || u.viewportChanged || foldsChanged(u)) requestAnimationFrame(() => this.place());
   }
 
-  size() { if (this.dom) this.dom.style.height = this.view.dom.clientHeight / SCALE + 'px'; }
-
+  /** Puts the box over the rows on screen; see geometry(). */
   place() {
-    if (this.dragging || !this.dom) return;
-    const { clientHeight, scrollHeight, scrollTop } = this.view.scrollDOM;
-    const height = clientHeight / SCALE, maxTop = clientHeight - height;
-    const ratio = scrollTop / (scrollHeight - clientHeight) || 0;
-    this.dom.style.top = Math.min(maxTop * ratio, scrollTop / SCALE) + 'px';
+    if (!this.dom) return;
+    const mm = this.view.plugin(minimapView), canvas = mm?.canvas;
+    if (!canvas || !canvas.height) return;
+    const rows = layout(this.view.state), lineHeight = mm.painter.font('').lineHeight;
+    const g = geometry(this.view, rows, lineHeight, canvas.height), px = Scale.PixelMultiplier;
+    this.dom.style.top = g.top / px + 'px';
+    this.dom.style.height = Math.max(4, (g.bottom - g.top) / px) + 'px';
+    this.at = { ...g, rows, lineHeight };
   }
 
   showOrHide() {
@@ -338,46 +385,47 @@ const overlayView = ViewPlugin.fromClass(class {
     this.container.classList.toggle('cm-minimap-overlay-off', clientHeight === scrollHeight);
   }
 
+  /** Scrolls the note so that row `r` (with a fraction) is at the top of the screen. */
+  scrollToRow(r) {
+    const { rows } = this.at, v = this.view;
+    const h = heightOfRow(v, rows, Math.max(0, Math.min(rows.count, r)));
+    v.scrollDOM.scrollTop += v.documentTop + h - v.scrollDOM.getBoundingClientRect().top;
+  }
+
   onDown(e) {
     if (!this.container || e.button === 2) return;
+    this.place();
+    if (!this.at) return;
+    const y = e.clientY - this.container.getBoundingClientRect().top;
     if (e.target === this.dom) {
-      this.dragStart = e.clientY;
+      this.grab = y - parseFloat(this.dom.style.top);
       this.dragging = true;
       this.container.classList.add('cm-minimap-overlay-active');
       return;
     }
-    // A click elsewhere in the minimap scrolls the note there.
-    const { clientHeight, scrollHeight, scrollTop } = this.view.scrollDOM;
-    const deltaY = (e.clientY - e.target.getBoundingClientRect().top) * SCALE;
-    const ratio = scrollTop / (scrollHeight - clientHeight) || 0;
-    const top = Math.max(0, scrollTop - (clientHeight * SCALE - clientHeight) * ratio);
-    this.view.scrollDOM.scrollTop = top + deltaY - clientHeight / 2;
+    // A click elsewhere in the minimap brings the row under the pointer to the middle of the screen.
+    const { canvasTop, pad, lineHeight, top, bottom } = this.at;
+    const r = (y * Scale.PixelMultiplier + canvasTop - pad) / lineHeight;
+    this.scrollToRow(r - (bottom - top) / lineHeight / 2);
   }
 
   onUp() {
     if (!this.dragging || !this.container) return;
-    this.dragStart = undefined;
     this.dragging = false;
     this.container.classList.remove('cm-minimap-overlay-active');
   }
 
   onMove(e) {
-    if (!this.dragging || !this.dom) return;
+    if (!this.dragging || !this.dom || !this.at) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!this.dragStart) { this.dragStart = e.clientY; return; }
-    const deltaY = e.clientY - this.dragStart;
-    this.dragStart = e.clientY;
-    const box = this.dom.getBoundingClientRect(), top = parseFloat(this.dom.style.top);
-    const { scrollTop, clientHeight, scrollHeight } = this.view.scrollDOM;
-    const atTop = scrollTop === 0, atBottom = Math.round(scrollTop) >= Math.round(scrollHeight - clientHeight);
-    // Past either end the box stays put until the pointer comes back to it.
-    if (atTop && (deltaY < 0 || e.clientY < box.y)) return;
-    if (atBottom && (deltaY > 0 || e.clientY > box.y + box.height)) return;
-    const maxNonOverflowing = (scrollHeight - clientHeight) / SCALE, maxOverflowing = clientHeight - clientHeight / SCALE;
-    const change = top + deltaY;
-    this.view.scrollDOM.scrollTop = Math.max((scrollHeight - clientHeight) * (change / maxOverflowing), change * SCALE);
-    this.dom.style.top = Math.min(Math.max(0, change), Math.min(maxOverflowing, maxNonOverflowing)) + 'px';
+    // The box goes where the pointer takes it; the drawing slides along at the same rate as in
+    // geometry(), so the row at the box's top is worked out from both.
+    const { pad, slide, spare, lineHeight } = this.at, px = Scale.PixelMultiplier;
+    const t = (e.clientY - this.container.getBoundingClientRect().top - this.grab) * px;
+    const per = lineHeight - (spare > 0 ? slide / spare : 0);
+    const r = per > 0.01 ? (t - pad) / per : (t / Math.max(1, this.container.clientHeight * px - (this.at.bottom - this.at.top))) * spare;
+    this.scrollToRow(Math.max(0, Math.min(spare, r)));
   }
 
   destroy() { this.remove(); }

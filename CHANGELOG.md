@@ -45,6 +45,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   text but not the link, which would have pointed at a file on this computer.
 - A few messages used straight apostrophes among curly ones.
 - Turning the minimap off left some of its mouse listeners behind.
+- The minimap's position box drifted away from the lines on screen the further down a note you
+  went, when lines wrapped or were taller than others (headings, tables, pictures). It now
+  covers exactly the lines on screen, and clicking or dragging in the minimap goes to the lines
+  under the pointer.
 
 ### Development
 
