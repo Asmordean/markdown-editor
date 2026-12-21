@@ -2,7 +2,11 @@
 
 Changes to ForgePad, newest first. Work in progress is listed under **Unreleased**.
 
-## Unreleased (1.5)
+## Unreleased (1.5.x)
+
+Nothing yet.
+
+## 1.5.0 (2026-12-20)
 
 ### Added
 
