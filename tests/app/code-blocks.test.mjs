@@ -1,0 +1,63 @@
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { bin, dir as S, port } from './env.mjs';
+
+const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
+for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+const f = vault + '/code.md';
+const T0 = '# Code\n\ntext\n\n```bash\necho "hi"\nls -la\n```\n\n1. Step one\n\n   ```python\n   print(1)\n   ```\n\nMath $E = mc^2$ inline.\n\n$$\nx^2 + y^2\n$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n\nend\n';
+writeFileSync(f, T0);
+const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });
+const until = async (f, what, ms = 15000) => { const end = Date.now() + ms; let last; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw Error('timeout: ' + what + ' ' + (last?.message ?? '')); await new Promise((r) => setTimeout(r, 50)); } };
+const call = async (method, path, body) => { const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000) }); const j = await r.json(); if (!r.ok) throw Error(JSON.stringify(j.value).slice(0, 400)); return j.value; };
+let sid, fails = 0; const ok = (n, v, i = '') => { if (!v) fails++; console.log(v ? 'PASS' : 'FAIL', n, v ? '' : JSON.stringify(i)); };
+try {
+  await until(() => call('GET', '/status'), 'driver');
+  sid = (await call('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: bin, args: [] } } } })).sessionId;
+  const ev = (script, ...args) => call('POST', `/session/${sid}/execute/sync`, { script, args });
+  await until(() => ev(`return !!window.forgePad && !!document.querySelector('.tab')`), 'app ready');
+  if (await ev(`return window.forgePad.settings.vault`) !== vault) throw Error('not using the temporary vault');
+  const run = (x) => ev(`void window.forgePad.run(arguments[0])`, x);
+  const doc = () => ev(`return window.forgePad.view.state.doc.toString()`);
+  const settled = () => call('POST', `/session/${sid}/execute/async`, { script: 'const d=arguments[0];let n=30;const f=()=>n--?requestAnimationFrame(f):d(true);f()', args: [] });
+  const show = async (f, text) => { await ev(`void window.forgePad.openPaths([arguments[0]])`, f); await until(async () => (await doc()) === text || (await ev(`return document.querySelector('.tab.active')?.textContent||''`)).includes(f.split('/').pop()), 'opened ' + f); await run('view.rendered'); };
+  const chordUndo = () => call('POST', `/session/${sid}/actions`, { actions: [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'z' }, { type: 'keyUp', value: 'z' }, { type: 'keyUp', value: '\uE009' }] }] });
+  const dirty = (f) => ev(`return window.forgePad.tabs.find(t=>t.path===arguments[0]).dirty`, f);
+
+  await show(f, T0); await until(() => ev(`return document.querySelectorAll('.cm-lp-codehead').length>=2`), 'code headers'); await settled();
+  const act = (actions) => call('POST', `/session/${sid}/actions`, { actions });
+  const box = (js) => ev(`const r=(${js}).getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]`);
+  const click = async (js) => { const [x, y] = await box(js); await act([{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', duration: 0, x, y }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }]); await settled(); };
+  const keys = async (list) => { await act([{ type: 'key', id: 'k', actions: list }]); await settled(); };
+  const type = (t) => keys([...t].flatMap((c) => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]));
+  const heads = () => ev(`return [...document.querySelectorAll('.cm-lp-codehead .lang')].map(b=>b.textContent).join(',')`);
+  ok('opening changes nothing', (await doc()) === T0 && !(await dirty(f)));
+  ok('headers show the language as written', /^bash,python/.test(await heads()), await heads());
+  ok('fences are hidden', !(await ev(`return document.querySelector('.cm-content').innerText`)).includes('```'), await ev(`return document.querySelector('.cm-content').innerText`));
+  await ev(`window.__copied=null;Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(t)=>{window.__copied=t}}})`);
+  await click(`document.querySelectorAll('.cm-lp-codehead .copy')[1]`);
+  ok('Copy takes the code without fences or the list indent', (await ev(`return window.__copied`)) === 'print(1)', await ev(`return window.__copied`));
+  ok('Copy says Copied', (await ev(`return document.querySelectorAll('.cm-lp-codehead .copy')[1].textContent`)) === 'Copied');
+  await click(`document.querySelector('.cm-lp-codehead .lang')`);
+  ok('the language list opens with its box focused', await ev(`return document.activeElement===document.querySelector('.cm-lp-langpick input')`));
+  await type('rus'); await keys([{ type: 'keyDown', value: '\uE007' }, { type: 'keyUp', value: '\uE007' }]);
+  ok('picking Rust writes ```rust and nothing else', (await doc()) === T0.replace('```bash', '```rust'), await doc());
+  await chordUndo(); ok('one undo puts it back', (await doc()) === T0, await doc());
+  await ev(`const v=window.forgePad.view,p=v.state.doc.toString().indexOf('mc^2');v.focus();v.dispatch({selection:{anchor:p+1}})`); await settled();
+  ok('inline math shows a preview above it', await ev(`return !!document.querySelector('.cm-lp-inlinelive .katex')`));
+  await ev(`const v=window.forgePad.view,p=v.state.doc.toString().indexOf('x^2');v.dispatch({selection:{anchor:p+1}})`); await settled();
+  ok('a $$ block being edited shows its preview', await until(() => ev(`return !!document.querySelector('.cm-lp-live[data-kind=math] .katex')`), 'math preview', 5000));
+  await ev(`const v=window.forgePad.view,p=v.state.doc.toString().indexOf('A --> B');v.dispatch({selection:{anchor:p+7}})`);
+  ok('a Mermaid block being edited shows its drawing', await until(() => ev(`return !!document.querySelector('.cm-lp-live[data-kind=mermaid] svg')`), 'diagram', 10000));
+  await type(' -->'); await new Promise((r) => setTimeout(r, 900)); await settled();
+  ok('with a mistake, the last drawing stays and the error shows', await ev(`const l=document.querySelector('.cm-lp-live[data-kind=mermaid]');return !!l.querySelector('svg')&&!!l.querySelector('.err').textContent`), await ev(`return document.querySelector('.cm-lp-live[data-kind=mermaid] .err')?.textContent`));
+  await chordUndo(); await settled();
+  ok('the note is back as it was', (await doc()) === T0, await doc());
+  await ev(`const v=window.forgePad.view;v.dispatch({selection:{anchor:v.state.doc.length}})`); await settled();
+  writeFileSync(`${S}/code32.png`, Buffer.from(await call('GET', `/session/${sid}/screenshot`), 'base64'));
+  await run('file.save'); await until(async () => !(await dirty(f)), 'saved', 4000).catch(() => {}); ok('the file on disk is unchanged', readFileSync(f, 'utf8') === T0, readFileSync(f, 'utf8'));
+} catch (e) { fails++; console.log('FAIL', e.message); }
+finally { if (sid) await call('DELETE', `/session/${sid}`).catch(() => {}); const gone = new Promise((r) => drv.once('exit', r)); drv.kill(); await gone; }
+process.exit(fails ? 1 : 0);

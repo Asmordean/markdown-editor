@@ -101,11 +101,20 @@ export function openPreferences(s, themes, apply, actions) {
         <label class="fld"><span>New Markdown tabs open in</span><select data-k="defaultMode">
           <option value="source"${s.defaultMode === 'source' ? ' selected' : ''}>Source mode</option>
           <option value="rendered"${s.defaultMode === 'rendered' ? ' selected' : ''}>Rendered mode</option></select></label>
-        <label class="chk"><input type="checkbox" data-k="remoteImages"${s.remoteImages !== false ? ' checked' : ''}> Load images from the internet automatically</label>
-        <p class="hint help">When off, a web image shows as a placeholder until you click it, so opening a note doesn’t tell the image’s website that you read it.</p>
         <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>
         <label class="chk"><input type="checkbox" data-k="stayRendered"${s.stayRendered !== false ? ' checked' : ''}> Stay rendered while editing</label>
         <p class="hint help">Markdown symbols show only around the caret, tables are edited cell by cell, and selected text gets a formatting toolbar. When off, the whole line you’re on shows its symbols, and clicking a table shows its Markdown.</p>
+      </section>
+      <section>
+        <h3>Pictures</h3>
+        <label class="fld"><span>Pictures from the web</span><select data-k="remoteImages">
+          ${[['always', 'Always load them'], ['ask', 'Ask for each note'], ['deny', 'Don’t load them']]
+            .map(([v, t]) => `<option value="${v}"${s.remoteImages === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <div class="site-data">
+          <p id="pic-history"></p>
+          <span class="sd-buttons"><button class="bt" id="forget-pictures">Clear…</button><button class="bt" id="manage-pictures">Manage…</button></span>
+        </div>
+        <p class="hint help" data-about="Pictures">Loading a picture from the web lets its website see that the note was opened. With “Ask”, a box where the picture would be asks once for each note and keeps your answer; pictures not loaded show as a placeholder you can click. Pictures from outside the vault are asked about the same way, because they break if those files move. Manage… shows the notes with an answer and removes them one by one; Clear… removes them all, so every note asks again.</p>
       </section>
       <section>
         <h3>Notes</h3>
@@ -150,6 +159,16 @@ export function openPreferences(s, themes, apply, actions) {
     <div class="modal-actions"><button class="bt primary" id="pref-done">Done</button></div>`);
 
   m.el.querySelector('#pref-done').onclick = m.close;
+  const forgetLabel = () => {
+    const n = Object.keys(actions.pictureChoices()).length;
+    m.el.querySelector('#pic-history').textContent = n
+      ? `Your answers about pictures are kept for ${n} note${n > 1 ? 's' : ''}.`
+      : 'No note has an answer about pictures yet.';
+    m.el.querySelector('#forget-pictures').disabled = !n;
+  };
+  forgetLabel();
+  m.el.querySelector('#forget-pictures').onclick = async () => { await actions.forgetPictures(); forgetLabel(); };
+  m.el.querySelector('#manage-pictures').onclick = () => managePictures(actions, forgetLabel);
   m.el.querySelectorAll('[data-act]').forEach((b) => {
     b.onclick = async () => {
       const r = await actions[b.dataset.act]();
@@ -173,4 +192,59 @@ export function openPreferences(s, themes, apply, actions) {
       }
     });
   });
+}
+
+/**
+ * Picture permissions, like a browser's list of site data: the notes with an answer about pictures,
+ * a search, and Remove / Remove all. Nothing changes until Save changes. `done` runs after saving.
+ */
+export function managePictures(actions, done) {
+  let all = actions.pictureChoices();
+  const vault = actions.vault();
+  const name = (p) => (vault && p.startsWith(vault + '/') ? p.slice(vault.length + 1) : p);
+  const said = (v, yes, no) => (v === true ? yes : v === false ? no : '—');
+  const m = modal(`
+    <h2>Picture permissions</h2>
+    <p class="hint">Notes keep your answer about pictures from the web and from outside the vault. Remove a note to have it ask again.</p>
+    <input type="search" class="pm-search" placeholder="Search notes" aria-label="Search notes">
+    <div class="pm-list" role="listbox" aria-multiselectable="true" tabindex="0">
+      <div class="pm-row pm-head"><span>Note</span><span>From the web</span><span>Outside the vault</span></div>
+      <div class="pm-rows"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="bt" id="pm-remove">Remove</button><button class="bt" id="pm-remove-all">Remove all</button>
+      <span class="pm-gap"></span>
+      <button class="bt" id="pm-cancel">Cancel</button><button class="bt primary" id="pm-save">Save changes</button>
+    </div>`);
+  const $ = (q) => m.el.querySelector(q);
+  const rows = $('.pm-rows'), search = $('.pm-search');
+  let shown = [], picked = new Set(), anchor = -1;
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    shown = Object.keys(all).filter((p) => !q || name(p).toLowerCase().includes(q)).sort((a, b) => name(a).localeCompare(name(b)));
+    rows.innerHTML = shown.length ? shown.map((p, i) => `<div class="pm-row${picked.has(p) ? ' sel' : ''}" role="option" aria-selected="${picked.has(p)}" data-i="${i}" title="${esc(p)}">`
+      + `<span>${esc(name(p))}</span><span>${said(all[p].web, 'Load', 'Don’t load')}</span><span>${said(all[p].outside, 'Show', 'Don’t show')}</span></div>`).join('')
+      : `<p class="pm-empty">${Object.keys(all).length ? 'No note matches.' : 'No note has an answer about pictures.'}</p>`;
+    $('#pm-remove').disabled = !picked.size;
+    $('#pm-remove-all').disabled = !shown.length;
+  };
+  rows.addEventListener('mousedown', (e) => {
+    const r = e.target.closest('.pm-row');
+    if (!r) return;
+    const i = Number(r.dataset.i), p = shown[i];
+    if (e.shiftKey && anchor >= 0) { picked = new Set(shown.slice(Math.min(anchor, i), Math.max(anchor, i) + 1)); }
+    else if (e.ctrlKey || e.metaKey) { picked.has(p) ? picked.delete(p) : picked.add(p); anchor = i; }
+    else { picked = new Set([p]); anchor = i; }
+    draw();
+  });
+  const remove = (list) => { for (const p of list) { delete all[p]; picked.delete(p); } anchor = -1; draw(); };
+  $('.pm-list').addEventListener('keydown', (e) => { if (e.key === 'Delete' && picked.size) remove([...picked]); });
+  search.addEventListener('input', () => { picked.clear(); anchor = -1; draw(); });
+  $('#pm-remove').onclick = () => remove([...picked]);
+  $('#pm-remove-all').onclick = () => remove(shown);
+  $('#pm-cancel').onclick = m.close;
+  $('#pm-save').onclick = () => { actions.setPictureChoices(all); m.close(); done?.(); };
+  draw();
+  search.focus();
+  return m;
 }

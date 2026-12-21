@@ -235,7 +235,7 @@ async function moveOldTemplates() {
   if (!files.length) return;
   asked[s.vault] = true;
   ctx.saveSettings?.();
-  const ok = await P.confirm(`Templates now live in the vault's hidden “${TEMPLATE_DIR}” folder, out of the vault list.\n\nMove the folder “${P.baseName(old)}” (${files.length} template${files.length === 1 ? '' : 's'}) there?`, 'Move');
+  const ok = await P.confirm(`Templates now live in the vault’s hidden “${TEMPLATE_DIR}” folder, out of the vault list.\n\nMove the folder “${P.baseName(old)}” (${files.length} template${files.length === 1 ? '' : 's'}) there?`, 'Move');
   if (!ok) return;
   try { await P.renamePath(old, templatesDir()); ctx.flash('Templates moved to ' + TEMPLATE_DIR); ctx.refreshVault(); }
   catch (e) { P.showError('Couldn’t move the templates: ' + e); }

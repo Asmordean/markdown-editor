@@ -3,7 +3,7 @@
 // tab's document, so saving, undo, hot exit, sync and secure folders work as for
 // any other file; this view just draws it and writes changes back as JSON.
 import MarkdownIt from 'markdown-it';
-import { remoteImagesOK } from './livepreview.js';
+import { askHtml, pictureAnswerClick, pictureDecision } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
@@ -12,11 +12,13 @@ import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 md.use(mathPlugin);
-// Images from the internet follow the "load remote images" preference.
+// Images from the internet follow the "Pictures from the web" preference, and the answer for this canvas.
 const baseImage = md.renderer.rules.image;
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const src = tokens[idx].attrGet('src') || '';
-  if (/^https?:/i.test(src) && !remoteImagesOK()) return `<span class="cv-hintline">[image: ${md.utils.escapeHtml(tokens[idx].content || src)}]</span>`;
+  const d = /^(https?:|\/\/)/i.test(src) ? pictureDecision(env.path || '', 'web', src) : 'show';
+  if (d === 'ask') return askHtml(src, tokens[idx].content, 'web');
+  if (d !== 'show') return `<span class="cv-hintline">[image: ${md.utils.escapeHtml(tokens[idx].content || src)}]</span>`;
   return baseImage(tokens, idx, options, env, self);
 };
 
@@ -192,7 +194,7 @@ export class CanvasView {
     const body = document.createElement('div');
     body.className = 'cv-body';
     if (n.type === 'text') {
-      body.innerHTML = md.render(n.text || '') || '<p class="cv-empty">Empty card</p>';
+      body.innerHTML = md.render(n.text || '', { path: this.tab?.path || '' }) || '<p class="cv-empty">Empty card</p>';
       if (/\$|```\s*(mermaid|math)/.test(n.text || '')) finishHtml(body, { light: false });
     }
     else if (n.type === 'group') {
@@ -220,8 +222,16 @@ export class CanvasView {
 
   fileBody(n, body) {
     const vault = this.api.vault();
-    const abs = vault ? P.join(vault, n.file || '') : n.file;
+    // ".." worked out here: the file server doesn't take it.
+    const abs = vault ? P.resolvePath(P.join(vault, n.file || '')) : n.file;
     const name = (n.file || '').split('/').pop();
+    // A card whose path leads out of the vault ("../") shows its file only when that's allowed.
+    const d = pictureDecision(this.tab?.path || '', 'local', abs);
+    if (d !== 'show') {
+      body.innerHTML = `<div class="cv-ftitle">${IMG.test(n.file || '') ? '🖼' : '📄'} ${esc(name)}</div>`
+        + (d === 'ask' ? askHtml(n.file || '', '', 'outside') : '<p class="cv-hintline">Outside the vault: not shown</p>');
+      return;
+    }
     if (IMG.test(n.file || '')) {
       const img = document.createElement('img');
       img.alt = name;
@@ -235,7 +245,7 @@ export class CanvasView {
     P.readText(abs).then((t) => {
       const box = body.querySelector('.cv-fbody');
       if (!box) return;
-      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(withoutProperties(t.slice(0, 20000)));
+      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(withoutProperties(t.slice(0, 20000)), { path: this.tab?.path || '' });
       else { box.textContent = t.slice(0, 4000); box.classList.add('mono'); }
     }).catch((e) => {
       const box = body.querySelector('.cv-fbody');
@@ -583,6 +593,9 @@ export class CanvasView {
       }
     });
 
+    // The buttons of a picture question in a card answer it; the card doesn't move.
+    this.board.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.cm-lp-picask')) e.stopPropagation(); }, true);
+    this.board.addEventListener('mousedown', (e) => { if (e.target.closest?.('.cm-lp-picask')) pictureAnswerClick(e, this.tab?.path || ''); }, true);
     this.board.addEventListener('pointerdown', (e) => this.onDown(e));
     this.el.addEventListener('keydown', (e) => this.onKey(e));
   }

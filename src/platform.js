@@ -27,6 +27,15 @@ export const baseName = (p) => p.split(/[\\/]/).pop();
 export const dirName = (p) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')));
 export const join = (...parts) => parts.filter(Boolean).join(sep).replace(/[\\/]+/g, sep);
 export const samePath = (a, b) => !!a && !!b && (isWindows || /^[a-zA-Z]:/.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
+/** A path with its "." and ".." steps worked out, as text: "/a/b/../c" is "/a/c". Links in it aren't followed. */
+export function resolvePath(p) {
+  const s = p.replace(/\\/g, '/'), root = /^([a-zA-Z]:)?\//.exec(s)?.[0] || '', out = [];
+  for (const part of s.slice(root.length).split('/')) {
+    if (part === '..') { if (out.length && out[out.length - 1] !== '..') out.pop(); else if (!root) out.push('..'); }
+    else if (part && part !== '.') out.push(part);
+  }
+  return root + out.join('/');
+}
 /** True when `p` is inside folder `dir`. */
 export const inside = (p, dir) => {
   if (!p || !dir) return false;
@@ -329,6 +338,13 @@ export async function forgetPassphrase(config) {
 }
 export async function hasPassphrase(config) {
   return isTauri ? invoke('backup_has_passphrase', { config }) : false;
+}
+/** Whether the right-click menu may offer Paste as image (a Markdown note has the focus). */
+export const setPicturePaste = (on) => (isTauri ? invoke('set_picture_paste', { on }).catch(() => {}) : Promise.resolve());
+/** cb(clip) when Paste as image is chosen: { kind: 'files', paths } | { kind: 'image', png } | { kind: 'web', url }. */
+export function onPasteAsImage(cb) {
+  if (!isTauri) return;
+  listen('paste-as-image', (e) => cb(e.payload));
 }
 /** cb({ done, total, file }) while a backup runs. */
 export function onBackupProgress(cb) {

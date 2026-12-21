@@ -17,7 +17,7 @@ import { formatBar } from './formatbar.js';
 import { writingModes } from './focus.js';
 import { spellcheck } from './spell.js';
 import { columnKeys, overwriteKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
-import { showMinimap } from '@replit/codemirror-minimap';
+import { showMinimap } from './minimap.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();

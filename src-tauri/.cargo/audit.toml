@@ -1,0 +1,6 @@
+# Settings for `cargo audit`, which checks every pull request (.github/workflows/checks.yml).
+[advisories]
+# RUSTSEC-2026-0620: curve25519-dalek 4.1.3, used by age (encryption), has a bug in its AVX-512
+# code. In 4.1.3 that code is only compiled by nightly Rust. ForgePad is built with stable Rust,
+# so the app doesn't have it. Take this out once age uses curve25519-dalek 5.1 or later.
+ignore = ["RUSTSEC-2026-0620"]
