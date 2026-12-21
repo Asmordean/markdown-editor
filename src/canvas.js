@@ -290,16 +290,6 @@ export class CanvasView {
   renderEdges() {
     this.edgesG.innerHTML = '';
     this.endsG.innerHTML = '';
-    // The two layers cover the cards and some room around them for curves, labels and ends.
-    // Older WebKitGTK (Ubuntu 22.04) doesn't take clicks outside an SVG's own box, so drawing
-    // past a small box with overflow: visible left the arrows unclickable there.
-    const ns = this.data.nodes, M = 400;
-    const x0 = Math.min(0, ...ns.map((n) => n.x)) - M, y0 = Math.min(0, ...ns.map((n) => n.y)) - M;
-    const x1 = Math.max(0, ...ns.map((n) => n.x + n.width)) + M, y1 = Math.max(0, ...ns.map((n) => n.y + n.height)) + M;
-    for (const svg of this.el.querySelectorAll('.cv-edges')) {
-      svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
-      Object.assign(svg.style, { left: x0 + 'px', top: y0 + 'px', width: x1 - x0 + 'px', height: y1 - y0 + 'px' });
-    }
     for (const e of this.data.edges) {
       const a = this.byId(e.fromNode), b = this.byId(e.toNode);
       if (!a || !b) continue;

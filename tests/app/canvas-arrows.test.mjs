@@ -35,8 +35,10 @@ try {
   const node = (id) => `.cv-node[data-id="${id}"]`, head = (id) => `.cv-eend[data-edge="${id}"][data-end="to"] .cv-egrab`, tail = (id) => `.cv-eend[data-edge="${id}"][data-end="from"] .cv-egrab`;
   // a point on an arrow's line, halfway
   // (the first point from the middle out that nothing covers: a card or the edge of a small window can)
-  const onLine = (id) => ev(`const p=document.querySelector('.cv-ehit[data-edge="'+arguments[0]+'"]'),L=p.getTotalLength(),m=p.getScreenCTM();
-    const at=(f)=>{const q=p.getPointAtLength(L*f);return [q.x*m.a+m.e,q.y*m.d+m.f]};
+  const onLine = (id) => ev(`const p=document.querySelector('.cv-ehit[data-edge="'+arguments[0]+'"]'),L=p.getTotalLength();
+    // From the board's own transform: older WebKitGTK (Ubuntu 22.04) gets getScreenCTM wrong here.
+    const w=document.querySelector('.cv-world'),t=new DOMMatrix(getComputedStyle(w).transform),b=w.parentElement.getBoundingClientRect();
+    const at=(f)=>{const q=p.getPointAtLength(L*f);return [b.left+w.offsetLeft+t.e+q.x*t.a, b.top+w.offsetTop+t.f+q.y*t.d]};
     for (const f of [.5,.45,.55,.4,.6,.35,.65,.3,.7,.25,.75]) { const [x,y]=at(f); if (document.elementFromPoint(x,y)?.closest?.('.cv-e[data-edge="'+arguments[0]+'"]')) return [x,y]; }
     const [x,y]=at(.5), e=document.elementFromPoint(x,y);
     throw Error('nothing of the arrow is free to click; at its middle ('+Math.round(x)+','+Math.round(y)+') is '+(e?e.tagName+'.'+e.getAttribute('class'):'nothing')+' in a '+innerWidth+'x'+innerHeight+' window');`, id);
