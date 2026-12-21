@@ -57,7 +57,8 @@ try {
     const y=r.height*0.85;g.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0,clientX:r.x+5,clientY:r.y+y}));window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));return Math.floor(c.fpLineAt(y))`);
   await frames(); await frames();
   let w = await where();
-  ok('a click in the minimap brings that line on screen', aim >= w.first && aim <= w.last, [aim, w]);
+  const after = await ev(`const v=window.forgePad.view,s=v.scrollDOM;return {scrollTop:s.scrollTop,scrollHeight:s.scrollHeight,clientHeight:s.clientHeight,rows:document.querySelector('.cm-minimap-gutter canvas').fpRows}`);
+  ok('a click in the minimap brings that line on screen', aim >= w.first && aim <= w.last, [aim, w, after]);
   ok('and the box follows', near(w), w);
   // dragging the box down by a third of the minimap, in small steps: the note only ever moves down
   const drag = await ev(`const o=document.querySelector('.cm-minimap-overlay'),r=o.getBoundingClientRect(),g=o.parentElement.getBoundingClientRect(),x=r.x+5,y=r.y+5,dy=g.height/3,s=window.forgePad.view.scrollDOM,tops=[];

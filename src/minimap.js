@@ -694,10 +694,19 @@ const overlayView = ViewPlugin.fromClass(class {
   }
 
   /** Scrolls the note so that row r (with a fraction) is at the top of the screen. */
-  scrollToRow(r) {
+  /**
+   * Scrolls row r (with a fraction) to the top of the screen. A click can jump far, to lines that
+   * have only guessed heights: there the editor scrolls itself (`far`), drawing and measuring the
+   * line before it settles, so the jump lands on the right line. A drag moves a little at a time
+   * through lines already measured, and scrolls at once so the box keeps up with the pointer.
+   */
+  scrollToRow(r, far = false) {
     const v = this.view, s = v.scrollDOM;
     if (r <= 0) { s.scrollTop = 0; return; }
-    s.scrollTop += v.documentTop + heightOfRow(v, this.at.map, r) - s.getBoundingClientRect().top;
+    if (!far) { s.scrollTop += v.documentTop + heightOfRow(v, this.at.map, r) - s.getBoundingClientRect().top; return; }
+    // row r's line goes to the top, moved up by how far into that line (or table) the row is
+    const b = v.lineBlockAt(v.state.doc.line(this.at.map.lineAtRow(r)).from);
+    v.dispatch({ effects: EditorView.scrollIntoView(b.from, { y: 'start', yMargin: b.top - heightOfRow(v, this.at.map, r) }) });
   }
 
   showOrHide() {
@@ -720,7 +729,7 @@ const overlayView = ViewPlugin.fromClass(class {
     }
     // A click elsewhere in the minimap brings the row under the pointer to the middle of the screen.
     const { canvasTop, pad, lineHeight, rows } = this.at;
-    this.scrollToRow((y * Scale.PixelMultiplier + canvasTop - pad) / lineHeight - rows / 2);
+    this.scrollToRow((y * Scale.PixelMultiplier + canvasTop - pad) / lineHeight - rows / 2, true);
   }
 
   onUp() {
