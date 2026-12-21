@@ -115,6 +115,7 @@ export function applyTheme(id) {
   }
   document.documentElement.dataset.theme = id;
   root.colorScheme = t.dark ? 'dark' : 'light';
+  P.setWindowTheme(t.dark ? 'dark' : 'light');
 }
 
 // ------------------------------------------------------------------ Markdown style

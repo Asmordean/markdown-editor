@@ -255,6 +255,49 @@ fn set_spell_languages(window: tauri::WebviewWindow, enabled: bool, langs: Vec<S
     Ok(())
 }
 
+/// Windows only: dark or light title bar to match the app theme. Tauri's setTheme
+/// changes the setting but doesn't redraw the title bar, so a window that isn't the
+/// active one kept the old colours. This redraws it the way tao does when the
+/// Windows theme itself changes, and again once the window's activation fade is
+/// over: a click on an inactive window starts that fade, and the fade ends with
+/// the colours from before the click.
+#[tauri::command]
+fn set_title_bar_theme(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetActiveWindow() -> isize;
+            fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+        }
+        const WM_NCACTIVATE: u32 = 0x0086;
+
+        // tao sets the dark-mode attribute on the main thread; the redraws are queued
+        // after it on the same thread, so they paint the new colours.
+        let theme = if dark { tauri::Theme::Dark } else { tauri::Theme::Light };
+        window.set_theme(Some(theme)).map_err(|e| e.to_string())?;
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        let redraw = move |w: &tauri::WebviewWindow| {
+            let _ = w.run_on_main_thread(move || unsafe {
+                // Toggling the caption's active state makes Windows repaint it.
+                let active = GetActiveWindow() == hwnd;
+                DefWindowProcW(hwnd, WM_NCACTIVATE, (!active) as usize, 0);
+                DefWindowProcW(hwnd, WM_NCACTIVATE, active as usize, 0);
+            });
+        };
+        redraw(&window);
+        std::thread::spawn(move || {
+            for ms in [250, 350] {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                redraw(&window);
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (window, dark);
+    Ok(())
+}
+
 #[tauri::command]
 fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
@@ -918,6 +961,7 @@ pub fn run() {
             make_dir,
             path_exists,
             set_spell_languages,
+            set_title_bar_theme,
             rename_path,
             trash_path,
             reveal_path,

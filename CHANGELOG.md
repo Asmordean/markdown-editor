@@ -7,6 +7,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 ### Fixed
 
 - On Windows, Ctrl+Shift+V and Edit › Paste no longer ask whether ForgePad may see the clipboard.
+- The window's title bar follows the theme: dark with a dark theme, light with a light one,
+  whatever the system theme is.
 
 ## 1.4.7 (2026-12-20)
 

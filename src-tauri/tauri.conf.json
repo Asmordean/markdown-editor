@@ -20,6 +20,7 @@
         "minWidth": 640,
         "minHeight": 400,
         "backgroundColor": "#1b1d23",
+        "theme": "Dark",
         "browserAcceleratorKeys": false
       }
     ],
