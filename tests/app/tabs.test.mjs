@@ -22,11 +22,11 @@ try {
   const settled = () => call('POST', `/session/${sid}/execute/async`, { script: 'const d=arguments[0];let n=20;const f=()=>n--?requestAnimationFrame(f):d(true);f()', args: [] });
   const act = async (actions) => { await call('POST', `/session/${sid}/actions`, { actions }); await settled(); };
   const mouse = (steps) => act([{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: steps }]);
-  // Typing, undo and Esc go to the app directly, not as keys: with several test apps open,
-  // another window can have the keyboard.
-  const type = async (t) => { await ev(`const v = window.forgePad.view, at = v.state.selection.main.head; v.dispatch({ changes: { from: at, insert: arguments[0] }, selection: { anchor: at + arguments[0].length }, userEvent: 'input.type' })`, t); await settled(); };
-  const cmd = async (c) => { await run(c); await settled(); };
-  const esc = async () => { await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`); await settled(); };
+  // Real key presses, so the shortcuts are tested too (the runner gives each test a screen and
+  // keyboard of its own).
+  const keys = (list) => act([{ type: 'key', id: 'k', actions: list }]);
+  const type = (t) => keys([...t].flatMap((c) => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]));
+  const ctrl = (k) => keys([{ type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: k }, { type: 'keyUp', value: k }, { type: 'keyUp', value: '\uE009' }]);
   const names = () => ev(`return [...document.querySelectorAll('.tab .nm')].map((e) => e.textContent.replace('.md', '')).join(' ')`);
   const dot = () => ev(`return document.querySelector('.tab.active').classList.contains('dirty')`);
   const tab = (i) => ev(`const r = document.querySelectorAll('.tab')[arguments[0]].getBoundingClientRect(); return { left: Math.round(r.left + 14), mid: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }`, i);
@@ -36,20 +36,18 @@ try {
 
   await ev(`window.forgePad.view.focus()`);
   await type('a'); ok('typing shows the dot', await dot());
-  await cmd('edit.undo'); ok('undo back to the saved text clears it', !(await dot()));
+  await ctrl('z'); ok('undo back to the saved text clears it', !(await dot()));
   await type('b'); await run('file.save'); await until(async () => !(await dot()), 'saved');
-  await cmd('edit.undo'); ok('undo past the save shows it', await dot());
-  await cmd('edit.redo'); ok('redo to the saved text clears it', !(await dot()));
+  await ctrl('z'); ok('undo past the save shows it', await dot());
+  await ctrl('y'); ok('redo to the saved text clears it', !(await dot()));
 
   const first = await tab(0), last = await tab(2);
   const drag = (from, to, end) => mouse([{ type: 'pointerMove', duration: 0, x: from.left, y: from.y }, { type: 'pointerDown', button: 0 }, { type: 'pointerMove', duration: 200, x: Math.round((from.left + to) / 2), y: from.y }, { type: 'pointerMove', duration: 200, x: to, y: from.y }, ...end]);
   const up = { type: 'pointerUp', button: 0 };
-  // The tests share one screen and pointer, so with other test apps open a drag can now and then
-  // see another app's pointer and fail: the runner then runs this file again by itself.
   await drag(first, last.mid + 8, [up]); ok('dragging moves the first tab to the end', (await names()) === 'two three one', await names());
   ok('the dragged tab is the current one, with its own text', (await ev(`return window.forgePad.view.state.doc.line(1).text`)) === '# one.md');
   await drag(await tab(2), 2, []); ok('the others make room while it is dragged', await ev(`return [...document.querySelectorAll('.tab')].every((t) => t.style.transform) && !!document.querySelector('.tab-gap')`));
-  await esc(); await mouse([up]); ok('Esc puts it back', (await names()) === 'two three one' && !(await ev(`return !!document.querySelector('.tab-gap, .tab.dragging')`)), await names());
+  await type('\uE00C'); await mouse([up]); ok('Esc puts it back', (await names()) === 'two three one' && !(await ev(`return !!document.querySelector('.tab-gap, .tab.dragging')`)), await names());
 
   const at = await tab(0);
   await mouse([{ type: 'pointerMove', duration: 0, x: at.left, y: at.y }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }]);
