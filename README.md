@@ -63,6 +63,7 @@ editors I use into a single application without going too far overboard.
   JS, PHP and shell files. Click to jump; the current section is highlighted.
 - **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
 - **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgepad/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
+- **Side panel button** at the end of the panel's tab row (`Ctrl+Shift+L`) folds the panel down to just that button and back. The toolbar button with the same icon turned around shows or hides the minimap.
 - **JSON outline**: JSON files list their keys in the side panel, nested as in the file.
 - **Collapsible outline**: click ▾ beside an entry to fold its sub-sections; right-click the
   outline for Collapse all / Expand all. Folding is remembered per tab while you type.
@@ -81,7 +82,7 @@ editors I use into a single application without going too far overboard.
   the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to
   save a PDF. **Export as HTML** writes a standalone page.
 - **Themes as JSON**: Dark (default), Light and Forest, stored as
-  `themes/<name>.json` in the settings folder. **Settings › Theme…** lists them: click one
+  `themes/<name>.json` in the settings folder. **Preferences › Appearance › Theme** lists them: click one
   to preview it, then Apply (or Cancel to go back). The same window imports, exports and
   edits themes (saving the JSON applies it) and opens the Markdown appearance file. Themes
   also set the colours of Markdown symbols on the line you're editing
@@ -151,7 +152,7 @@ editors I use into a single application without going too far overboard.
   In Source mode tags are underlined; hovering a tag in either mode lists every place it's used
   (a short snippet and the note's name), and clicking one goes there.
 - **Templates**: kept in the vault's hidden `.template` folder (they sync with the vault but stay
-  out of the vault list). Settings › Templates… lists them: click one to edit it, or use New,
+  out of the vault list). Preferences › Templates lists them: click one to edit it, or use New,
   Import, Rename and Delete. The first time, it offers ready-made Daily note, Meeting and Client
   note templates. A coloured bar under the tabs shows when you're editing a template. File › Save as Template… turns the current tab
   into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
@@ -226,7 +227,7 @@ editors I use into a single application without going too far overboard.
 
 ## Vault sync (SFTP)
 
-**Preferences › Vault › Remote Vault** (or Settings › Remote Vault Sync…) keeps the vault in step with a folder on your
+**Preferences › Vault › Remote Vault** keeps the vault in step with a folder on your
 own server over SSH, so every computer you use sees the same files. Any machine running
 OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 
@@ -362,7 +363,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |
-| `src/themepicker.js` | Settings › Theme… window (preview, apply, import, export) |
+| `src/themepicker.js` | Theme list (Preferences › Theme): preview, apply, import, export |
 | `src/notes.js`, `src/notesui.js`, `src/wiki.js` | Wiki links, backlinks, tags, templates, daily notes, quick switcher |
 | `src/links.js` | Following Markdown links to files and headings, Back / Forward |
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |

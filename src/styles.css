@@ -49,7 +49,6 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Main area */
 .main { flex: 1; min-height: 0; display: flex; }
 .side { width: 250px; flex-shrink: 0; background: var(--pn); border-right: 1px solid var(--bd); display: flex; flex-direction: column; min-height: 0; }
-.app.no-side .side { display: none; }
 .side-tabs { display: flex; gap: 2px; padding: 8px; border-bottom: 1px solid var(--bd); }
 .side-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 8px; }
 .side-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mu); padding: 2px 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -471,3 +470,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .pf-pane .pf-daily { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--bd); }
 .pf-version { font-weight: 600; }
 .pf-backup > .prefs { padding: 0; }
+
+/* Side panel: its button sits at the end of the tab row; collapsed, the panel is just that button. */
+.side { overflow: hidden; transition: width .16s ease-out; }
+.side-tabs .side-toggle { margin-left: auto; flex: none; }
+.app.no-side .side { width: calc(var(--ui-zoom, 1) * 46px); }
+.app.no-side .side-tabs { padding: 8px 6px; border-bottom: 0; }
+.app.no-side .side-tabs > :not(.side-toggle), .app.no-side .side > :not(.side-tabs) { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .side { transition: none; } }

@@ -168,6 +168,9 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgePad starts</label>
         <div class="fld"><span></span><span class="inline"><button class="bt" data-act="checkUpdates">Check now</button></span></div>`)]] }
   ];
+  // `page` may name a tab too, as 'vault/1'.
+  const [pageId, startTab] = String(page).split('/');
+  page = pageId;
   if (!PAGES.some((p) => p.id === page)) page = 'appearance';
   // The help texts move to the help panel when the dialog opens, so their words are kept here.
   const helpWords = new Map();
@@ -211,6 +214,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
 
   // ---- pages and tabs
   const tabOf = new Map(PAGES.map((p) => [p.id, 0]));
+  if (startTab) tabOf.set(page, Number(startTab) || 0);
   const showTab = (pageEl, i) => {
     pageEl.querySelectorAll('.pf-tab').forEach((t) => { const on = Number(t.dataset.tab) === i; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
     pageEl.querySelectorAll('.pf-pane').forEach((p) => { p.hidden = Number(p.dataset.tab) !== i; });

@@ -653,7 +653,8 @@ const commands = {
   'file.browseServer': () => (settings.backup?.host ? browseServer() : openBackupSettings()),
   'file.compare': compareWithSaved,
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
-  'settings.prefs': showPreferences,
+  'settings.prefs': () => showPreferences(),
+  'settings.remoteVault': () => showPreferences('vault/1'),
   'theme.edit': editTheme,
   'settings.theme': showThemeWindow,
   'theme.new': newTheme,
@@ -842,11 +843,11 @@ const menus = {
     ];
   },
   Settings: () => [
-    ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Theme…', 'settings.theme', ''], ['Templates…', 'settings.templates', ''], ['Remote Vault Sync…', 'file.backupSettings', ''], '-',
+    ['Preferences…', 'settings.prefs', 'Ctrl+,'], '-',
     ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
     ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled],
-    // Not a switch: shows whether sync is on (#11). Opens Remote Vault Sync.
-    [syncActive() ? 'Remote Sync: on' : 'Remote Sync: off', 'file.backupSettings', '', syncActive()]
+    // Not a switch: shows whether sync is on (#11). Opens Preferences › Vault › Remote Vault.
+    [syncActive() ? 'Remote Sync: on' : 'Remote Sync: off', 'settings.remoteVault', '', syncActive()]
   ],
   Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
 };
@@ -1166,6 +1167,8 @@ function refreshChrome() {
   document.querySelector('[data-cmd="view.wrap"]').classList.toggle('on', settings.wrap);
   document.querySelector('[data-cmd="view.whitespace"]').classList.toggle('on', settings.whitespace);
   document.querySelector('[data-cmd="view.sidebar"]').classList.toggle('on', settings.side);
+  document.querySelector('[data-cmd="view.sidebar"]').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
+  document.querySelector('[data-cmd="view.minimap"]').classList.toggle('on', settings.minimap);
   $('st-lang').textContent = L.displayName(t.lang);
   $('st-mode').textContent = isMd ? (t.mode === 'rendered' ? 'Rendered · editing' : 'Source mode') : L.isCanvas(t.lang) ? (t.mode === 'rendered' ? 'Canvas' : 'Canvas JSON') : 'Source';
   $('st-eol').textContent = t.eol;
@@ -2140,7 +2143,7 @@ const themeCtx = () => ({
 
 function showThemeWindow() { openThemeWindow(themeCtx()); }
 
-function showPreferences() {
+function showPreferences(page) {
   openPreferences(settings, T.themes, (k, v) => setSetting(k, v), {
     editTheme, newTheme, editMdStyle, themeWindow: showThemeWindow,
     changeVault: chooseVault,
@@ -2160,7 +2163,7 @@ function showPreferences() {
     themeCtx,
     previewTheme: (id) => T.applyTheme(id),
     version: () => __APP_VERSION__
-  });
+  }, ...(page ? [page] : []));
 }
 
 async function editTheme() { await openPaths([T.themePath(settings.theme)]); }

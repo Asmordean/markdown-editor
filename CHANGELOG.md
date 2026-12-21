@@ -6,6 +6,16 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 Nothing yet.
 
+## 1.8.0 (2026-12-21)
+
+### Changed
+
+- The Settings menu no longer lists Theme…, Templates… and Remote Vault Sync…: they are in
+  Preferences. "Remote Sync: on/off" opens Preferences › Vault › Remote Vault.
+- The side panel button moved from the toolbar to the end of the panel's own tab row. It folds
+  the panel down to the width of the button with a short animation, and opens it again.
+- In its old toolbar place, the same icon turned around shows or hides the minimap.
+
 ## 1.7.0 (2026-12-21)
 
 ### Changed
