@@ -155,7 +155,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
     ] },
     { id: 'sync', name: 'Remote Vault Sync', tabs: [['', sec('Remote Vault Sync', `
         <div class="fld"><span>Status</span><p class="hint">${s.backup?.enabled ? `Syncing the vault with <code>${esc(s.backup.user)}@${esc(s.backup.host)}</code> over SFTP.` : 'Off. Keep your vault in step with your own server over SSH (SFTP), for every computer you use.'}</p></div>
-        <div class="fld"><span></span><span class="inline"><button class="bt" data-act="backupSettings">Sync settings…</button></span></div>`)]] },
+        <div class="fld"><span></span><span class="inline"><button class="bt" data-act="backupSettings">Sync…</button></span></div>`)]] },
     { id: 'updates', name: 'Updates', tabs: [['', sec('Updates', `
         <label class="chk"><input type="checkbox" data-k="checkUpdates"${s.checkUpdates ? ' checked' : ''}> Check for updates when ForgePad starts</label>
         <div class="fld"><span></span><span class="inline"><button class="bt" data-act="checkUpdates">Check now</button></span></div>`)]] }
@@ -248,7 +248,8 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
   // ---- changes wait for Apply / OK
   const pending = new Map();
   const val = (k) => (pending.has(k) ? pending.get(k) : s[k]);
-  const dirty = () => { $('#pref-apply').disabled = !pending.size; };
+  // Every touched setting is applied on OK (re-applying one is harmless); Apply lights up for real changes.
+  const dirty = () => { $('#pref-apply').disabled = ![...pending].some(([k, v]) => v !== s[k]); };
   const applyAll = () => {
     for (const [k, v] of pending) apply(k, v);
     pending.clear();
@@ -264,7 +265,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
     inp.addEventListener(ev, () => {
       const v = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' || inp.type === 'range' ? Number(inp.value) : inp.value;
       if (inp.type === 'number' && (!isFinite(v) || v <= 0)) return;
-      if (v === s[k]) pending.delete(k); else pending.set(k, v);
+      pending.set(k, v);
       dirty();
       if (k === 'lineSpacing') $('#ls-val').textContent = v;
       if (k === 'sideSpacing') $('#ss-val').textContent = v + ' px';

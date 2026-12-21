@@ -96,7 +96,11 @@ try {
   console.log(await ev(`[...${top}.querySelector('.dlg-help').children].map(e=>e.tagName+': '+e.textContent.slice(0,60)).join('\\n')`));
   await shot('9-prefs-help');
   await drag(-150, 5); h = await pr(); d = await mr(); ok('help moves with the dialog', near(h.x, d.x + d.w + 10), JSON.stringify([h, d]));
-  await drag(600, 0); h = await pr(); d = await mr(); ok('help goes left when there is no room', near(h.x + h.w, d.x - 10), JSON.stringify([h, d]));
+  // Preferences is wide (like KDE's settings), so after the drag the help may fit on neither side: then it goes inside.
+  await drag(600, 0); h = await pr(); d = await mr();
+  const W = await ev(`innerWidth`), side = d.x + d.w + 320 <= W ? 'right' : d.x - 320 >= 0 ? 'left' : 'inside';
+  const inside = await ev(`!!${top}.querySelector('.modal .dlg-help.inside')`);
+  ok('help goes to the side with room (else inside)', side === 'right' ? near(h.x, d.x + d.w + 10) : side === 'left' ? near(h.x + h.w, d.x - 10) : inside, JSON.stringify([side, h, d]));
   await drag(-600, 0);
   await cmd('Emulation.setDeviceMetricsOverride', { width: 640, height: 500, deviceScaleFactor: 1, mobile: false });
   await until(() => ev(`!!${top}.querySelector('.modal .dlg-help.inside')`), 'help inside'); ok('help goes inside in a small window', await vis('.help')); await shot('10-small');
