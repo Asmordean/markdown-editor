@@ -4,7 +4,16 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased (1.5.x)
 
-Nothing yet.
+### Fixed
+
+- The minimap no longer changes while scrolling, its position box keeps one height, and dragging
+  it no longer jumps. Like VS Code's, the minimap now draws each line as the rows it wraps to,
+  worked out from its text as it shows on screen (in Rendered mode a link's text without its
+  address, no # or ** symbols, headings and tables at their own height), so it only changes when
+  the text or the window's width does. The box is the screen's height and starts on the first
+  line on screen.
+- In Rendered mode, the note no longer jumps when a table scrolls into view: off screen, a table
+  counted as one line until it was drawn.
 
 ## 1.5.0 (2026-12-20)
 

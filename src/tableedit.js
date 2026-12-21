@@ -171,6 +171,7 @@ export function spannedTables(state) {
 
 const CONTROLS = '.cm-lp-cell, .cm-lp-tabletools, .cm-lp-grip, .cm-lp-hint'; // parts of a drawn table that handle their own events
 const htmlOf = new WeakMap(); // table element -> the HTML it shows
+const sizeWatch = new WeakMap(); // table element -> its ResizeObserver
 
 const drawnAs = new WeakMap(); // cell -> the HTML it was drawn from; a missing picture may have been swapped since
 
@@ -190,13 +191,43 @@ function paint(dom, html) {
   }));
 }
 
+// Heights of drawn tables, by their HTML. Off screen, CodeMirror only has a widget's estimate to
+// go on: without one it counts a table as one line, so everything below it (and the minimap)
+// jumped when it came on screen, and again whenever the editor had forgotten its real height.
+const heightOf = new Map();
+const rememberHeight = (html, h) => {
+  if (!(h > 0)) return;
+  heightOf.delete(html);
+  heightOf.set(html, h);
+  if (heightOf.size > 500) heightOf.delete(heightOf.keys().next().value);
+};
+/**
+ * A first guess for a table not drawn yet: a row per <tr>, as tall as its tallest cell, a cell
+ * wrapping at its share of about 90 characters across, and a picture adding its own height.
+ */
+function guessHeight(html) {
+  let h = 35; // the block's padding and the space under the table (measured)
+  for (const row of html.split(/<tr[\s>]/).slice(1)) {
+    const cells = row.split(/<t[dh][\s>]/).slice(1), across = Math.max(8, 90 / Math.max(1, cells.length));
+    let lines = 1;
+    for (const c of cells) lines = Math.max(lines, Math.ceil(c.replace(/<[^>]*>/g, '').replace(/&#?\w+;/g, ' ').trim().length / across));
+    h += 38 + 25 * (lines - 1) + (/<img[\s>]/.test(row) ? 120 : 0);
+  }
+  return h;
+}
+
 export class TableWidget extends WidgetType {
   constructor(html, dir) { super(); this.html = html; this.dir = dir; }
   eq(o) { return o.html === this.html; }
+  get estimatedHeight() { return heightOf.get(this.html) ?? guessHeight(this.html); }
   toDOM(view) {
     const d = document.createElement('div');
     d.className = 'cm-lp-block';
     d.innerHTML = this.html;
+    // Remembered as it's drawn and whenever it changes size (pictures loading, the window resized).
+    const ro = new ResizeObserver(() => { if (d.isConnected) rememberHeight(htmlOf.get(d), d.offsetHeight); });
+    ro.observe(d);
+    sizeWatch.set(d, ro);
     htmlOf.set(d, this.html);
     for (const td of d.querySelectorAll('td, th')) drawnAs.set(td, td.innerHTML);
     d.addEventListener('error', (e) => {
@@ -230,7 +261,7 @@ export class TableWidget extends WidgetType {
     return d;
   }
   updateDOM(dom) { paint(dom, this.html); return true; }
-  destroy(dom) { dom.dispatchEvent(new CustomEvent('fp-tablegone')); }
+  destroy(dom) { sizeWatch.get(dom)?.disconnect(); dom.dispatchEvent(new CustomEvent('fp-tablegone')); }
   // Keys, mouse and clipboard inside the cell being edited are the cell's own business.
   ignoreEvent(e) { return e.type !== 'mouseover' && !!e.target?.closest?.(CONTROLS); }
 }
