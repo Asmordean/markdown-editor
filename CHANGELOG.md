@@ -13,8 +13,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - The dot marking a tab as changed goes away when undo (or any other edit) brings the text back
   to what was saved (#39).
-- On Windows, tabs can be dragged to reorder them, as on Linux. They move as you drag, the strip
-  scrolls when you reach its end, and Esc puts the tab back (#41).
+- On Windows, tabs can be dragged to reorder them, as on Linux. The tab follows the
+  mouse while the others make room, with a marked gap where it will land. The strip scrolls when
+  you reach its end, and Esc puts the tab back (#41).
 
 ## 1.5.2 (2026-12-21)
 

@@ -44,8 +44,8 @@ try {
   const up = { type: 'pointerUp', button: 0 };
   await drag(first, last.mid + 8, [up]); ok('dragging moves the first tab to the end', (await names()) === 'two three one', await names());
   ok('the dragged tab is the current one, with its own text', (await ev(`return window.forgePad.view.state.doc.line(1).text`)) === '# one.md');
-  await drag(await tab(2), 2, []); ok('it moves while it is dragged', (await names()) === 'one two three', await names());
-  await type('\uE00C'); await mouse([up]); ok('Esc puts it back', (await names()) === 'two three one', await names());
+  await drag(await tab(2), 2, []); ok('the others make room while it is dragged', await ev(`return [...document.querySelectorAll('.tab')].every((t) => t.style.transform) && !!document.querySelector('.tab-gap')`));
+  await type('\uE00C'); await mouse([up]); ok('Esc puts it back', (await names()) === 'two three one' && !(await ev(`return !!document.querySelector('.tab-gap, .tab.dragging')`)), await names());
 
   const at = await tab(0);
   await mouse([{ type: 'pointerMove', duration: 0, x: at.left, y: at.y }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }]);

@@ -1047,13 +1047,13 @@ function showShortcuts() {
 // ---------------------------------------------------------------- rendering chrome
 
 const tabsEl = $('tabs');
-let draggedTab = null;
+let tabDrag = null; // a tab being dragged: { paint }
 
 function renderTabs() {
   tabsEl.innerHTML = '';
   tabs.forEach((t, i) => {
     const b = document.createElement('div');
-    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '') + (t === draggedTab ? ' dragging' : '');
+    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '');
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', i === active ? 'true' : 'false');
     b.tabIndex = 0;
@@ -1085,7 +1085,8 @@ function renderTabs() {
     });
     tabsEl.appendChild(b);
   });
-  tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (tabDrag) tabDrag.paint(); // redrawn in the middle of a drag: put everything back where it was
+  else tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPaneB();
 }
 
@@ -1104,62 +1105,93 @@ function moveTab(tab, to) {
 // Dragging a tab along the strip (#41). Pointer events, because on Windows the web page gets no
 // drag and drop events: Tauri takes them all to report files dropped on the window. Pressing a
 // tab redraws the strip, so the listeners are on the window, not on the tab.
+//
+// The tab follows the pointer and the others slide aside to leave a gap where it will land. Until
+// it's dropped that is all done with transforms: the tabs' order and the page's layout don't change.
+const tabGap = document.createElement('div');
+tabGap.className = 'tab-gap';
 tabsEl.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.tab');
   if (e.button !== 0 || !el || e.target.closest('.x')) return;
   const tab = tabs[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
-  const home = tabs.indexOf(tab), x0 = e.clientX;
-  let x = x0, frame = 0;
-  // The tab goes after every other tab whose middle is left of the pointer.
-  const place = () => {
-    const at = tabs.indexOf(tab);
-    if (at < 0) return stop();
-    let to = 0;
-    [...tabsEl.querySelectorAll('.tab')].forEach((b, i) => {
-      const r = b.getBoundingClientRect();
-      if (i !== at && x > r.left + r.width / 2) to++;
+  const x0 = e.clientX;
+  let x = x0, scroll0 = 0, frame = 0, to = -1, left = 0;
+  // offsetLeft, scrollLeft and transforms are all in the strip's own pixels, before the
+  // interface size is applied; the pointer's are not.
+  const scale = settings.uiSize / 9.75;
+  const paint = () => {
+    const els = [...tabsEl.querySelectorAll('.tab')], from = tabs.indexOf(tab), me = els[from];
+    if (!me) return stop();
+    const width = me.offsetWidth, last = els[els.length - 1];
+    left = me.offsetLeft + (x - x0) / scale + tabsEl.scrollLeft - scroll0;
+    left = Math.max(0, Math.min(left, last.offsetLeft + last.offsetWidth - width));
+    to = from;
+    els.forEach((b, i) => {
+      if (i === from) return;
+      // A tab makes room once the dragged one's edge is past its middle.
+      const middle = b.offsetLeft + b.offsetWidth / 2;
+      const shift = i > from && left + width > middle ? -1 : i < from && left < middle ? 1 : 0;
+      to -= shift;
+      b.style.transform = shift ? `translateX(${shift * width}px)` : '';
     });
-    moveTab(tab, to);
+    me.classList.add('dragging');
+    me.style.transform = `translateX(${left - me.offsetLeft}px)`;
+    const there = els[to];
+    tabGap.style.width = width + 'px';
+    tabGap.style.left = (to > from ? there.offsetLeft + there.offsetWidth - width : there.offsetLeft) + 'px';
+    if (!tabGap.isConnected) tabsEl.appendChild(tabGap);
   };
   // Held near an end of the strip, it scrolls to the tabs beyond.
   const scroll = () => {
     const r = tabsEl.getBoundingClientRect(), before = tabsEl.scrollLeft;
     if (x < r.left + 30) tabsEl.scrollLeft -= 8;
     else if (x > r.right - 30) tabsEl.scrollLeft += 8;
-    if (tabsEl.scrollLeft !== before) place();
-    if (draggedTab) frame = requestAnimationFrame(scroll);
+    if (tabsEl.scrollLeft !== before) paint();
+    if (tabDrag) frame = requestAnimationFrame(scroll);
   };
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
     x = ev.clientX;
-    if (!draggedTab) {
-      if (Math.abs(x - x0) < 5) return;
-      draggedTab = tab;
+    if (!tabDrag) {
+      if (Math.abs(x - x0) < 4) return;
+      tabDrag = { paint };
+      scroll0 = tabsEl.scrollLeft;
+      tabsEl.classList.add('reordering');
       tabsEl.setPointerCapture(e.pointerId); // keeps the drag going outside the window
       frame = requestAnimationFrame(scroll);
-      renderTabs();
     }
-    place();
+    paint();
   };
   const stop = () => {
     cancelAnimationFrame(frame);
     window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', stop);
+    window.removeEventListener('pointerup', drop);
     window.removeEventListener('pointercancel', cancel);
     window.removeEventListener('keydown', key, true);
-    if (!draggedTab) return;
-    draggedTab = null;
-    renderTabs();
+    tabDrag = null;
+    tabsEl.classList.remove('reordering');
   };
-  const cancel = () => { if (draggedTab) moveTab(tab, home); stop(); };
+  const finish = (at) => {
+    if (!tabDrag) return stop();
+    const seen = left - tabsEl.scrollLeft;
+    stop();
+    if (at === tabs.indexOf(tab)) renderTabs(); else moveTab(tab, at);
+    // From where it was let go, it glides into its place.
+    const me = tabsEl.querySelectorAll('.tab')[tabs.indexOf(tab)];
+    if (!me || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const by = seen - (me.offsetLeft - tabsEl.scrollLeft), lift = { position: 'relative', zIndex: 1 };
+    me.animate([{ ...lift, transform: `translateX(${by}px)` }, { ...lift, transform: 'none' }], { duration: 120, easing: 'ease-out' });
+  };
+  const drop = (ev) => { if (ev.pointerId === e.pointerId) finish(to); };
+  const cancel = () => finish(tabs.indexOf(tab));
   const key = (ev) => {
-    if (ev.key !== 'Escape' || !draggedTab) return;
+    if (ev.key !== 'Escape' || !tabDrag) return;
     ev.preventDefault();
     ev.stopPropagation();
     cancel();
   };
   window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', stop);
+  window.addEventListener('pointerup', drop);
   window.addEventListener('pointercancel', cancel);
   window.addEventListener('keydown', key, true);
 });
