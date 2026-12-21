@@ -78,26 +78,42 @@ const clean = (html) => DOMPurify.sanitize(html, {
   FORBID_ATTR: ['style', 'formaction', 'action']
 });
 
-/** HTML body for a document: rendered Markdown, or the code as preformatted text. */
-export async function renderBody(text, lang, { mathml = false } = {}) {
+// Web pictures are parked here while the page is put together, so none load in the app on their own.
+const PARKED = 'data-fp-web-src';
+
+/**
+ * HTML body for a document: rendered Markdown, or the code as preformatted text.
+ * `web`: true shows web pictures, false puts their description in their place, 'keep' keeps
+ * their addresses in the HTML without loading them here (an exported file).
+ */
+export async function renderBody(text, lang, { mathml = false, web = true } = {}) {
   // Inline HTML in the note is kept (for <br>, <sub>, <details>...) but cleaned:
   // no scripts, event handlers, styles, forms, frames or <base>.
   if (lang !== 'md') return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
   const box = document.createElement('div');
-  box.innerHTML = clean(md.render(withoutProperties(text)));
+  const inert = new DOMParser().parseFromString(clean(md.render(withoutProperties(text))), 'text/html');
+  for (const i of inert.querySelectorAll('img')) {
+    const src = i.getAttribute('src') || '';
+    if (/^(https?:)?\/\//i.test(src)) { i.setAttribute(PARKED, src); i.removeAttribute('src'); i.removeAttribute('srcset'); }
+  }
+  box.append(...inert.body.childNodes);
   await finishHtml(box, { light: true });
   // A standalone file has no KaTeX stylesheet: keep the MathML, which browsers draw themselves.
   if (mathml) box.querySelectorAll('.katex-html').forEach((x) => x.remove());
-  return { html: box.innerHTML, cls: 'paper' };
+  if (web === false) for (const i of box.querySelectorAll(`img[${PARKED}]`)) {
+    i.replaceWith(Object.assign(document.createElement('span'), { textContent: `[image: ${i.alt || i.getAttribute(PARKED)}]` }));
+  }
+  // Back to src in the text only: set on the element, the picture would load here.
+  return { html: box.innerHTML.replaceAll(` ${PARKED}=`, ' src='), cls: 'paper' };
 }
 
 /** The tokens of a Markdown note, for the Word export. */
 export const markdownTokens = (text) => md.parse(withoutProperties(text), {});
 
-export async function printDocument(text, lang, title) {
+export async function printDocument(text, lang, title, { web = true } = {}) {
   ensureStyle();
   const root = document.getElementById('print-root');
-  const { html, cls } = await renderBody(text, lang);
+  const { html, cls } = await renderBody(text, lang, { web });
   root.className = 'print-root';
   root.innerHTML = `<article class="${cls}">${html}</article>`;
   const oldTitle = document.title;
@@ -113,7 +129,7 @@ export async function printDocument(text, lang, title) {
 }
 
 export async function standaloneHtml(text, lang, title) {
-  const { html, cls } = await renderBody(text, lang, { mathml: true });
+  const { html, cls } = await renderBody(text, lang, { mathml: true, web: 'keep' });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>

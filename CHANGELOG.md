@@ -2,11 +2,62 @@
 
 Changes to ForgePad, newest first. Work in progress is listed under **Unreleased**.
 
-## Unreleased (1.4.x)
+## Unreleased (1.5)
+
+### Added
+
+- Themes set the colour of the minimap's box showing which part of the note is on screen
+  (`minimapPosition`). Theme files without it get one worked out from their own colours.
+- **Paste as image** in the right-click menu of a Markdown note, when the clipboard holds a
+  picture, a picture file or the web address of a picture (only the types ForgePad shows: PNG,
+  JPEG, GIF, WebP, SVG, BMP and AVIF). A picture is saved in the note's assets folder, a picture
+  file is copied there, and a web address is linked; pasting a web picture counts as an answer to
+  load it.
+- Pictures from the web: until a note has an answer, a box where each picture would be says
+  where it comes from and asks whether to load the note's web pictures, and the answer is kept
+  for that note. Preferences › Pictures from the web chooses Always load them, Ask for each note
+  or Don’t load them. Preferences › Pictures shows how many notes have an answer, like a
+  browser's site data: Manage… lists them to remove some, and Clear… (after asking) removes
+  them all so every note asks again. Pictures not loaded show as a small placeholder that loads when clicked. Printing
+  follows the same answer; an HTML export keeps the addresses without loading them.
+- Pictures from outside the vault (such as `../Pictures/cat.png`) are asked about the same way,
+  because files outside the vault aren’t tracked and the picture breaks if they move. Pictures
+  beside a note that is itself outside the vault show as before. This covers canvas cards too.
+
+### Changed
+
+- Typing in a long note is much quicker with the minimap on: it now works out only the part it
+  shows, so how long the note is no longer matters to it. On a 27,000-line note a key took about
+  55 ms in Source mode and 60 ms in Rendered mode; now both take about 17 ms, the same as with the
+  minimap off.
+- Rendered mode does less work for each key on long notes.
+- The minimap's position box is a little easier to see in the built-in themes.
+- The list of languages for a code block looks like the app's other menus.
+- “Load images from the internet automatically” in Preferences is now the Pictures from the web
+  choice. If it was on, notes now ask; if it was off, web pictures still wait for a click.
 
 ### Fixed
 
-- On Windows, Ctrl+Shift+V and Edit › Paste no longer ask whether ForgePad may see the clipboard.
+- On Windows, Ctrl+Shift+V and Edit › Paste no longer ask whether ForgePad may see the clipboard. (#34)
+- A link pasted from a web page with only part of an address (such as `/wiki/Markdown`) keeps its
+  text but not the link, which would have pointed at a file on this computer.
+- A few messages used straight apostrophes among curly ones.
+- Turning the minimap off left some of its mouse listeners behind.
+
+### Development
+
+- The app tests are in the repository (`tests/`, `npm run test:app`), with a guide for
+  contributors (`CONTRIBUTING.md`). Every pull request is checked for known security problems in
+  the packages, and runs the Rust and app tests.
+- The minimap is ForgePad's own code now, adapted from `@replit/codemirror-minimap` (credited in
+  `THIRD-PARTY-NOTICES.md`), which is no longer a dependency.
+
+### Security
+
+- Opening a note no longer shows pictures from outside the vault, or tells a website the note
+  was opened, without asking first (see Added).
+- The HTML cleaner used for printing, export and diagrams (DOMPurify) is updated to 3.5.2, and
+  markdown-it to 15.1.1.
 
 ## 1.4.7 (2026-12-20)
 

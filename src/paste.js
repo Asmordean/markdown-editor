@@ -48,7 +48,8 @@ function code(s) {
   return tick + pad + s + pad + tick;
 }
 
-const usableUrl = (u) => /^(https?:|mailto:|tel:|#)/i.test(u || '') || (u && !/^[a-z][\w+.-]*:/i.test(u) && !/^\/\//.test(u));
+// Only full addresses: a pasted page's own links ("/wiki/Markdown", "page.html") would point at files on this computer.
+const usableUrl = (u) => /^(https?:|mailto:|tel:)/i.test(u || '');
 
 // ---------------------------------------------------------------- inline
 
@@ -70,7 +71,7 @@ function inline(node, ctx, inCode = false) {
     if (tag === 'A') {
       const href = n.getAttribute('href') || '', text = inline(n, ctx);
       if (!text.trim()) continue;
-      if (!usableUrl(href) || href.startsWith('#')) { out += text; continue; }
+      if (!usableUrl(href)) { out += text; continue; }
       ctx.rich = true;
       out += wrap('[', text, `](${href.replace(/[()\s]/g, encodeURIComponent)})`);
       continue;

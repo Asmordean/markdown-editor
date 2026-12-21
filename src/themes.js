@@ -7,7 +7,8 @@ const KEYS = {
   background: 'bg', panel: 'pn', chrome: 'ch', border: 'bd', text: 'tx', muted: 'mu',
   accent: 'ac', selection: 'sel', currentLine: 'cur',
   heading: 'h', keyword: 'k', string: 's', comment: 'c', number: 'n', variable: 'v', function: 'f',
-  renderedMdBackground: 'mdmb', renderedMdForeground: 'mdmf', canvasNoteBackground: 'cvbg', alertBackground: 'alert'
+  renderedMdBackground: 'mdmb', renderedMdForeground: 'mdmf', canvasNoteBackground: 'cvbg', alertBackground: 'alert',
+  minimapPosition: 'mmpos'
 };
 
 /** Mixes a #rrggbb colour toward white (amt > 0) or black (amt < 0). */
@@ -25,10 +26,11 @@ function derived(c, dark) {
     renderedMdBackground: dark ? shade(c.background, 0.12) : shade(c.background, -0.08),
     renderedMdForeground: c.muted,
     canvasNoteBackground: shade(c.background, dark ? 0.15 : -0.15),
-    alertBackground: dark ? '#4a3a12' : '#ffe9b0'
+    alertBackground: dark ? '#4a3a12' : '#ffe9b0',
+    minimapPosition: c.muted
   };
 }
-const NEW_KEYS = ['renderedMdBackground', 'renderedMdForeground', 'canvasNoteBackground', 'alertBackground'];
+const NEW_KEYS = ['renderedMdBackground', 'renderedMdForeground', 'canvasNoteBackground', 'alertBackground', 'minimapPosition'];
 
 export const builtinThemes = {
   dark: {
@@ -37,7 +39,8 @@ export const builtinThemes = {
       background: '#1b1d23', panel: '#16181d', chrome: '#22252c', border: '#2d313a', text: '#d7dae0', muted: '#8b93a1',
       accent: '#6cb6ff', selection: '#2a3446', currentLine: '#21242b',
       heading: '#6cb6ff', keyword: '#c792ea', string: '#a5d6a7', comment: '#7f8794', number: '#f2a65a', variable: '#f07178', function: '#82aaff',
-      renderedMdBackground: '#333333', renderedMdForeground: '#777777', canvasNoteBackground: '#3d3f44', alertBackground: '#4a3a12'
+      renderedMdBackground: '#333333', renderedMdForeground: '#777777', canvasNoteBackground: '#3d3f44', alertBackground: '#4a3a12',
+      minimapPosition: '#8b93a1'
     }
   },
   light: {
@@ -46,7 +49,8 @@ export const builtinThemes = {
       background: '#ffffff', panel: '#f5f6f8', chrome: '#eceef2', border: '#d9dce2', text: '#1f2328', muted: '#5b6472',
       accent: '#0b62c4', selection: '#dbe8fb', currentLine: '#f3f6fb',
       heading: '#0b62c4', keyword: '#7c3aed', string: '#1a7f37', comment: '#6a737d', number: '#b35900', variable: '#b42318', function: '#0b62c4',
-      renderedMdBackground: '#e8eaee', renderedMdForeground: '#6e7681', canvasNoteBackground: '#d9d9d9', alertBackground: '#ffe9b0'
+      renderedMdBackground: '#e8eaee', renderedMdForeground: '#6e7681', canvasNoteBackground: '#d9d9d9', alertBackground: '#ffe9b0',
+      minimapPosition: '#5b6472'
     }
   },
   forest: {
@@ -55,7 +59,8 @@ export const builtinThemes = {
       background: '#1d211e', panel: '#171a18', chrome: '#232824', border: '#323a34', text: '#dbe2dc', muted: '#8e9a91',
       accent: '#8fd19e', selection: '#2c3a30', currentLine: '#222824',
       heading: '#8fd19e', keyword: '#e0a8d8', string: '#d8c58a', comment: '#7c877f', number: '#f2a65a', variable: '#f0918b', function: '#9fc4f0',
-      renderedMdBackground: '#353b36', renderedMdForeground: '#7c877f', canvasNoteBackground: '#3f4240', alertBackground: '#4a4018'
+      renderedMdBackground: '#353b36', renderedMdForeground: '#7c877f', canvasNoteBackground: '#3f4240', alertBackground: '#4a4018',
+      minimapPosition: '#8e9a91'
     }
   }
 };

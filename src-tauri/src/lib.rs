@@ -767,7 +767,6 @@ fn can_update(app: AppHandle) -> bool {
         .is_some_and(|k| !k.trim().is_empty())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Whether the right-click menu keeps Windows' Emoji item (Preferences › Writing). Off by default.
 static EMOJI_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -898,6 +897,251 @@ fn allow_clipboard(window: &tauri::WebviewWindow) {
     let _ = window;
 }
 
+// ---------------------------------------------------------------- Paste as image
+
+/// Whether the right-click menu may offer "Paste as image": the page sets it while an editor
+/// holding a Markdown note has the focus.
+static PICTURE_PASTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+fn set_picture_paste(on: bool) {
+    PICTURE_PASTE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The picture types ForgePad's notes can show (main.js IMAGE_EXT).
+const PICTURE_TYPES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+
+/// Whether a file name or address ends in one of PICTURE_TYPES, ignoring ?query and #part.
+fn is_picture_name(name: &str) -> bool {
+    let name = name.split(['?', '#']).next().unwrap_or("");
+    let last = name.rsplit(['/', '\\']).next().unwrap_or("");
+    last.rsplit_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && PICTURE_TYPES.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// A web address of a picture: http or https, nothing else on the clipboard, a picture type.
+fn picture_url(text: &str) -> Option<String> {
+    let t = text.trim();
+    let lower = t.to_ascii_lowercase();
+    let web = lower.starts_with("https://") || lower.starts_with("http://");
+    (web && !t.chars().any(char::is_whitespace) && is_picture_name(&t[t.find("://")? + 3..]))
+        .then(|| t.to_string())
+}
+
+/// The picture files among file addresses (file://…) or full paths; only files that exist.
+fn picture_files<'a>(items: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    items
+        .into_iter()
+        .filter_map(|i| {
+            let i = i.trim();
+            let path = if i.starts_with("file://") {
+                tauri::Url::parse(i).ok()?.to_file_path().ok()?
+            } else {
+                PathBuf::from(i)
+            };
+            (path.is_absolute() && is_picture_name(&path.to_string_lossy()) && path.is_file())
+                .then(|| path.to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+/// What the clipboard holds that can go into a note as a picture.
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum PictureClip {
+    /// Picture files (copied in a file manager, or their paths as text).
+    Files { paths: Vec<String> },
+    /// A picture itself, as PNG in base64 when ForgePad read it; on Windows the page reads it.
+    Image { png: Option<String> },
+    /// The web address of a picture.
+    Web { url: String },
+}
+
+/// Text on the clipboard as a picture: a web address, or paths of picture files.
+fn picture_text(text: &str) -> Option<PictureClip> {
+    if let Some(url) = picture_url(text) {
+        return Some(PictureClip::Web { url });
+    }
+    let paths = picture_files(text.lines().filter(|l| !l.trim().is_empty()));
+    (!paths.is_empty() && paths.len() == text.lines().filter(|l| !l.trim().is_empty()).count())
+        .then_some(PictureClip::Files { paths })
+}
+
+/// Looks at the clipboard. With `read`, also reads the picture itself (Linux).
+#[cfg(target_os = "linux")]
+fn clipboard_picture(read: bool) -> Option<PictureClip> {
+    let cb = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    let uris = cb.wait_for_uris();
+    let paths = picture_files(uris.iter().map(|u| u.as_str()));
+    if !paths.is_empty() {
+        return Some(PictureClip::Files { paths });
+    }
+    if cb.wait_is_image_available() {
+        if !read {
+            return Some(PictureClip::Image { png: None });
+        }
+        let png = cb.wait_for_image()?.save_to_bufferv("png", &[]).ok()?;
+        return Some(PictureClip::Image { png: Some(base64::engine::general_purpose::STANDARD.encode(png)) });
+    }
+    picture_text(&cb.wait_for_text()?)
+}
+
+/// Looks at the clipboard. A picture is left for the page to read: WebView2 gives it as PNG.
+#[cfg(windows)]
+fn clipboard_picture(_read: bool) -> Option<PictureClip> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
+    use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+
+    // SAFETY: the clipboard is opened and closed here, on the window's thread, and every handle
+    // read from it is used before CloseClipboard.
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let found = (|| {
+            if IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() {
+                if let Ok(h) = GetClipboardData(CF_HDROP.0 as u32) {
+                    let drop = HDROP(h.0);
+                    let mut names = Vec::new();
+                    for i in 0..DragQueryFileW(drop, u32::MAX, None) {
+                        let len = DragQueryFileW(drop, i, None) as usize;
+                        let mut buf = vec![0u16; len + 1];
+                        DragQueryFileW(drop, i, Some(&mut buf));
+                        names.push(String::from_utf16_lossy(&buf[..len]));
+                    }
+                    let paths = picture_files(names.iter().map(|n| n.as_str()));
+                    if !paths.is_empty() {
+                        return Some(PictureClip::Files { paths });
+                    }
+                }
+            }
+            let png = RegisterClipboardFormatW(windows_core::w!("PNG"));
+            if IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok() || (png != 0 && IsClipboardFormatAvailable(png).is_ok()) {
+                return Some(PictureClip::Image { png: None });
+            }
+            if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_ok() {
+                let g = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0);
+                let p = GlobalLock(g) as *const u16;
+                if p.is_null() {
+                    return None;
+                }
+                let all = std::slice::from_raw_parts(p, GlobalSize(g) / 2);
+                let text = String::from_utf16_lossy(&all[..all.iter().position(|&c| c == 0).unwrap_or(all.len())]);
+                let _ = GlobalUnlock(g);
+                return picture_text(&text);
+            }
+            None
+        })();
+        let _ = CloseClipboard();
+        found
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn clipboard_picture(_read: bool) -> Option<PictureClip> {
+    None
+}
+
+/// Adds "Paste as image" under Paste in the right-click menu, when a Markdown note is being edited
+/// and the clipboard holds a picture, a picture file or a picture's web address. Choosing it sends
+/// what the clipboard holds to the page ("paste-as-image"), which puts it in the note.
+fn picture_menu(window: &tauri::WebviewWindow) {
+    use tauri::Emitter;
+    let app = window.app_handle().clone();
+    let paste = move || {
+        if let Some(clip) = clipboard_picture(true) {
+            let _ = app.emit("paste-as-image", clip);
+        }
+    };
+    let wanted = || PICTURE_PASTE.load(std::sync::atomic::Ordering::Relaxed);
+
+    #[cfg(target_os = "linux")]
+    let _ = window.with_webview(move |wv| {
+        use webkit2gtk::{ContextMenuAction, ContextMenuExt, ContextMenuItem, ContextMenuItemExt, HitTestResultExt, WebViewExt};
+        let action = webkit2gtk::gio::SimpleAction::new("fp-paste-picture", None);
+        action.connect_activate(move |_, _| paste());
+        wv.inner().connect_context_menu(move |_, menu, _, hit| {
+            if wanted() && hit.context_is_editable() && clipboard_picture(false).is_some() {
+                let item = ContextMenuItem::from_gaction(&action, "Paste as image", None);
+                let at = menu.items().iter().position(|i| i.stock_action() == ContextMenuAction::Paste);
+                menu.insert(&item, at.map_or(-1, |i| i as i32 + 1));
+            }
+            false
+        });
+    });
+
+    #[cfg(windows)]
+    let _ = window.with_webview(move |webview| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2Environment9, ICoreWebView2_11, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        };
+        use webview2_com::{take_pwstr, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler};
+        use windows_core::{Interface, BOOL, PWSTR};
+
+        let Ok(env) = webview.environment().cast::<ICoreWebView2Environment9>() else { return };
+        let paste = std::rc::Rc::new(paste);
+        let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            if !wanted() {
+                return Ok(());
+            }
+            // SAFETY: COM calls on the window's own thread, where WebView2 raises the event.
+            unsafe {
+                let mut editable = BOOL::default();
+                args.ContextMenuTarget()?.IsEditable(&mut editable)?;
+                if !editable.as_bool() || clipboard_picture(false).is_none() {
+                    return Ok(());
+                }
+                let item = env.CreateContextMenuItem(
+                    windows_core::w!("Paste as image"),
+                    None::<&windows::Win32::System::Com::IStream>,
+                    COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                )?;
+                let paste = paste.clone();
+                let chosen = CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                    paste();
+                    Ok(())
+                }));
+                let mut token = 0i64;
+                item.add_CustomItemSelected(&chosen, &mut token)?;
+                let items = args.MenuItems()?;
+                let mut count = 0;
+                items.Count(&mut count)?;
+                let mut at = count;
+                for i in 0..count {
+                    let mut name = PWSTR::null();
+                    items.GetValueAtIndex(i)?.Name(&mut name)?;
+                    if take_pwstr(name) == "paste" {
+                        at = i + 1;
+                        break;
+                    }
+                }
+                items.InsertValueAtIndex(at, &item)?;
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        // SAFETY: see above.
+        let done = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|view| view.cast::<ICoreWebView2_11>())
+                .and_then(|view| view.add_ContextMenuRequested(&handler, &mut token))
+        };
+        if let Err(e) = done {
+            eprintln!("Couldn't add Paste as image to the right-click menu: {e}");
+        }
+    });
+
+    #[cfg(not(any(target_os = "linux", windows)))]
+    let _ = (paste, wanted);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -907,6 +1151,7 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 trim_menu(&w);
                 allow_clipboard(&w);
+                picture_menu(&w);
             }
             Ok(())
         })
@@ -934,6 +1179,7 @@ pub fn run() {
             stat_files,
             write_base64,
             set_emoji_menu,
+            set_picture_paste,
             copy_file,
             open_file,
             backup::backup_test,
@@ -966,6 +1212,29 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn picture_clipboard_text() {
+        assert!(is_picture_name("a/b/Cat.PNG") && is_picture_name("x.avif?w=200#top") && !is_picture_name(".png"));
+        assert!(!is_picture_name("notes.md") && !is_picture_name("https://example.com/png") && !is_picture_name("x.tiff"));
+        assert_eq!(picture_url(" https://e.com/i/cat.webp?s=1 \n"), Some("https://e.com/i/cat.webp?s=1".into()));
+        assert_eq!(picture_url("https://e.com/page"), None);
+        assert_eq!(picture_url("look https://e.com/cat.png"), None);
+        assert_eq!(picture_url("ftp://e.com/cat.png"), None);
+        assert_eq!(picture_url("https://cat.png"), Some("https://cat.png".into()));
+        let root = std::env::temp_dir().join(format!("forgepad-clip-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let (png, txt) = (root.join("a b.png"), root.join("t.txt"));
+        fs::write(&png, b"x").unwrap();
+        fs::write(&txt, b"x").unwrap();
+        let p = png.to_string_lossy().into_owned();
+        let uri = tauri::Url::from_file_path(&png).unwrap().to_string();
+        assert_eq!(picture_files([uri.as_str(), txt.to_str().unwrap(), "/no/such.png", "rel.png"]), vec![p.clone()]);
+        assert_eq!(picture_text(&p), Some(PictureClip::Files { paths: vec![p.clone()] }));
+        assert_eq!(picture_text(&format!("{p}\nsome words")), None);
+        assert_eq!(picture_text("https://e.com/x.gif"), Some(PictureClip::Web { url: "https://e.com/x.gif".into() }));
+        assert_eq!(serde_json::to_string(&PictureClip::Image { png: None }).unwrap(), r#"{"kind":"image","png":null}"#);
+        let _ = fs::remove_dir_all(&root);
+    }
     #[test]
     fn inside_vault_follows_links() {
         let root = std::env::temp_dir().join(format!("forgepad-inside-{}", std::process::id()));

@@ -1622,6 +1622,7 @@ dependencies = [
  "age",
  "base64 0.22.1",
  "flate2",
+ "gtk",
  "keyring",
  "regex",
  "ring",
@@ -1638,6 +1639,7 @@ dependencies = [
  "trash",
  "webkit2gtk",
  "webview2-com",
+ "windows",
  "windows-core",
 ]
 

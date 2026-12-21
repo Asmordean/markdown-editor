@@ -103,7 +103,6 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | @mermaid-js/diagram-zenuml | 13.0.0 | MIT |
 | @mermaid-js/mermaid-base | 13.0.0 | MIT |
 | @mermaid-js/shared | 13.0.0 | MIT |
-| @replit/codemirror-minimap | 0.5.2 | MIT |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-process | 2.4.0 | MIT OR Apache-2.0 |
@@ -114,12 +113,12 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | commander | 15.1.0 | MIT |
 | crelt | 1.0.7 | MIT |
 | docx | 9.18.0 | MIT |
-| dompurify | 3.5.1 | (MPL-2.0 OR Apache-2.0) |
+| dompurify | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | entities | 8.1.0 | BSD-2-Clause |
 | fflate | 0.8.4 | MIT |
 | katex | 0.19.1 | MIT |
-| linkify-it | 6.1.1 | MIT |
-| markdown-it | 15.0.3 | MIT |
+| linkify-it | 6.1.2 | MIT |
+| markdown-it | 15.1.1 | MIT |
 | mdurl | 2.1.0 | MIT |
 | mermaid | 13.0.0 | MIT |
 | nanoid | 6.0.2 | MIT |
@@ -793,3 +792,24 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | zvariant | 5.15.1 | MIT |
 | zvariant_derive | 5.15.1 | MIT |
 | zvariant_utils | 4.2.0 | MIT |
+
+## Adapted code
+
+`src/minimap.js` is adapted from
+[@replit/codemirror-minimap](https://github.com/replit/codemirror-minimap) 0.5.2 by Brady
+Madden (Replit), under the MIT License:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+> and associated documentation files (the "Software"), to deal in the Software without
+> restriction, including without limitation the rights to use, copy, modify, merge, publish,
+> distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+> Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+> BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

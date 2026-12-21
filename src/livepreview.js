@@ -31,15 +31,67 @@ function resolveSrc(src, dir) {
 }
 
 const isWeb = (src) => /^(https?:|\/\/)/i.test(src);
-// Web pictures the user clicked to load, while they aren't loaded by themselves.
-const clicked = new Set();
-const waits = (src) => isWeb(src) && !remoteOK && !clicked.has(src);
 
-/** Loads one web picture, wherever it shows. */
+/** The file a picture address in a note points at, or '' when it isn't a file (web, data). */
+export function picturePath(src, dir) {
+  if (isWeb(src) || (/^[a-z][\w+.-]*:/i.test(src) && !/^[a-zA-Z]:[\\/]/.test(src))) return '';
+  const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : dir ? dir + '/' + src : '';
+  return abs ? readable(abs) : '';
+}
+
+// Which pictures a note may show, set by main.js. decide(notePath, kind, where) is 'show', 'ask'
+// (not answered for this note yet) or 'hold' (a placeholder to click); kind 'web' with the
+// address, or 'local' with the file (main.js lets files in the vault and beside the note through).
+// answer(notePath, kind, yes) keeps the answer, kind 'web' or 'outside'.
+let pictureRules = { decide: () => 'show', answer: () => {} };
+export function setPictureRule(rules) { pictureRules = rules; picturesChanged(); }
+export const pictureDecision = (path, kind, where) => pictureRules.decide(path, kind, where);
+/** The answers changed: pictures are looked at again when the notes are next drawn. */
+export function picturesChanged() { tableCache.clear(); remoteGen++; }
+// Pictures the user clicked to show, where they don't show by themselves.
+const clicked = new Set();
+/** Why a picture doesn't show: 'web' or 'outside', with '?' when the note still has to be asked; '' when it shows. */
+function waitReason(src, dir, path) {
+  if (clicked.has(src)) return '';
+  const file = isWeb(src) ? '' : picturePath(src, dir);
+  if (!isWeb(src) && !file) return '';
+  const d = pictureRules.decide(path, isWeb(src) ? 'web' : 'local', isWeb(src) ? src : file);
+  return d === 'show' ? '' : (isWeb(src) ? 'web' : 'outside') + (d === 'ask' ? '?' : '');
+}
+
+const escHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/**
+ * The box shown where a picture would be, until the note's answer is known: what the picture is,
+ * why it's asked about, and the two answers. `why` is 'web' or 'outside'.
+ */
+export function askHtml(src, alt, why) {
+  const web = why === 'web';
+  let host = src;
+  try { host = new URL(resolveSrc(src)).host; } catch { /* keep the address */ }
+  const what = (web ? `Picture from ${host}` : `Picture from outside the vault: ${readable(src)}`) + (alt ? ` (${alt})` : '');
+  const reason = web
+    ? 'Loading pictures from the web lets their websites see that this note was opened.'
+    : 'Files outside the vault aren’t tracked, so the picture breaks if the file is moved or renamed.';
+  return `<span class="cm-lp-picask" data-pic-kind="${web ? 'web' : 'outside'}" title="${escHtml(src)}">`
+    + `<span class="pa-what">${escHtml(what)}</span><span class="pa-why">${reason} Your answer is kept for this note.</span>`
+    + `<span class="pa-actions"><button type="button" class="bt" data-pic-answer="no">${web ? 'Don’t load' : 'Don’t show'}</button>`
+    + `<button type="button" class="bt primary" data-pic-answer="yes">${web ? 'Load them' : 'Show them'}</button></span></span>`;
+}
+
+/** A press on one of askHtml's buttons: keeps the answer for the note at `path`. True if it was one. */
+export function pictureAnswerClick(e, path) {
+  const b = e.button === 0 && e.target.closest?.('[data-pic-answer]');
+  if (!b) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  pictureRules.answer(path, b.closest('[data-pic-kind]').dataset.picKind, b.dataset.picAnswer === 'yes');
+  return true;
+}
+
+/** Shows one picture that was waiting for a click, wherever it shows. */
 export function loadPicture(view, src) {
   clicked.add(src);
-  tableCache.clear();
-  remoteGen++;
+  picturesChanged();
   view.dispatch({}); // draw it again
   window.dispatchEvent(new CustomEvent('fp-redraw')); // in the other pane, and around a table cell
 }
@@ -47,7 +99,8 @@ export function loadPicture(view, src) {
 /** A picture's address as people write it: "my%20cat.png" is "my cat.png". */
 const readable = (src) => { try { return decodeURI(src); } catch { return src; } };
 
-const waitingText = (src, alt) => {
+const waitingText = (src, alt, why) => {
+  if (why === 'outside') return `[image outside the vault: ${alt ? `${alt} (${readable(src)})` : readable(src)}, click to show]`;
   let host = src;
   try { host = new URL(resolveSrc(src)).host; } catch { /* keep the address */ }
   return `[image from ${host}${alt ? ': ' + alt : ''}, click to load]`;
@@ -62,10 +115,12 @@ export function noPicture(src, alt, dir) {
   return s;
 }
 
-// Pictures in drawn tables: found from the note's folder, and from the web only when that's allowed.
+// Pictures in drawn tables: found from the note's folder, and shown when the note may show them.
 md.renderer.rules.image = (tokens, idx, options, env) => {
   const t = tokens[idx], src = t.attrGet('src') || '', title = t.attrGet('title'), esc = md.utils.escapeHtml;
-  if (waits(src)) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, t.content))}</span>`;
+  const why = waitReason(src, env.dir, env.path);
+  if (why.endsWith('?')) return askHtml(src, t.content, why.slice(0, -1));
+  if (why) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, t.content, why))}</span>`;
   return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
 };
 
@@ -202,13 +257,8 @@ class Task extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-// Images from the internet: loaded straight away, or (Preferences) only when clicked,
-// so opening someone else's note doesn't tell their image host that you read it.
-let remoteOK = true, remoteGen = 0;
-export function setRemoteImages(on) {
-  if (on !== remoteOK) { remoteOK = on; remoteGen++; tableCache.clear(); }
-}
-export const remoteImagesOK = () => remoteOK;
+// Bumped when what pictures may show changes, so the notes are drawn again.
+let remoteGen = 0;
 
 /** Stay rendered while editing (#25), or show a table's Markdown when the caret enters it. */
 export function setStayRendered(on) { setTablesInPlace(on); remoteGen++; }
@@ -217,19 +267,23 @@ export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(st
 
 class Img extends WidgetType {
   /** `src` is the address in the note. Only that tells a web picture from a file: on Windows, files are served over http too. */
-  constructor(src, alt, dir) { super(); this.src = src; this.alt = alt; this.dir = dir; this.held = waits(src); }
+  constructor(src, alt, dir, path) { super(); this.src = src; this.alt = alt; this.dir = dir; this.held = waitReason(src, dir, path); }
   eq(o) { return o.src === this.src && o.alt === this.alt && o.dir === this.dir && o.held === this.held; }
   // The picture may be swapped for a placeholder or back, but only inside this box: if the widget's own
   // element goes, the editor takes it for typing and writes the placeholder over the link in the note.
   toDOM(view) {
     const box = document.createElement('span');
-    box.append(this.held ? this.waiting(view) : this.img());
+    if (this.held.endsWith('?')) {
+      box.innerHTML = askHtml(this.src, this.alt, this.held.slice(0, -1));
+      const path = view.state.facet(docPath);
+      box.addEventListener('mousedown', (e) => { if (!pictureAnswerClick(e, path)) e.preventDefault(); });
+    } else box.append(this.held ? this.waiting(view) : this.img());
     return box;
   }
   waiting(view) {
     const b = document.createElement('span');
     b.className = 'cm-lp-imgalt cm-lp-remote';
-    b.textContent = waitingText(this.src, this.alt);
+    b.textContent = waitingText(this.src, this.alt, this.held);
     b.title = this.src;
     b.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -238,7 +292,7 @@ class Img extends WidgetType {
     });
     return b;
   }
-  ignoreEvent(e) { return this.held && e.type === 'mousedown'; }
+  ignoreEvent(e) { return !!this.held && e.type === 'mousedown'; }
   img() {
     const i = document.createElement('img');
     i.className = 'cm-lp-img';
@@ -259,12 +313,12 @@ const syn = Decoration.mark({ class: 'cm-lp-mark' });
 // keystroke was the slowest part of a rebuild.
 const tableCache = new Map();
 const TABLE_CLASS = { a: 'link', code: 'code', strong: 'strong', em: 'em', s: 'strike' };
-function tableHtml(src, dir) {
-  const key = dir + '\n' + src;
+function tableHtml(src, dir, path) {
+  const key = path + '\n' + dir + '\n' + src;
   let h = tableCache.get(key);
   if (h == null) {
     // The same classes as the rest of the note, so links and code look alike everywhere.
-    h = md.render(src, { dir }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
+    h = md.render(src, { dir, path }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
     if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
     tableCache.set(key, h);
   }
@@ -324,7 +378,7 @@ const pressing = ViewPlugin.fromClass(class {
  */
 function collect(state, tree, { active, carets, spans }, ranges = null) {
   const doc = state.doc;
-  const dir = state.facet(docDir);
+  const dir = state.facet(docDir), path = state.facet(docPath);
   const cell = state.facet(cellMode);
   const lineActive = (pos) => active.has(doc.lineAt(pos).number);
   /** Does this piece of markup show? When a caret touches it, or is on its line (see reveal). */
@@ -403,7 +457,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           return;
         case 'Image': {
           const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(doc.sliceString(n.from, n.to));
-          const img = im && new Img(im[2], im[1], dir);
+          const img = im && new Img(im[2], im[1], dir, path);
           if (shows(n.from, n.to)) {
             markup(n);
             if (img && carets) add(n.to, n.to, Decoration.widget({ widget: img, side: 1 })); // the picture stays, after its Markdown
@@ -564,7 +618,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             }
             return false;
           }
-          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to), dir), dir), block: true }));
+          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to), dir, path), dir), block: true }));
           return false;
         }
       }
@@ -695,6 +749,20 @@ function full(state, r = reveal(state)) {
   return { decos: toSet(collect(state, tree, r)), tree, ...r, tops: topBlocks(tree), gen: remoteGen };
 }
 
+/**
+ * The decorations with those in `rs` (sorted ranges) swapped for `add`. Only the decorations
+ * between the first range and the last are looked at: on a long note, checking all of them
+ * took longer than the rest of the update.
+ */
+function redo(decos, rs, add) {
+  if (!rs.length) return add.length ? decos.update({ add, sort: true }) : decos;
+  return decos.update({
+    filter: (f) => !rs.some((r) => f >= r.from && f <= r.to),
+    filterFrom: rs[0].from, filterTo: rs[rs.length - 1].to,
+    add, sort: true
+  });
+}
+
 const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to: l.to }; };
 
 /**
@@ -704,7 +772,7 @@ const lineRange = (doc, n) => { const l = doc.line(n); return { from: l.from, to
  */
 function update(v, tr) {
   const state = tr.state, r = reveal(state, v, tr), { active, carets } = r;
-  if (tr.startState.facet(docDir) !== state.facet(docDir) || v.gen !== remoteGen) return full(state, r);
+  if (tr.startState.facet(docDir) !== state.facet(docDir) || tr.startState.facet(docPath) !== state.facet(docPath) || v.gen !== remoteGen) return full(state, r);
   if (state.facet(cellMode) || tr.effects.some((e) => e.is(showTableSource))) return full(state, r);
   if (r.spans.length || v.spans.length) { if (tr.docChanged || String(r.spans) !== String(v.spans)) return full(state, r); }
   const tree = getTree(state);
@@ -718,7 +786,7 @@ function update(v, tr) {
     for (const n of v.active) if ((!active.has(n) || moved) && n <= doc.lines) ranges.push(lineRange(doc, n));
     if (!ranges.length) return { ...v, ...r };
     const rs = expand(merge(ranges), v.tops, doc);
-    return { decos: v.decos.update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, r, rs), sort: true }), tree, ...r, tops: v.tops, gen: v.gen };
+    return { decos: redo(v.decos, rs, collect(state, tree, r, rs)), tree, ...r, tops: v.tops, gen: v.gen };
   }
   const ch = tr.changes;
   const tops = topBlocks(tree);
@@ -736,7 +804,7 @@ function update(v, tr) {
   const outside = (b) => !rs.some((r) => b.from <= r.to && b.to >= r.from);
   const a = tops.filter(outside), b = mapped.filter(outside);
   if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state, r);
-  const decos = v.decos.map(ch).update({ filter: (f) => !rs.some((r) => f >= r.from && f <= r.to), add: collect(state, tree, r, rs), sort: true });
+  const decos = redo(v.decos.map(ch), rs, collect(state, tree, r, rs));
   return { decos, tree, ...r, tops, gen: v.gen };
 }
 

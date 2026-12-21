@@ -30,7 +30,7 @@ import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverw
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
-import { docDir, docPath, setRemoteImages, setStayRendered } from './livepreview.js';
+import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
@@ -55,7 +55,7 @@ const settings = {
   zoom: 100, vault: null, defaultMode: 'source', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '',
-  spell: true, spellLang: '', remoteImages: true, checkUpdates: true, historyEnabled: false, historyKeep: 5,
+  spell: true, spellLang: '', remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   lineSpacing: 1.6, sideSpacing: 3, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
@@ -162,6 +162,59 @@ function activate(i, { focus = true } = {}) {
   scheduleSession();
 }
 
+// ---------------------------------------------------------------- notices in the corner
+
+/** Where notices go: the bottom right corner, one above the other. */
+function noticeBox() {
+  let box = document.querySelector('.notices');
+  if (!box) { box = Object.assign(document.createElement('div'), { className: 'notices' }); document.body.appendChild(box); }
+  return box;
+}
+
+// ---------------------------------------------------------------- which pictures a note shows
+
+// Pictures from the web tell their website that the note was opened, and pictures from outside the
+// vault break when those files move. Where such a picture would be, the note asks once (Preferences
+// sets what happens for web pictures), and the answer is kept in settings.pictureChoices by the
+// note's path.
+const MAX_CHOICES = 2000;
+
+/**
+ * What the note at `path` does with this picture: 'show', 'ask' (not answered yet) or 'hold' (a
+ * placeholder to click). kind 'web' with its address, or 'local' with its file.
+ */
+function pictureRule(path, kind, where) {
+  if (kind === 'local') {
+    const f = P.resolvePath(where);
+    if (settings.vault && P.inside(f, P.resolvePath(settings.vault))) return 'show';
+    if (path && P.inside(f, P.dirName(P.resolvePath(path)))) return 'show'; // beside the note, or below it
+    kind = 'outside';
+  } else if (settings.remoteImages === 'always') return 'show';
+  else if (settings.remoteImages === 'deny') return 'hold';
+  const c = settings.pictureChoices[path]?.[kind];
+  if (typeof c === 'boolean') return c ? 'show' : 'hold';
+  return path ? 'ask' : 'hold';
+}
+
+/** Keeps the answer for this note: show its pictures of this kind ('web' or 'outside'), or not. */
+function answerPictures(path, kind, yes) {
+  if (!path) return;
+  const all = { ...settings.pictureChoices };
+  delete all[path]; // to the end: the oldest answers go first when there are too many
+  all[path] = { ...settings.pictureChoices[path], [kind]: yes };
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_CHOICES))) delete all[k];
+  setSetting('pictureChoices', all);
+}
+setPictureRule({ decide: pictureRule, answer: answerPictures });
+
+function redrawPictures() {
+  picturesChanged();
+  for (const v of [view, viewB]) if (v) v.dispatch({});
+  window.dispatchEvent(new CustomEvent('fp-redraw'));
+  if (canvasView?.visible) canvasView.load(true);
+}
+
 function rememberScroll() { const t = cur(); if (t) t.scrollTop = view.scrollDOM.scrollTop; }
 view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSession(2000); }, { passive: true });
 
@@ -240,7 +293,7 @@ function suggestedName(tab) {
 
 async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (!tab) return false;
-  if (tab.binary) { P.showInfo(`${tab.name} is a binary file shown as a read-only hex view, so it can't be saved from here.`); return false; }
+  if (tab.binary) { P.showInfo(`${tab.name} is a binary file shown as a read-only hex view, so it can’t be saved from here.`); return false; }
   let path = tab.path;
   const cameFrom = tab.path;
   if (!path || as || toVault) {
@@ -469,7 +522,6 @@ function applySettings() {
   root.setProperty('--mono', fontStack(settings.editorFont, FONT_DEFAULTS.mono));
   root.setProperty('--prose', fontStack(settings.proseFont, FONT_DEFAULTS.prose));
   appEl.classList.toggle('no-side', !settings.side);
-  setRemoteImages(settings.remoteImages !== false);
   setStayRendered(settings.stayRendered !== false);
   if (emojiMenu !== !!settings.emojiMenu) P.setEmojiMenu(emojiMenu = !!settings.emojiMenu);
   view.requestMeasure();
@@ -488,7 +540,8 @@ function setSetting(k, v) {
   if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
   if (k === 'spell' || k === 'spellLang') applySpellLang();
   applySettings();
-  if (k === 'remoteImages' || k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
+  if (k === 'remoteImages' || k === 'pictureChoices') redrawPictures();
+  if (k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
   if (k === 'lineSpacing') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
@@ -541,7 +594,7 @@ function cleanTitle(tab) { return tab.name.replace(/\.[^.]+$/, ''); }
 async function cmdPrint() {
   const tab = cur();
   if (!tab) return;
-  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab));
+  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab), { web: pictureRule(tab.path || '', 'web', '') === 'show' });
 }
 
 async function cmdExportWord() {
@@ -1724,6 +1777,11 @@ async function loadSettings() {
     const raw = await P.readText(P.join(configDir, 'settings.json'));
     Object.assign(settings, JSON.parse(raw));
   } catch { /* first run */ }
+  // Before 1.5 this was on or off. On now asks for each note; off never loads them by itself, as before.
+  if (typeof settings.remoteImages === 'boolean') settings.remoteImages = settings.remoteImages ? 'ask' : 'deny';
+  if (!['always', 'ask', 'deny'].includes(settings.remoteImages)) settings.remoteImages = 'ask';
+  if (!settings.pictureChoices || typeof settings.pictureChoices !== 'object') settings.pictureChoices = {};
+  delete settings.minimapWarn; // a 1.5 preview had a warning for long notes; the minimap no longer needs it
 }
 
 // ---------------------------------------------------------------- hot exit session (in $vault/.temp)
@@ -2077,6 +2135,13 @@ function showPreferences() {
     changeVault: chooseVault,
     editDaily: NU.editDailyTemplate,
     checkUpdates: () => checkForUpdates(false),
+    forgetPictures: async () => {
+      if (await P.confirm('Are you sure you want to clear the picture permission history?\n\nEvery note will ask again before it shows pictures from the web or from outside the vault.', 'Clear')) setSetting('pictureChoices', {});
+      return false;
+    },
+    pictureChoices: () => ({ ...settings.pictureChoices }),
+    setPictureChoices: (all) => setSetting('pictureChoices', all),
+    vault: () => (settings.vault || '').replace(/\\/g, '/').replace(/\/$/, ''),
     backupSettings: openBackupSettings
   });
 }
@@ -2189,7 +2254,7 @@ async function checkForUpdates(silent = false) {
   el.className = 'update-toast';
   el.innerHTML = '<div class="ut-msg"></div><div class="ut-actions"><button class="bt" data-a="later">Later</button><button class="bt primary" data-a="go">Install and restart</button></div>';
   el.querySelector('.ut-msg').textContent = `ForgePad ${u.version.replace(/\.0$/, '')} is available (you have ${__APP_VERSION__}).`;
-  document.body.appendChild(el);
+  noticeBox().appendChild(el);
   el.querySelector('[data-a=later]').onclick = () => { el.remove(); updateShown = false; };
   el.querySelector('[data-a=go]').onclick = async () => {
     el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -2406,6 +2471,20 @@ const htmlPaste = Prec.high(EditorView.domEventHandlers({
   }
 }));
 
+const pictureExt = (type) => (type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+const base64Of = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+
+/** Saves pasted pictures ({ ext, data } in base64) in the note's assets folder and links them. */
+async function savePictures(v, tab, pics) {
+  const links = [];
+  for (const { ext, data } of pics) {
+    const path = await uniquePath(assetsDir(tab), imageStem(tab), ext);
+    try { await P.writeBase64(path, data); links.push(imageLink(tab, path)); }
+    catch (err) { P.showError('Could not save the pasted image.\n\n' + err); }
+  }
+  if (links.length) { insertLinks(v, links); flash(`Image saved to ${assetsDir(tab)}`); }
+}
+
 const imagePaste = EditorView.domEventHandlers({
   paste(e, v) {
     const tab = tabOfView(v);
@@ -2413,20 +2492,58 @@ const imagePaste = EditorView.domEventHandlers({
     const files = [...(e.clipboardData?.items || [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
     if (!files.length) return false;
     e.preventDefault();
-    (async () => {
-      const links = [];
-      for (const f of files) {
-        const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
-        const path = await uniquePath(assetsDir(tab), imageStem(tab), ext);
-        const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
-        try { await P.writeBase64(path, data); links.push(imageLink(tab, path)); }
-        catch (err) { P.showError('Could not save the pasted image.\n\n' + err); }
-      }
-      if (links.length) { insertLinks(v, links); flash(`Image saved to ${assetsDir(tab)}`); }
-    })();
+    (async () => savePictures(v, tab, await Promise.all(files.map(async (f) => ({ ext: pictureExt(f.type), data: await base64Of(f) })))))();
     return true;
   }
 });
+
+// ---------------------------------------------------------------- Paste as image (right-click menu)
+
+// The right-click menu is the web view's own, so ForgePad (lib.rs) adds the item: it is told
+// whether the focused editor holds a Markdown note, and looks at the clipboard itself.
+let picturePasteOn = null;
+function syncPicturePaste() {
+  const el = document.activeElement;
+  const v = el?.closest?.('.cm-editor') ? EditorView.findFromDOM(el.closest('.cm-editor')) : null;
+  const tab = v && (v === view || v === viewB) ? tabOfView(v) : null;
+  const on = !!tab && L.isMarkdown(tab.lang) && !tab.binary && !v.state.readOnly;
+  if (on !== picturePasteOn) { picturePasteOn = on; P.setPicturePaste(on); }
+}
+document.addEventListener('focusin', syncPicturePaste);
+document.addEventListener('focusout', () => setTimeout(syncPicturePaste, 0));
+
+/**
+ * Puts what Paste as image found on the clipboard in the note: picture files are copied to the
+ * assets folder (or linked where they are, beside the note); a picture is saved there; a web
+ * address is linked. Pasting a web picture says yes to it: a note that hasn't been asked yet
+ * keeps "load them", and otherwise this one picture loads.
+ */
+async function pasteAsImage(clip) {
+  const v = ev(), tab = etab();
+  if (!v || !tab || !L.isMarkdown(tab.lang) || v.state.readOnly) return;
+  if (clip?.kind === 'files') return insertImageFiles(clip.paths);
+  if (clip?.kind === 'web') {
+    const url = clip.url.replace(/\(/g, '%28').replace(/\)/g, '%29'); // a bracket would end the link
+    insertLinks(v, [url]);
+    const d = pictureRule(tab.path || '', 'web', url);
+    if (d === 'ask') answerPictures(tab.path, 'web', true);
+    else if (d === 'hold') loadPicture(v, url);
+    return;
+  }
+  if (clip?.kind !== 'image') return;
+  let pic = clip.png ? { ext: 'png', data: clip.png } : null;
+  if (!pic) { // Windows: the web view reads the picture
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => /^image\/(png|jpeg|gif|webp|bmp|avif|svg\+xml)$/.test(t));
+        if (type) { pic = { ext: pictureExt(type), data: await base64Of(await item.getType(type)) }; break; }
+      }
+    } catch { /* below */ }
+  }
+  if (pic) await savePictures(v, tab, [pic]);
+  else P.showError('The clipboard no longer holds a picture.');
+}
+P.onPasteAsImage(pasteAsImage);
 
 async function insertImageFiles(paths) {
   const v = ev(), tab = etab();
@@ -2569,4 +2686,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev() };
+window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage };

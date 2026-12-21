@@ -82,7 +82,8 @@ editors I use into a single application without going too far overboard.
   edits themes (saving the JSON applies it) and opens the Markdown appearance file. Themes
   also set the colours of Markdown symbols on the line you're editing
   (`renderedMdBackground`, `renderedMdForeground`) of canvas cards (`canvasNoteBackground`) and
-  of the bar shown while editing a template or theme (`alertBackground`).
+  of the bar shown while editing a template or theme (`alertBackground`), and of the box in the
+  minimap that shows which part of the note is on screen (`minimapPosition`).
 - **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
   CSS for headings, code, quotes, links, tables and so on in Rendered mode.
 - **Column editing like Notepad++**: Alt+drag, Alt+Shift+click or Alt+Shift+arrows for a
@@ -101,7 +102,8 @@ editors I use into a single application without going too far overboard.
   the characters inside the block on every line, and stops at the right edge. Left/Right,
   Home/End and Backspace work inside the block.
 - **Minimap scrollbar** like Kate's: a small picture of the whole file beside the editor;
-  click or drag it to move around. Turn it off under View › Minimap scrollbar.
+  click or drag it to move around. Turn it off under View › Minimap scrollbar. It stays
+  quick however long the note is.
 - **Multi-editing like Notepad++**: Ctrl+click adds a caret, Ctrl+drag adds a selection,
   `Ctrl+Alt+D` adds the next occurrence of the selected word, `Ctrl+Alt+A` selects every
   occurrence, and Esc goes back to one caret. Typing edits all of them at once.
@@ -115,6 +117,13 @@ editors I use into a single application without going too far overboard.
   The same file in both panes stays in sync. Right-click a tab › Open in split view.
 - **Images**: paste an image, or drop image files, into a Markdown file. It's saved to an
   `assets` folder beside the file (the vault's `assets` for unsaved notes) and linked.
+  **Pictures from the web** tell their website that the note was opened, so a box where the
+  picture would be asks once per note whether to load them, and the answer is kept
+  (Preferences: always, ask, or don't load; Manage… and Clear… remove answers, as in a browser).
+  **Paste as image** in the right-click menu puts a copied picture, picture file or picture
+  address in the note.
+  Pictures from outside the vault are asked about the same way, because they break when those
+  files move; pictures beside a note outside the vault show as usual.
 - **Command palette** (`Ctrl+Shift+P`): fuzzy search for every menu action and open tab.
 - **Line tools** (Edit › Line operations, Convert case): sort, reverse, remove duplicate
   or empty lines, trim, tabs/spaces, join (`Ctrl+J`), duplicate (`Ctrl+D`), upper/lower
@@ -328,6 +337,9 @@ npm run tauri build    # release build; installers land in src-tauri/target/rele
 `npm run dev` alone opens the UI in a browser for quick styling work (no file access;
 the session lives in localStorage).
 
+The tests start a real debug build and use it like a person would (Linux, see
+`tests/README.md`): `npm run test:app`. To send a change, see `CONTRIBUTING.md`.
+
 ## Where things live
 
 | Path | What |
@@ -337,7 +349,8 @@ the session lives in localStorage).
 | `src/prefs.js` | Preferences and first-run dialogs |
 | `src/spell.js` | Spell check (prose only) |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
-| `src/livepreview.js` | Rendered (Typora-style) mode |
+| `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
+| `src/minimap.js` | The minimap scrollbar |
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
@@ -360,6 +373,7 @@ the session lives in localStorage).
 | `src-tauri/src/lib.rs` | Rust side: file I/O, gzip versions, print, vault listing |
 | `src-tauri/src/backup.rs`, `sync.rs` | SFTP connection (russh), two-way sync, keychain passphrase |
 | `src-tauri/src/secure.rs`, `src/secure.js` | Secure folders (age encryption) |
+| `tests/app`, `tests/run.mjs` | App tests on a debug build (`npm run test:app`) |
 
 Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).

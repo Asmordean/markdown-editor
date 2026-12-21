@@ -187,7 +187,7 @@ export function backupNow({ full = false, quiet = false, exiting = false, allowD
         if (exiting) return false;
         const bin = P.isWindows ? 'Recycle Bin' : 'Trash';
         const ok = await P.confirm(`The server says ${n} files in your vault were deleted on another computer.\n\n` +
-          `If that's what you did, continue and they'll be moved to this computer's ${bin}. ` +
+          `If that’s what you did, continue and they’ll be moved to this computer’s ${bin}. ` +
           `If not (for example the server folder was changed or emptied), cancel and nothing here is touched.`, `Delete ${n} files`);
         if (ok) setTimeout(() => backupNow({ full, quiet, allowDeletes: true }), 0);
         return false;

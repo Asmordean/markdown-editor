@@ -298,10 +298,11 @@ const theme = EditorView.theme({
   '.cm-lp-codehead': { display: 'inline-flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'var(--ui)', fontSize: '.82em', verticalAlign: 'top' },
   '.cm-lp-codehead button': { font: 'inherit', color: 'var(--mu)', background: 'none', border: '1px solid transparent', borderRadius: '4px', padding: '0 6px', cursor: 'pointer', lineHeight: '1.6' },
   '.cm-lp-codehead button:hover': { color: 'var(--tx)', background: 'var(--sel)' },
-  '.cm-lp-langpick': { position: 'fixed', zIndex: '70', width: '240px', background: 'var(--pn)', border: '1px solid var(--bd)', borderRadius: '6px', boxShadow: '0 2px 10px rgba(0,0,0,.35)', fontFamily: 'var(--ui)', fontSize: '13px', padding: '4px' },
+  // Looks like the app's other menus (.popup in styles.css).
+  '.cm-lp-langpick': { position: 'fixed', zIndex: '70', width: '240px', background: 'var(--pn)', border: '1px solid var(--bd)', borderRadius: '8px', boxShadow: '0 12px 32px rgba(0,0,0,.35)', fontFamily: 'var(--ui)', fontSize: '13px', padding: '6px' },
   '.cm-lp-langpick input': { width: '100%', boxSizing: 'border-box', font: 'inherit', color: 'var(--tx)', background: 'var(--ch)', border: '1px solid var(--bd)', borderRadius: '4px', padding: '4px 6px', outline: 'none' },
   '.cm-lp-langpick .list': { maxHeight: '260px', overflowY: 'auto', marginTop: '4px' },
-  '.cm-lp-langpick .opt': { display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '3px 6px', borderRadius: '4px', cursor: 'pointer', color: 'var(--tx)' },
+  '.cm-lp-langpick .opt': { display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '4px 8px', borderRadius: '5px', cursor: 'pointer', color: 'var(--tx)' },
   '.cm-lp-langpick .opt.on, .cm-lp-langpick .opt:hover': { background: 'var(--sel)' },
   '.cm-lp-langpick .word': { color: 'var(--mu)', fontFamily: 'var(--mono)', fontSize: '.9em' },
   '.cm-lp-live': { border: '1px dashed var(--bd)', borderRadius: '6px', margin: '4px 0 8px', padding: '4px 10px 8px', cursor: 'default' },

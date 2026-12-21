@@ -8,7 +8,7 @@ import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/la
 import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { BR, docDir, docPath, livePreview, loadPicture, noPicture, startPressed } from './livepreview.js';
+import { BR, docDir, docPath, livePreview, loadPicture, noPicture, pictureAnswerClick, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { formatBar } from './formatbar.js';
 import { highlight } from './editor.js';
@@ -206,6 +206,8 @@ export class TableWidget extends WidgetType {
     const linkOf = (e) => e.target.closest?.('a[href]');
     d.addEventListener('mousedown', (e) => {
       if (e.target.closest(CONTROLS)) return;
+      if (pictureAnswerClick(e, view.state.facet(docPath))) return;
+      if (e.target.closest('.cm-lp-picask')) { e.preventDefault(); e.stopPropagation(); return; }
       const web = e.button === 0 && e.target.closest('.cm-lp-remote');
       if (web) { e.preventDefault(); e.stopPropagation(); loadPicture(view, web.dataset.src); return; }
       // Ctrl+click follows a link in the table, like anywhere else; a plain click edits.
