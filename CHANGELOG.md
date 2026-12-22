@@ -11,6 +11,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   the same on Windows and Linux whatever the system's web view supports. HTML exports get a JPEG
   copy in a folder beside the page (`note_files/cat.jpg`), and Word exports put them in as JPEG.
 
+### Fixed
+
+- PDFs exported on Windows no longer have dark margins, whatever the theme.
+
 ## 1.5.4 (2026-12-21)
 
 ### Added

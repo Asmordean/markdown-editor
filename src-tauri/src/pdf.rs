@@ -96,11 +96,21 @@ fn write_pdf(
     page: Page,
     done: Done,
 ) -> windows_core::Result<()> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment6, ICoreWebView2_7};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Controller2, ICoreWebView2Environment6, ICoreWebView2_7, COREWEBVIEW2_COLOR};
     use webview2_com::PrintToPdfCompletedHandler;
     use windows_core::{Interface, HSTRING};
 
+    // WebView2 fills the margins with the window's backgroundColor (tauri.conf.json), which no CSS
+    // reaches. White while the PDF is made, then as it was.
+    let back: ICoreWebView2Controller2 = controller.cast()?;
+    let mut color = COREWEBVIEW2_COLOR::default();
+    // SAFETY: as below.
+    unsafe { back.DefaultBackgroundColor(&mut color)? };
+    let restore = back.clone();
+
     let handler = PrintToPdfCompletedHandler::create(Box::new(move |result, written| {
+        // SAFETY: WebView2 calls this on the window's own thread.
+        let _ = unsafe { restore.SetDefaultBackgroundColor(color) };
         let _ = done.send(match result {
             Ok(()) if written => Ok(()),
             Ok(()) => Err("The PDF couldn't be written there.".into()),
@@ -119,7 +129,13 @@ fn write_pdf(
         settings.SetMarginRight(page.margin)?;
         settings.SetShouldPrintBackgrounds(true)?; // behind code and table headings
         settings.SetShouldPrintHeaderAndFooter(false)?;
-        controller.CoreWebView2()?.cast::<ICoreWebView2_7>()?.PrintToPdf(&HSTRING::from(path.as_os_str()), &settings, &handler)
+        let view = controller.CoreWebView2()?.cast::<ICoreWebView2_7>()?;
+        back.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 })?;
+        let started = view.PrintToPdf(&HSTRING::from(path.as_os_str()), &settings, &handler);
+        if started.is_err() {
+            let _ = back.SetDefaultBackgroundColor(color);
+        }
+        started
     }
 }
 
