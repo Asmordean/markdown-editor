@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.5.3 (2026-12-21)
+
 ### Added
 
 - **Open containing folder** in a tab's right-click menu shows the file in Explorer or the file
