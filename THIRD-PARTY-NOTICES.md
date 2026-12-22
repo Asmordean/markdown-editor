@@ -119,6 +119,7 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | katex | 0.19.1 | MIT |
 | linkify-it | 6.1.2 | MIT |
 | markdown-it | 15.1.1 | MIT |
+| markdown-it-footnote | 4.1.0 | MIT |
 | mdurl | 2.1.0 | MIT |
 | mermaid | 13.0.0 | MIT |
 | nanoid | 6.0.2 | MIT |
