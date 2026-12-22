@@ -63,6 +63,17 @@ src-tauri/target/debug/forgepad
 - **Linux** (artifact `forgepad-Linux`): an `.AppImage` with the normal identifier, so it shares
   settings and session with an installed ForgePad.
 
+## Before upgrading or changing these
+
+- **`age` (secure folders) stays on 0.11 for now.** 0.12 can't be built beside `russh` 0.66 and brings in
+  a `crypto-bigint` that `cargo audit` rejects. 0.13 (December 2026) worked in a scratch project; look at
+  it again once it has been out for a while. Upgrading also ends the build warning about
+  `proc-macro-error2`. Details are in #52.
+- **Never remake `OLD_KEY` and `OLD_NOTE`** in `src-tauri/src/secure.rs` to get a test to pass. They stand
+  for the secure folders people already have: if they stop opening, so do people's notes.
+- **Linux packages in workflows** are installed with `.github/apt-install.sh`, not `apt-get` directly.
+  Downloads sometimes stall for many minutes; the script stops them and tries again.
+
 ## Releases
 
 Only when the maintainer asks.

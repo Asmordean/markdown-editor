@@ -34,3 +34,6 @@ Copy one of the files in `tests/app`. A test prints a `PASS` or `FAIL` line for 
 exits with 1 if any failed. `tests/app/env.mjs` gives it the debug build (`bin`), a folder of
 its own (`dir`) and a free port (`port`). Before checking anything, make sure the app is using
 the test's vault (the existing tests stop if `settings.vault` isn't theirs).
+
+If it takes about 8 seconds or more in CI, add its name to `SLOWEST` in `tests/run.mjs`, so it starts
+early instead of running by itself at the end.
