@@ -5,7 +5,6 @@
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { askHtml, noPicture, pictureAnswerClick, pictureDecision, picturePath, pictureSrc, waitReason } from './livepreview.js';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
 import { cardEditor } from './cardeditor.js';
@@ -48,7 +47,7 @@ export const COLORS = [
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const colorHex = (c) => (!c ? '' : HEX.test(c) ? c : COLORS.find((x) => x.id === c)?.hex || '');
 const colorName = (c) => (!c ? 'No colour' : /^#/.test(c) ? c : COLORS.find((x) => x.id === c)?.name || c);
-const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif|jxl)$/i;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -247,7 +246,7 @@ export class CanvasView {
     if (IMG.test(n.file || '')) {
       const img = document.createElement('img');
       img.alt = name;
-      img.src = P.isTauri ? convertFileSrc(abs) : n.file;
+      img.src = P.isTauri ? P.pictureUrl(abs) : n.file;
       img.onerror = () => { body.innerHTML = `<div class="cv-ftitle">🖼 ${esc(name)}</div><p class="cv-hintline">Image not found</p>`; };
       body.classList.add('cv-img');
       body.appendChild(img);

@@ -5,8 +5,7 @@ import { StateField, StateEffect, RangeSetBuilder, Facet } from '@codemirror/sta
 import { EditorView, ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
 import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import MarkdownIt from 'markdown-it';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { exists, inside, isTauri, resolvePath } from './platform.js';
+import { exists, inside, isTauri, pictureUrl, resolvePath } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
@@ -36,7 +35,7 @@ export function pictureSrc(src, dir) {
   if (/^(https?:|data:)/i.test(src)) return src;
   if (src.startsWith('//')) return 'https:' + src; // a web address without its scheme
   const file = isTauri && picturePath(src, dir);
-  return file ? convertFileSrc(file) : src;
+  return file ? pictureUrl(file) : src;
 }
 
 const isWeb = (src) => /^(https?:|\/\/)/i.test(src);

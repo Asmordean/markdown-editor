@@ -2,7 +2,7 @@
 // In a plain browser (npm run dev, for UI work) a small localStorage-backed
 // fake file system stands in, so every feature can be clicked through.
 import { frameDialog } from './dialog.js';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import * as dialog from '@tauri-apps/plugin-dialog';
@@ -100,6 +100,30 @@ export async function listVersions(dir, stem, original) {
   }
   return invoke('list_versions', { dir, stem, original });
 }
+/**
+ * The address a picture file is shown from. JPEG XL goes through ForgePad's own decoder
+ * (the fpimg scheme, see src-tauri/src/jxl.rs), as not every webview draws it.
+ */
+export function pictureUrl(file) {
+  return convertFileSrc(file, /\.jxl$/i.test(file) ? 'fpimg' : 'asset');
+}
+/** A file address from pictureUrl(), from either scheme. */
+export const isFileUrl = (url) => /^(https?:\/\/(asset|fpimg)\.localhost\/|(asset|fpimg):)/i.test(url || '');
+
+/** A picture drawn on white and saved as JPEG: base64, for exports of JPEG XL pictures. */
+export async function jpegBase64(url, quality = 0.92) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = url;
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // JPEG has no transparency
+  g.drawImage(img, 0, 0);
+  return c.toDataURL('image/jpeg', quality).split(',')[1];
+}
+
 export async function startupFiles() {
   return isTauri ? invoke('startup_files') : [];
 }

@@ -5,8 +5,7 @@ import footnote from 'markdown-it-footnote';
 import DOMPurify from 'dompurify';
 import { ALERT_COLOURS, extendedMarkdown } from './extended.js';
 import { plainNumbers } from './footnotes.js';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import { dirName, isTauri, printPdf, printWindow, resolvePath } from './platform.js';
+import { baseName, dirName, isFileUrl, isTauri, join, jpegBase64, pictureUrl, printPdf, printWindow, resolvePath, writeBase64 } from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
 import { headingText, slug } from './links.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
@@ -143,6 +142,7 @@ export async function renderBody(text, lang, { mathml = false, web = true, path 
   // no scripts, event handlers, styles, forms, frames or <base>.
   if (lang !== 'md') return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
   const box = document.createElement('div');
+  const jpgNames = new Map(); // JPEG copies of JPEG XL pictures for an HTML export
   const inert = new DOMParser().parseFromString(clean(md.render(withoutProperties(text))), 'text/html');
   for (const i of inert.querySelectorAll('img')) {
     const src = i.getAttribute('src') || '';
@@ -152,20 +152,34 @@ export async function renderBody(text, lang, { mathml = false, web = true, path 
     if (!file) continue;
     i.removeAttribute('src');
     i.removeAttribute('srcset');
+    if (out && /\.jxl$/i.test(file)) {
+      // Browsers and other programs often can't show JPEG XL: the page gets a JPEG copy,
+      // in a folder named after it ("note_files/cat.jpg"), as browsers save pages.
+      const folder = out.replace(/\.[^.\\/]+$/, '') + '_files';
+      let name = baseName(file).replace(/\.jxl$/i, '.jpg');
+      for (let n = 2; jpgNames.has(folder + '/' + name.toLowerCase()) && jpgNames.get(folder + '/' + name.toLowerCase()) !== file; n++) name = baseName(file).replace(/\.jxl$/i, `-${n}.jpg`);
+      jpgNames.set(folder + '/' + name.toLowerCase(), file);
+      const jpg = join(folder, name);
+      try {
+        await writeBase64(jpg, await jpegBase64(pictureUrl(file)));
+        i.setAttribute(PARKED, addressFrom(dirName(out), jpg));
+        continue;
+      } catch { /* link the .jxl itself, below */ }
+    }
     if (out) {
       let written = src;
       try { written = decodeURI(src); } catch { /* as it is */ }
       // Left as written when that already works from there.
       i.setAttribute(PARKED, resolvePath(dirName(out) + '/' + written) === file ? src : addressFrom(dirName(out), file));
     } else if (waitReason(src, dir, path)) i.replaceWith(inert.createTextNode(`[image: ${i.alt || src}]`));
-    else i.setAttribute(PARKED, convertFileSrc(file));
+    else i.setAttribute(PARKED, pictureUrl(file));
   }
   box.append(...inert.body.childNodes);
   await finishHtml(box, { light: true });
   // A standalone file has no KaTeX stylesheet: keep the MathML, which browsers draw themselves.
   if (mathml) box.querySelectorAll('.katex-html').forEach((x) => x.remove());
   if (web === false) for (const i of box.querySelectorAll(`img[${PARKED}]`)) {
-    if (!/^(https?:)?\/\//i.test(i.getAttribute(PARKED)) || /^https?:\/\/asset\.localhost\//i.test(i.getAttribute(PARKED))) continue; // a file
+    if (!/^(https?:)?\/\//i.test(i.getAttribute(PARKED)) || isFileUrl(i.getAttribute(PARKED))) continue; // a file
     i.replaceWith(Object.assign(document.createElement('span'), { textContent: `[image: ${i.alt || i.getAttribute(PARKED)}]` }));
   }
   // Back to src in the text only: set on the element, the picture would load here.
