@@ -6,6 +6,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Footnotes**: `[^1]` in the text and `[^1]: what it says` anywhere in the note. They are
+  numbered in the order they're used. In Rendered mode, hover a number to read its footnote or
+  Ctrl+click to go there, and ↩ goes back. Print, PDF and HTML list them at the end, and Word gets
+  real footnotes.
 - Pictures written in the other standard Markdown ways show in Rendered mode, tables, canvas cards,
   print and exports: with a title (shown on hover), by reference (`![alt][label]`, `![label][]`),
   and inside a link (Ctrl+click follows it).

@@ -6,7 +6,8 @@ import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, Decoration } from '@codemirror/view';
 import * as P from './platform.js';
-import { destination } from './references.js';
+import { footnoteLabel } from './footnotes.js';
+import { destination, outerReferences } from './references.js';
 
 let ctx = null;
 
@@ -15,6 +16,8 @@ let ctx = null;
 /** The Markdown link (or bare / <auto> URL) at a document position: its destination, or null. */
 export function linkAt(state, pos) {
   const tree = syntaxTree(state);
+  const note = footnoteAt(state, tree, pos);
+  if (note) return note;
   for (const side of [1, -1]) {
     for (let n = tree.resolveInner(pos, side); n; n = n.parent) {
       if (n.name === 'Link') {
@@ -32,6 +35,29 @@ export function linkAt(state, pos) {
     }
   }
   return null;
+}
+
+/**
+ * A footnote at a position, as a link inside the note: from [^1] to what it says, and from
+ * "[^1]:" back to where it's used. { goto: a position, note: what it says, from, to }
+ */
+function footnoteAt(state, tree, pos) {
+  if (state.facet(outerReferences)) return null; // in a table cell, which only has its own text
+  let at = null;
+  for (const side of [1, -1]) {
+    const n = tree.resolveInner(pos, side);
+    if (n.name === 'FootnoteRef' || n.name === 'FootnoteMark') { at = n; break; }
+  }
+  if (!at) return null;
+  const label = footnoteLabel(state.sliceDoc(at.from, at.to)), want = at.name === 'FootnoteRef' ? 'FootnoteDefinition' : 'FootnoteRef';
+  let hit = null;
+  tree.iterate({ enter: (n) => {
+    if (hit) return false;
+    if (n.name === want && footnoteLabel(state.sliceDoc(n.from, n.to)) === label) hit = { from: n.from, to: n.to };
+  } });
+  if (!hit) return null;
+  const text = want === 'FootnoteRef' ? 'Back to where it’s used' : state.sliceDoc(hit.from, hit.to).slice(label.length + 4).replace(/\s+/g, ' ').trim();
+  return { goto: hit.from, note: text.length > 300 ? text.slice(0, 300) + '…' : text, from: at.from, to: at.to };
 }
 
 /** An address by itself: an email address, or a web address that may lack its scheme. */
@@ -120,6 +146,7 @@ export function slug(text) {
 /** Plain text of a heading's Markdown (no emphasis markers, links shown as their text). */
 export function headingText(src) {
   return src
+    .replace(/\[\^[^\s[\]]+\](?!\()/g, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
     .replace(/<[^>]+>/g, '')
@@ -166,8 +193,7 @@ const flashTheme = EditorView.baseTheme({
 });
 export const linkNavExtension = () => [flashField, flashTheme];
 
-function showAt(pos, highlight) {
-  const v = ctx.view();
+function showAt(pos, highlight, v = ctx.view()) {
   if (!v) return;
   pos = Math.min(pos, v.state.doc.length);
   const line = v.state.doc.lineAt(pos);
@@ -270,5 +296,10 @@ function jumpToAnchor(anchor) {
 
 export function initLinks(c) {
   ctx = c;
-  window.addEventListener('fp-link', (e) => followLink(e.detail.url));
+  window.addEventListener('fp-link', (e) => {
+    if (e.detail.goto == null) { followLink(e.detail.url); return; }
+    const own = e.detail.view || ctx.view(); // a canvas card has a view of its own
+    if (own === ctx.view()) remember();
+    showAt(e.detail.goto, ctx.settings.highlightOnNavigate !== false, own);
+  });
 }

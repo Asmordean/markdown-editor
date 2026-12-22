@@ -3,6 +3,7 @@
 // tab's document, so saving, undo, hot exit, sync and secure folders work as for
 // any other file; this view just draws it and writes changes back as JSON.
 import MarkdownIt from 'markdown-it';
+import footnote from 'markdown-it-footnote';
 import { askHtml, noPicture, pictureAnswerClick, pictureDecision, picturePath, pictureSrc, waitReason } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
@@ -11,7 +12,10 @@ import { cardEditor } from './cardeditor.js';
 import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-md.use(mathPlugin);
+md.use(mathPlugin).use(footnote);
+// A card isn't a page to jump around in: its footnotes are numbered, without links.
+md.renderer.rules.footnote_ref = (tokens, i) => `<sup>${tokens[i].meta.id + 1}</sup>`;
+md.renderer.rules.footnote_anchor = () => '';
 // Pictures are found from the folder of the canvas (or of the note a card shows), and follow the
 // "Pictures from the web" preference and the answers for this canvas.
 md.renderer.rules.image = (tokens, idx, options, env, self) => {

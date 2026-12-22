@@ -8,6 +8,7 @@ import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/la
 import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { footnotes } from './footnotes.js';
 import { outerReferences, references } from './references.js';
 import { BR, docDir, docPath, livePreview, loadPicture, noPicture, pictureAnswerClick, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
@@ -275,7 +276,7 @@ export const fromCell = Annotation.define();    // the document was changed by t
 // A cell holds one line of text: no headings, lists or other blocks.
 const cellLanguage = () => markdown({
   base: markdownLanguage, addKeymap: false, completeHTMLTags: false,
-  extensions: { remove: ['ATXHeading', 'SetextHeading', 'Blockquote', 'BulletList', 'OrderedList', 'FencedCode', 'IndentedCode', 'HorizontalRule', 'HTMLBlock', 'LinkReference', 'Table', 'TaskList'] }
+  extensions: [{ defineNodes: footnotes.defineNodes, parseInline: footnotes.parseInline }, { remove: ['ATXHeading', 'SetextHeading', 'Blockquote', 'BulletList', 'OrderedList', 'FencedCode', 'IndentedCode', 'HorizontalRule', 'HTMLBlock', 'LinkReference', 'Table', 'TaskList'] }]
 });
 
 /** Keeps the text in one cell: a typed or pasted | is written \|, line breaks become spaces. */

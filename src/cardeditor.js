@@ -9,6 +9,7 @@ import { closeBrackets, closeBracketsKeymap, completionStatus, closeCompletion }
 import { Prec } from '@codemirror/state';
 import { docDir, docPath, livePreview } from './livepreview.js';
 import { dirName } from './platform.js';
+import { footnotes } from './footnotes.js';
 import { highlight } from './editor.js';
 import { wikiExtension } from './wiki.js';
 import { tableKeys } from './table.js';
@@ -47,7 +48,7 @@ export function cardEditor(parent, text, path, onDone, at = null, hint = null) {
       doc: text,
       extensions: [
         history(), drawSelection(), closeBrackets(),
-        markdown({ base: markdownLanguage }),
+        markdown({ base: markdownLanguage, extensions: [footnotes] }),
         syntaxHighlighting(highlight),
         livePreview(), docDir.of(dirName(path)), docPath.of(path),
         wikiExtension(),

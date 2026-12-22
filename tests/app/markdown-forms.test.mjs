@@ -67,6 +67,7 @@ try {
   // ---- text in Rendered mode
   const reads = async (name, text, want) => { await show(text); const l = await lines(); ok(name, JSON.stringify(l.slice(0, want.length)) === JSON.stringify(want), l); };
   await reads('brackets that are no link keep them', 'list[0] and [x] and [a][b]', ['list[0] and [x] and [a][b]']);
+  ok('and look like the text around them', await ev(`return [...document.querySelectorAll('#pane-a .cm-lp-plain, #pane-a .cm-lp-plain *')].every((x)=>{const c=getComputedStyle(x);return c.color===getComputedStyle(x.closest('.cm-line')).color&&c.textDecorationLine==='none'})&&document.querySelectorAll('#pane-a .cm-lp-plain').length>=3`));
   await reads('reference links show their text', '[text][1] [One]\n\n[1]: https://e.co\n[one]: https://e.co', ['text One']);
   await reads('bold and code in a link', '[**b** `c`](https://e.co)', ['b c']);
   await reads('escapes and entities', '\\*not\\* 1\\. &copy; &amp;', ['*not* 1. © &']);

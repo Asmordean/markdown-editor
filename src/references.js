@@ -1,7 +1,9 @@
 // The addresses a note keeps apart from its text: "[label]: address "Title"" lines, used by
-// [text][label], [label][], [label] and the same forms with a ! in front for pictures.
+// [text][label], [label][], [label] and the same forms with a ! in front for pictures; and which
+// footnotes ("[^label]: text") it has.
 import { Facet } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
+import { footnoteLabel } from './footnotes.js';
 
 /** For the editor in a table cell: the references of the note around it. */
 export const outerReferences = Facet.define({ combine: (v) => v[0] || null });
@@ -19,35 +21,45 @@ export const addressOf = (raw) => plain(raw.startsWith('<') && raw.endsWith('>')
 export const titleOf = (raw) => plain(raw.slice(1, -1));
 
 const byTree = new WeakMap();
-/** { map: label → { url, raw, title }, key: the same as one string, to see whether any changed } */
+/** { map: label → { url, raw, title }, notes: footnote label → its number, in the order they're used (0: never used), key: both as one string, to see whether any changed } */
 export function references(state, tree = syntaxTree(state)) {
   const outer = state.facet(outerReferences);
   if (outer) return outer;
   let r = byTree.get(tree);
   if (r) return r;
-  const map = new Map();
+  const map = new Map(), notes = new Map();
   tree.iterate({
     enter: (n) => {
+      if (n.name === 'FootnoteDefinition') {
+        const m = n.node.getChild('FootnoteMark');
+        if (m) notes.set(footnoteLabel(state.sliceDoc(m.from, m.to)), 0);
+        return;
+      }
       if (n.name !== 'LinkReference') return /^(Document|Blockquote|BulletList|OrderedList|ListItem)$/.test(n.name) ? undefined : false;
       const l = n.node.getChild('LinkLabel'), u = n.node.getChild('URL'), t = n.node.getChild('LinkTitle');
       if (!l || !u) return false;
       const label = labelKey(state.sliceDoc(l.from + 1, l.to - 1));
-      // The first one counts. "[^1]: text" is a footnote, not an address.
-      if (!label || label.startsWith('^') || map.has(label)) return false;
+      if (!label || map.has(label)) return false; // the first one counts
       const raw = state.sliceDoc(u.from, u.to);
       map.set(label, { url: addressOf(raw), raw, title: t ? titleOf(state.sliceDoc(t.from, t.to)) : '' });
       return false;
     }
   });
-  r = { map, key: map.size ? JSON.stringify([...map]) : '' };
+  let used = 0;
+  if (notes.size) tree.iterate({ enter: (n) => {
+    if (n.name !== 'FootnoteRef') return;
+    const label = footnoteLabel(state.sliceDoc(n.from, n.to));
+    if (notes.get(label) === 0) notes.set(label, ++used);
+  } });
+  r = { map, notes, key: map.size || notes.size ? JSON.stringify([[...map], [...notes]]) : '' };
   byTree.set(tree, r);
   return r;
 }
 
-/** Do these ranges of a tree hold any "[label]: address" lines? */
+/** Do these ranges of a tree hold any "[label]: address" lines, footnotes or marks of them? */
 export function hasReferences(tree, ranges) {
   let hit = false;
-  for (const r of ranges) if (!hit) tree.iterate({ from: r.from, to: r.to, enter: (n) => { if (n.name === 'LinkReference') hit = true; return !hit && !/^(Paragraph|Table|FencedCode)$/.test(n.name); } });
+  for (const r of ranges) if (!hit) tree.iterate({ from: r.from, to: r.to, enter: (n) => { if (n.name === 'LinkReference' || n.name === 'FootnoteDefinition' || n.name === 'FootnoteRef') hit = true; return !hit; } });
   return hit;
 }
 /** After an edit that touched none of them: the new tree has the same references as the old one. */

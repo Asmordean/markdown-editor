@@ -11,6 +11,8 @@ import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 import { CodeHeader, LivePreview, codeBlocks, fenceInfo, inQuote, quoteMarks } from './codeblock.js';
+import { footnoteLabel } from './footnotes.js';
+import { linkAt } from './links.js';
 import { destination, forMarkdownIt, hasReferences, keepReferences, references, setUnescape } from './references.js';
 import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
@@ -159,6 +161,16 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   return `<img class="cm-lp-img" src="${esc(pictureSrc(src, env.dir))}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
 };
 
+// Footnotes in drawn tables, when the note has them.
+md.inline.ruler.before('link', 'footnote', (state, silent) => {
+  const label = state.src[state.pos] === '[' && footnoteLabel(state.src.slice(state.pos));
+  if (!label || !state.env.footnotes?.has(label) || state.src[state.pos + label.length + 3] === '(') return false;
+  if (!silent) state.push('footnote', 'sup', 0).content = String(state.env.footnotes.get(label) || label);
+  state.pos += label.length + 3;
+  return true;
+});
+md.renderer.rules.footnote = (tokens, i) => `<sup class="cm-lp-fnref">${md.utils.escapeHtml(tokens[i].content)}</sup>`;
+
 // A table cell can only hold a line break as <br>. (Other HTML in a note stays text.)
 export const BR = /^<br\s*\/?>$/i;
 md.inline.ruler.before('autolink', 'br', (state, silent) => {
@@ -208,6 +220,43 @@ class MermaidWidget extends WidgetType {
     return el;
   }
   ignoreEvent() { return false; }
+}
+
+/** A footnote's number: raised in the text, or "1." in front of the footnote itself. */
+class NoteNumber extends WidgetType {
+  constructor(text, own) { super(); this.text = text; this.own = own; }
+  eq(o) { return o.text === this.text && o.own === this.own; }
+  toDOM() {
+    const s = document.createElement('span');
+    s.className = this.own ? 'cm-lp-fnnum' : 'cm-lp-fnref';
+    s.textContent = this.own ? this.text + '.' : this.text;
+    return s;
+  }
+  ignoreEvent() { return false; }
+}
+/** After a footnote: back to where it's used. */
+class NoteBack extends WidgetType {
+  eq() { return true; }
+  toDOM(view) {
+    const b = document.createElement('span');
+    b.className = 'cm-lp-fnback';
+    b.textContent = '\u21a9\ufe0e';
+    b.title = 'Back to where it’s used';
+    b.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // Looked up when pressed: the note may have changed since it was drawn.
+      const pos = view.posAtDOM(b);
+      for (let n = syntaxTree(view.state).resolveInner(pos, -1); n; n = n.parent) if (n.name === 'FootnoteDefinition') {
+        const link = linkAt(view.state, n.from + 1);
+        if (link) window.dispatchEvent(new CustomEvent('fp-link', { detail: { ...link, view } }));
+        return;
+      }
+    });
+    return b;
+  }
+  ignoreEvent() { return true; }
 }
 
 /** The character an entity such as &copy; stands for. */
@@ -362,7 +411,7 @@ function tableHtml(src, dir, path, refs) {
   let h = tableCache.get(key);
   if (h == null) {
     // The same classes as the rest of the note, so links and code look alike everywhere.
-    h = md.render(src, { dir, path, references: forMarkdownIt(refs) }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
+    h = md.render(src, { dir, path, references: forMarkdownIt(refs), footnotes: refs.notes }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
     if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
     tableCache.set(key, h);
   }
@@ -484,7 +533,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'Link': {
           // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
           if (doc.sliceString(n.from - 1, n.from) === '[' && doc.sliceString(n.to, n.to + 1) === ']') return false;
-          if (!destination(state, n.node, refs)) return; // just text in brackets, such as list[0]
+          if (!destination(state, n.node, refs)) { add(n.from, n.to, mark('cm-lp-plain')); return; } // just text in brackets, such as list[0]
           if (shows(n.from, n.to)) { markup(n); return; }
           const marks = n.node.getChildren('LinkMark');
           if (marks.length >= 2) {
@@ -502,8 +551,31 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'URL': // an address by itself
           if (!/^(Link|Image|LinkReference)$/.test(n.node.parent?.name)) add(n.from, n.to, mark('cm-lp-link'));
           return;
+        case 'FootnoteRef': {
+          if (!refs.notes.has(footnoteLabel(doc.sliceString(n.from, n.to)))) { add(n.from, n.to, mark('cm-lp-plain')); return; } // no such footnote: text
+          if (shows(n.from, n.to)) { add(n.from, n.from + 2, syn); add(n.to - 1, n.to, syn); return; }
+          const label = footnoteLabel(doc.sliceString(n.from, n.to));
+          add(n.from, n.to, Decoration.replace({ widget: new NoteNumber(String(refs.notes.get(label) || label), false) }));
+          return;
+        }
+        case 'FootnoteDefinition': {
+          // The first of a group has a line above it.
+          const a = doc.lineAt(n.from).number, first = n.node.prevSibling?.name !== 'FootnoteDefinition';
+          for (let l = a; l <= doc.lineAt(n.to).number; l++) add(doc.line(l).from, doc.line(l).from, line('cm-lp-fndef' + (l === a && first ? ' cm-lp-fnfirst' : '')));
+          const m = n.node.getChild('FootnoteMark'), last = n.node.lastChild;
+          if (m && refs.notes.get(footnoteLabel(doc.sliceString(m.from, m.to))) && /^(Paragraph|BulletList|OrderedList|Blockquote)$/.test(last?.name)) add(n.to, n.to, Decoration.widget({ widget: new NoteBack(), side: 1 }));
+          return;
+        }
+        case 'FootnoteMark': {
+          let end = n.to;
+          if (doc.sliceString(end, end + 1) === ' ') end++;
+          if (prefixShows(n.from, end)) { add(n.from, end, mark('cm-lp-mark cm-lp-fnraw')); return; }
+          const label = footnoteLabel(doc.sliceString(n.from, n.to));
+          add(n.from, end, Decoration.replace({ widget: new NoteNumber(String(refs.notes.get(label) || label), true) }));
+          return;
+        }
         case 'Escape': // \* shows as *
-          if (!shows(n.from, n.to)) add(n.from, n.from + 1, hide);
+          if (!shows(n.from, n.to)) { add(n.from, n.from + 1, hide); add(n.from + 1, n.to, mark('cm-lp-plain')); }
           return;
         case 'Entity': {
           const raw = doc.sliceString(n.from, n.to), ch = md.utils.unescapeAll(raw);
@@ -515,7 +587,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           return;
         case 'Image': {
           const to = destination(state, n.node, refs), m = n.node.getChildren('LinkMark');
-          if (!to) return; // names a label the note doesn't have: text
+          if (!to) { add(n.from, n.to, mark('cm-lp-plain')); return; } // names a label the note doesn't have: text
           const img = to.url && m.length > 1 && new Img(to.url, md.utils.unescapeAll(doc.sliceString(m[0].to, m[1].from)), to.title, dir, path);
           if (shows(n.from, n.to)) {
             markup(n);
@@ -582,6 +654,14 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'Paragraph': {
           // Lines after the first in a list item: in line with the item's text.
           const item = n.node.parent;
+          if (item?.name === 'FootnoteDefinition' && !inQuote(item)) {
+            // More paragraphs of a footnote, without the indent the Markdown needs.
+            for (let l = Math.max(doc.lineAt(item.from).number + 1, doc.lineAt(n.from).number); l <= doc.lineAt(n.to).number; l++) {
+              const L = doc.line(l), ws = /^[ \t]*/.exec(L.text)[0].length;
+              if (ws && !prefixShows(L.from, L.from + ws)) add(L.from, L.from + ws, hide);
+            }
+            return;
+          }
           if (item?.name !== 'ListItem' || !itemHang.has(item.from)) return;
           const em = itemHang.get(item.from);
           const first = doc.lineAt(item.from).number;
@@ -642,12 +722,14 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           // Inside a list item: in line with the item's text, without the indent the Markdown needs.
           const item = n.node.parent?.name === 'ListItem' && itemHang.has(n.node.parent.from) ? n.node.parent : null;
           const nest = item ? Decoration.line({ attributes: { style: `margin-left:calc(6px + ${itemHang.get(item.from)} * var(--rd-size, 15.5px))` } }) : null;
+          // The same for a footnote's four spaces; its lines are moved in already.
+          const inNote = n.node.parent?.name === 'FootnoteDefinition' && !quoted;
           const cut = item ? /^[ \t]*/.exec(doc.line(a).text)[0].length : 0;
           for (let l = a; l <= b; l++) {
             const ln = doc.line(l);
             const q = quoted ? quoteMarks(ln.text) : 0; // the quote's own "> ", which isn't code
             const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text.slice(q))));
-            const ws = nest && !quoted ? Math.min(cut, /^[ \t]*/.exec(ln.text)[0].length) : 0;
+            const ws = nest && !quoted ? Math.min(cut, /^[ \t]*/.exec(ln.text)[0].length) : inNote && l > doc.lineAt(n.node.parent.from).number ? /^(\t| {0,4})/.exec(ln.text)[0].length : 0;
             if (nest) add(ln.from, ln.from, nest);
             let cls = 'cm-lp-pre';
             if (l === a) cls += ' cm-lp-pre-first';
@@ -905,6 +987,14 @@ const theme = EditorView.theme({
   '.cm-lp-strike': { textDecoration: 'line-through', color: 'var(--mu)' },
   '.cm-lp-code': { fontFamily: 'var(--mono)', fontSize: '.88em', background: 'var(--ch)', borderRadius: '4px', padding: '1px 4px' },
   '.cm-lp-link, .cm-lp-link *': { color: 'var(--ac)', textDecoration: 'underline' },
+  // What the editor's colours take for a link or a symbol, and is only text.
+  '.cm-lp-plain, .cm-lp-plain *': { color: 'inherit !important', textDecoration: 'none !important' },
+  '.cm-lp-fnref': { color: 'var(--ac)', fontSize: '.75em', verticalAlign: 'super', lineHeight: '0', cursor: 'pointer' },
+  '.cm-line.cm-lp-fndef': { position: 'relative', marginLeft: 'calc(2.4 * var(--rd-size, 15.5px))' },
+  '.cm-line.cm-lp-fnfirst': { paddingTop: '1em' },
+  '.cm-lp-fnfirst::after': { content: '""', position: 'absolute', top: '.4em', right: '0', left: 'calc(-2.4 * var(--rd-size, 15.5px))', borderTop: '1px solid var(--bd)', pointerEvents: 'none' },
+  '.cm-lp-fnnum, .cm-lp-fnraw': { display: 'inline-block', boxSizing: 'border-box', minWidth: 'calc(2.4 * var(--rd-size, 15.5px))', marginLeft: 'calc(-2.4 * var(--rd-size, 15.5px))', paddingRight: '.45em', textAlign: 'right', whiteSpace: 'pre' },
+  '.cm-lp-fnback': { color: 'var(--ac)', cursor: 'pointer', marginLeft: '.35em' },
   '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)' },
   // A quote in a quote: a bar for each, 14px apart like the text.
   '.cm-lp-quotein': { paddingLeft: 'calc(14px * var(--quotes)) !important' },

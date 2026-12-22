@@ -3,7 +3,7 @@
 // in as pictures; math goes in as its TeX source (Word has no TeX).
 import {
   Document, Packer, Paragraph, TextRun, HeadingLevel, ExternalHyperlink, Table, TableRow, TableCell,
-  WidthType, BorderStyle, ImageRun, AlignmentType, LevelFormat, ShadingType
+  WidthType, BorderStyle, ImageRun, FootnoteReferenceRun, AlignmentType, LevelFormat, ShadingType
 } from 'docx';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
@@ -94,6 +94,11 @@ async function inlineRuns(children, path, base = {}) {
         else out.push(...linkRuns);
         linkRuns = null; st.link = null;
         break;
+      // Word numbers them itself, and takes one mark per footnote: another use of it is just the number.
+      case 'footnote_ref':
+        if (t.meta.subId > 0) push(new TextRun({ text: String(t.meta.id + 1), ...style(), superScript: true }));
+        else push(new FootnoteReferenceRun(t.meta.id + 1));
+        break;
       case 'image': {
         const img = await imageData(t.attrGet('src') || '', path);
         if (img) push(new ImageRun({ data: img.data, type: img.type, transformation: { width: img.width, height: img.height } }));
@@ -113,13 +118,15 @@ async function inlineRuns(children, path, base = {}) {
 
 const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: 'C9CED6' };
 
-/** The document body (paragraphs and tables) for a list of block tokens. */
-async function blocks(tokens, path) {
+/**
+ * The document body (paragraphs and tables) for a list of block tokens. `starts` collects the first
+ * number of each numbered list, `notes` the footnotes by number.
+ */
+async function blocks(tokens, path, starts = [], notes = {}) {
   const out = [];
   const lists = []; // stack of { ordered, ref }
   let quote = 0;
   let pendingCheck = null;
-  const starts = []; // the first number of each numbered list
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     switch (t.type) {
@@ -181,6 +188,13 @@ async function blocks(tokens, path) {
       case 'math_block':
         out.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: t.content, font: 'Cambria Math', italics: true })], spacing: { after: 160 } }));
         break;
+      case 'footnote_open': {
+        const end = tokens.findIndex((x, k) => k > i && x.type === 'footnote_close');
+        const inside = (await blocks(tokens.slice(i + 1, end), path, starts, notes)).body.filter((x) => x instanceof Paragraph);
+        notes[t.meta.id + 1] = { children: inside.length ? inside : [new Paragraph('')] };
+        i = end;
+        break;
+      }
       case 'hr':
         out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D0D7DE', space: 1 } }, spacing: { after: 200 } }));
         break;
@@ -214,19 +228,19 @@ async function blocks(tokens, path) {
         break;
     }
   }
-  return { body: out, starts };
+  return { body: out, starts, notes };
 }
 
 /** A .docx file (as bytes) for a note. */
 export async function markdownToDocx(text, { title = '', path = '' } = {}) {
-  const { body, starts } = await blocks(markdownTokens(text), path);
+  const { body, starts, notes } = await blocks(markdownTokens(text), path);
   const levels = (start) => Array.from({ length: 9 }, (_, l) => ({
     level: l, start, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][l % 3],
     text: `%${l + 1}.`, alignment: AlignmentType.START,
     style: { paragraph: { indent: { left: 720 * (l + 1), hanging: 360 } } }
   }));
   const doc = new Document({
-    title, creator: 'ForgePad',
+    title, creator: 'ForgePad', footnotes: notes,
     styles: {
       default: { document: { run: { font: 'Calibri', size: 22 } } },
       characterStyles: [{ id: 'Hyperlink', name: 'Hyperlink', run: { color: '0B62C4', underline: {} } }]

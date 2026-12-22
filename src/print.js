@@ -1,7 +1,9 @@
 // Print, PDF and HTML export. Everything goes through one light "paper" stylesheet
 // so a printed page, a PDF and an exported HTML file look the same.
 import MarkdownIt from 'markdown-it';
+import footnote from 'markdown-it-footnote';
 import DOMPurify from 'dompurify';
+import { plainNumbers } from './footnotes.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { dirName, isTauri, printWindow, resolvePath } from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
@@ -10,7 +12,7 @@ import { mathPlugin, finishHtml } from './mathdiag.js';
 import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
-md.use(mathPlugin);
+md.use(mathPlugin).use(footnote).use(plainNumbers);
 // [[Wiki links]] print as their text.
 md.core.ruler.after('inline', 'wikitext', (state) => {
   for (const tok of state.tokens) {
@@ -69,6 +71,8 @@ export const paperCss = `
 .paper img{max-width:100%}
 .paper hr{border:0;border-top:1px solid #d0d7de;margin:14pt 0}
 .paper li>input[type=checkbox]{margin:0 6px 0 -20px}.paper li:has(>input[type=checkbox]){list-style:none}
+.paper .footnotes-sep{margin-top:20pt}.paper .footnotes{font-size:.88em}.paper .footnote-ref a,.paper .footnote-backref{text-decoration:none}.paper sup{line-height:0}
+@media print{.paper .footnote-backref{display:none}}
 .paper.code pre{background:none;border:0;padding:0;font-size:9.5pt;line-height:1.45}
 .paper .math-block{text-align:center;margin:8pt 0;overflow-x:auto}.paper .mermaid-block{text-align:center;margin:10pt 0;break-inside:avoid}.paper .mermaid-block svg{max-width:100%;height:auto}
 `;

@@ -92,7 +92,7 @@ const clicks = EditorView.domEventHandlers({
     if (ref) { e.preventDefault(); fire(ref); return true; }
     // Ctrl+click on a Markdown link follows it (#20); a plain click still edits it.
     const link = ctrl && linkAt(view.state, pos);
-    if (link) { e.preventDefault(); window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } })); return true; }
+    if (link) { e.preventDefault(); window.dispatchEvent(new CustomEvent('fp-link', { detail: { ...link, view } })); return true; }
     return false;
   }
 });
@@ -105,7 +105,7 @@ const linkKeys = Prec.high(keymap.of([{
     const r = view.state.selection.main;
     const link = linkAt(view.state, r.head);
     if (!link) return false;
-    window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } }));
+    window.dispatchEvent(new CustomEvent('fp-link', { detail: { ...link, view } }));
     return true;
   }
 }]));
@@ -129,11 +129,11 @@ const linkHover = hoverTooltip((view, pos) => {
       b.title = 'Follow the link (Ctrl+click, or Ctrl+Enter with the caret in it)';
       b.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: link.url } }));
+        window.dispatchEvent(new CustomEvent('fp-link', { detail: { ...link, view } }));
       });
       const t = document.createElement('span');
       t.className = 'lh-target';
-      t.textContent = describeTarget(link.url, view.state.facet(docPath));
+      t.textContent = link.note ?? describeTarget(link.url, view.state.facet(docPath));
       dom.append(b, t);
       // Looked up when pressed: the note may have changed since.
       const parts = () => linkPartsAt(view.state, link.from);
