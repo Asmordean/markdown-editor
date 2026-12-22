@@ -6,7 +6,11 @@ import { syntaxTree, LanguageDescription } from '@codemirror/language';
 import { languages as extraLanguages } from '@codemirror/language-data';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 
-const FENCE = /^(\s*)(`{3,}|~{3,})([ \t]*)([^\s`]*)/;
+const FENCE = /^((?:[ \t]*>)*\s*)(`{3,}|~{3,})([ \t]*)([^\s`]*)/;
+
+/** The "> " marks before a line of a quote. Only for lines known to be in one: code can start with > too. */
+export const quoteMarks = (text) => /^(?: {0,3}> ?)*/.exec(text)[0].length;
+export const inQuote = (node) => { for (let n = node.parent; n; n = n.parent) if (n.name === 'Blockquote') return true; return false; };
 
 /** The word a fence line names its language with ('' for none), lower-cased unless `lower` is false. */
 export const fenceInfo = (text, lower = true) => { const w = FENCE.exec(text)?.[4] || ''; return lower ? w.toLowerCase() : w; };
@@ -55,13 +59,14 @@ export function matchChoices(query) {
 function blockAt(state, pos) {
   // A header covers the fence's indent too, and in a list the block starts after that indent.
   const ln = state.doc.lineAt(pos);
-  pos = Math.max(pos, ln.from + /^[ \t]*/.exec(ln.text)[0].length);
+  pos = Math.max(pos, ln.from + /^(?:[ \t]*>)*[ \t]*/.exec(ln.text)[0].length);
   for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) {
     if (n.name !== 'FencedCode') continue;
     const first = state.doc.lineAt(n.from), last = state.doc.lineAt(n.to);
     const open = FENCE.exec(first.text);
-    const closed = last.number > first.number && open && new RegExp('^\\s*' + open[2][0] + '{' + open[2].length + ',}\\s*$').test(last.text);
-    return { first, last, closed, indent: open ? open[1].length : 0 };
+    const closed = last.number > first.number && open && new RegExp('^(?:[ \\t]*>)*\\s*' + open[2][0] + '{' + open[2].length + ',}\\s*$').test(last.text);
+    const quoted = inQuote(n);
+    return { first, last, closed, quoted, indent: open ? open[1].length - (quoted ? quoteMarks(first.text) : 0) : 0 };
   }
   return null;
 }
@@ -73,7 +78,7 @@ export function blockCode(state, pos) {
   const lines = [];
   for (let l = b.first.number + 1; l <= (b.closed ? b.last.number - 1 : b.last.number); l++) lines.push(state.doc.line(l).text);
   const cut = new RegExp('^ {0,' + b.indent + '}');
-  return lines.map((t) => t.replace(cut, '')).join('\n');
+  return lines.map((t) => (b.quoted ? t.slice(quoteMarks(t)) : t).replace(cut, '')).join('\n');
 }
 
 /** Writes `word` as the language of the fenced block at `pos`. */

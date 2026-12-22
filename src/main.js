@@ -215,7 +215,7 @@ function answerPictures(path, kind, yes) {
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_CHOICES))) delete all[k];
   setSetting('pictureChoices', all);
 }
-setPictureRule({ decide: pictureRule, answer: answerPictures });
+setPictureRule({ decide: pictureRule, answer: answerPictures, redraw: redrawPictures });
 
 function redrawPictures() {
   picturesChanged();
@@ -636,7 +636,7 @@ function cleanTitle(tab) { return tab.name.replace(/\.[^.]+$/, ''); }
 async function cmdPrint() {
   const tab = cur();
   if (!tab) return;
-  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab), { web: pictureRule(tab.path || '', 'web', '') === 'show' });
+  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab), { web: pictureRule(tab.path || '', 'web', '') === 'show', path: tab.path || '' });
 }
 
 async function cmdExportWord() {
@@ -649,7 +649,7 @@ async function cmdExportWord() {
   flash('Making the Word document…');
   try {
     const { markdownToDocx } = await import('./docx.js');
-    const b64 = await markdownToDocx(view.state.doc.toString(), { title: cleanTitle(tab), dir: tab.path ? P.dirName(tab.path) : '' });
+    const b64 = await markdownToDocx(view.state.doc.toString(), { title: cleanTitle(tab), path: tab.path || '' });
     await P.writeBase64(path, b64);
     flash('Saved ' + P.baseName(path));
   } catch (e) { P.showError('Could not export.\n\n' + (e?.message || e)); }
@@ -661,7 +661,7 @@ async function cmdExportHtml() {
   const base = tab.path ? tab.path.replace(/\.[^.\\/]+$/, '') : cleanTitle(tab);
   const path = await P.pickSavePath(base + '.html', [{ name: 'HTML', extensions: ['html', 'htm'] }]);
   if (!path) return;
-  try { await P.writeText(path, await standaloneHtml(view.state.doc.toString(), tab.lang, cleanTitle(tab))); }
+  try { await P.writeText(path, await standaloneHtml(view.state.doc.toString(), tab.lang, cleanTitle(tab), { path: tab.path || '', out: path })); }
   catch (e) { P.showError('Could not export.\n\n' + e); }
 }
 
@@ -2842,4 +2842,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage };
+window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml };

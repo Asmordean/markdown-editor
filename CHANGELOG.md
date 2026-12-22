@@ -4,6 +4,34 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- Pictures written in the other standard Markdown ways show in Rendered mode, tables, canvas cards,
+  print and exports: with a title (shown on hover), by reference (`![alt][label]`, `![label][]`),
+  and inside a link (Ctrl+click follows it).
+- `/images/cat.png` finds a picture from the top of the vault, when it isn't a file's full path.
+
+### Changed
+
+- In Rendered mode, a backslash that escapes a character is hidden, `&copy;` and the like show as
+  their character, `<https://…>` shows without its brackets, and quotes inside quotes have a bar for
+  each level.
+
+### Fixed
+
+- Text in square brackets that isn't a link keeps its brackets in Rendered mode: `list[0]` was shown
+  as "list0".
+- Pictures in a folder above the note (`../images/cat.png`), and those with spaces or brackets in
+  their name, are found.
+- Pictures from your files show when printing, in PDFs, in Word exports and on canvas cards. HTML
+  exports saved in another folder still find them.
+- Column alignment in tables is kept in print, PDF and HTML export.
+- Links to headings with accented or non-Latin letters work in exported HTML.
+- Code blocks inside a quote show their language and no longer show the quote's `>` marks.
+- Bold and code inside a link's text show without their symbols in Rendered mode.
+- Numbered lists that don't start at 1 keep their first number in Word exports.
+- Ctrl+click on an address without `https://`, such as www.example.com, opens it in the browser.
+
 ## 1.5.3 (2026-12-21)
 
 ### Added

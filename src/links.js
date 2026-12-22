@@ -6,6 +6,7 @@ import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, Decoration } from '@codemirror/view';
 import * as P from './platform.js';
+import { destination } from './references.js';
 
 let ctx = null;
 
@@ -16,44 +17,25 @@ export function linkAt(state, pos) {
   const tree = syntaxTree(state);
   for (const side of [1, -1]) {
     for (let n = tree.resolveInner(pos, side); n; n = n.parent) {
-      if (n.name === 'Image') return null;
       if (n.name === 'Link') {
         // [[wiki]] parses as a Link inside brackets: the wiki code handles those.
         if (state.sliceDoc(n.from - 1, n.from) === '[' && state.sliceDoc(n.to, n.to + 1) === ']') return null;
-        const url = n.node.getChild('URL');
-        if (url) return { url: state.sliceDoc(url.from, url.to), from: n.from, to: n.to };
-        const label = n.node.getChild('LinkLabel');
-        if (label) return refLink(state, state.sliceDoc(label.from + 1, label.to - 1), n);
-        // [text][] / [text]: a reference link named by its text
-        const marks = n.node.getChildren('LinkMark');
-        if (marks.length >= 2) return refLink(state, state.sliceDoc(marks[0].to, marks[1].from), n);
-        return null;
+        const to = destination(state, n.node);
+        return to?.raw ? { url: to.raw, from: n.from, to: n.to } : null;
       }
-      if (n.name === 'URL' && n.parent?.name !== 'LinkReference') return { url: state.sliceDoc(n.from, n.to), from: n.from, to: n.to };
+      // A picture is a link only when it's in one: [![alt](picture)](address).
+      if (n.name === 'URL' && !/^(LinkReference|Image|Link|Autolink)$/.test(n.parent?.name)) return { url: address(state.sliceDoc(n.from, n.to)), from: n.from, to: n.to };
       if (n.name === 'Autolink') {
         const u = n.node.getChild('URL');
-        if (u) return { url: state.sliceDoc(u.from, u.to), from: n.from, to: n.to };
+        if (u) return { url: address(state.sliceDoc(u.from, u.to)), from: n.from, to: n.to };
       }
     }
   }
   return null;
 }
 
-/** [text][label]: the URL from the matching "[label]: url" line. */
-function refLink(state, label, n) {
-  const want = label.trim().toLowerCase().replace(/\s+/g, ' ');
-  let found = null;
-  syntaxTree(state).iterate({
-    enter: (c) => {
-      if (found) return false;
-      if (c.name !== 'LinkReference') return;
-      const l = c.node.getChild('LinkLabel'), u = c.node.getChild('URL');
-      if (l && u && state.sliceDoc(l.from + 1, l.to - 1).trim().toLowerCase().replace(/\s+/g, ' ') === want) found = state.sliceDoc(u.from, u.to);
-      return false;
-    }
-  });
-  return found ? { url: found, from: n.from, to: n.to } : null;
-}
+/** An address by itself: an email address, or a web address that may lack its scheme. */
+const address = (u) => (/^[^\s/:]+@[^\s/:]+$/.test(u) ? 'mailto:' + u : /^www\./i.test(u) ? 'http://' + u : u);
 
 // ---------------------------------------------------------------- resolving
 
@@ -136,7 +118,7 @@ export function slug(text) {
 }
 
 /** Plain text of a heading's Markdown (no emphasis markers, links shown as their text). */
-function headingText(src) {
+export function headingText(src) {
   return src
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')

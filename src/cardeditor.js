@@ -7,7 +7,8 @@ import { syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { closeBrackets, closeBracketsKeymap, completionStatus, closeCompletion } from '@codemirror/autocomplete';
 import { Prec } from '@codemirror/state';
-import { livePreview } from './livepreview.js';
+import { docDir, docPath, livePreview } from './livepreview.js';
+import { dirName } from './platform.js';
 import { highlight } from './editor.js';
 import { wikiExtension } from './wiki.js';
 import { tableKeys } from './table.js';
@@ -34,10 +35,10 @@ const cardTheme = EditorView.theme({
 });
 
 /**
- * A card editor in `parent`. onDone(text) runs once when editing ends (Esc, or
+ * A card editor in `parent`, for a card of the canvas at `path`. onDone(text) runs once when editing ends (Esc, or
  * focus leaving the card).
  */
-export function cardEditor(parent, text, onDone, at = null, hint = null) {
+export function cardEditor(parent, text, path, onDone, at = null, hint = null) {
   let done = false;
   const finish = () => { if (done) return; done = true; const t = view.state.doc.toString(); view.destroy(); onDone(t); };
   const view = new EditorView({
@@ -48,7 +49,7 @@ export function cardEditor(parent, text, onDone, at = null, hint = null) {
         history(), drawSelection(), closeBrackets(),
         markdown({ base: markdownLanguage }),
         syntaxHighlighting(highlight),
-        livePreview(),
+        livePreview(), docDir.of(dirName(path)), docPath.of(path),
         wikiExtension(),
         EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on' }),
         // Esc closes an open suggestion list first, otherwise finishes the card.

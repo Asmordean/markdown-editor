@@ -2,7 +2,10 @@
 // so a printed page, a PDF and an exported HTML file look the same.
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
-import { printWindow } from './platform.js';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { dirName, isTauri, printWindow, resolvePath } from './platform.js';
+import { findPicture, waitReason } from './livepreview.js';
+import { headingText, slug } from './links.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
 import { withoutProperties } from './frontmatter.js';
 
@@ -31,15 +34,21 @@ md.core.ruler.after('inline', 'tasks', (state) => {
   }
 });
 
-// Give headings ids so the HTML export has working anchors.
+// A column's alignment as an attribute: styles are taken out of the page (see clean).
+for (const cell of ['th_open', 'td_open']) md.renderer.rules[cell] = (tokens, i) => {
+  const align = /text-align:(\w+)/.exec(tokens[i].attrGet('style') || '')?.[1];
+  return `<${tokens[i].tag}${align ? ` align="${align}"` : ''}>`;
+};
+
+// Give headings the same ids as links in the app use, so the HTML export has working anchors.
 md.core.ruler.push('anchors', (state) => {
-  const seen = {};
+  const seen = new Map();
   state.tokens.forEach((tok, i) => {
     if (tok.type !== 'heading_open') return;
     const text = state.tokens[i + 1]?.content || '';
-    let id = text.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-') || 'section';
-    if (seen[id]) id += '-' + seen[id]++; else seen[id] = 1;
-    tok.attrSet('id', id);
+    const id = slug(headingText(text)) || 'section', n = seen.get(id) || 0;
+    seen.set(id, n + 1);
+    tok.attrSet('id', n ? id + '-' + n : id);
   });
 });
 
@@ -56,6 +65,7 @@ export const paperCss = `
 .paper blockquote{margin:10pt 0;padding:2pt 12pt;border-left:3px solid #d0d7de;color:#5b6472}
 .paper table{border-collapse:collapse;margin:8pt 0;break-inside:avoid}
 .paper th,.paper td{border:1px solid #d0d7de;padding:4pt 10pt;text-align:left}.paper th{background:#f1f3f5}
+.paper [align=center]{text-align:center}.paper [align=right]{text-align:right}
 .paper img{max-width:100%}
 .paper hr{border:0;border-top:1px solid #d0d7de;margin:14pt 0}
 .paper li>input[type=checkbox]{margin:0 6px 0 -20px}.paper li:has(>input[type=checkbox]){list-style:none}
@@ -89,15 +99,27 @@ const clean = (html) => DOMPurify.sanitize(html, {
   FORBID_ATTR: ['style', 'formaction', 'action']
 });
 
-// Web pictures are parked here while the page is put together, so none load in the app on their own.
+// Pictures' addresses are parked here while the page is put together, so none load in the app on their own.
 const PARKED = 'data-fp-web-src';
+
+/** A file's address in a page saved in `folder`: relative, or complete when they share no folder. */
+function addressFrom(folder, file) {
+  const a = resolvePath(file).split('/'), b = resolvePath(folder).split('/');
+  let i = 0;
+  while (i < b.length && i < a.length - 1 && a[i].toLowerCase() === b[i].toLowerCase()) i++;
+  const enc = (parts) => parts.map(encodeURIComponent).join('/');
+  if (i === 0 || (i === 1 && !a[0])) return 'file://' + (a[0] ? '/' + a[0] + '/' + enc(a.slice(1)) : enc(a));
+  return enc([...Array(b.length - i).fill('..'), ...a.slice(i)]);
+}
 
 /**
  * HTML body for a document: rendered Markdown, or the code as preformatted text.
  * `web`: true shows web pictures, false puts their description in their place, 'keep' keeps
  * their addresses in the HTML without loading them here (an exported file).
+ * `path`: the note, whose folder its pictures are found from. `out`: the file being exported to,
+ * whose pictures' addresses are written to work from there.
  */
-export async function renderBody(text, lang, { mathml = false, web = true } = {}) {
+export async function renderBody(text, lang, { mathml = false, web = true, path = '', out = '' } = {}) {
   // Inline HTML in the note is kept (for <br>, <sub>, <details>...) but cleaned:
   // no scripts, event handlers, styles, forms, frames or <base>.
   if (lang !== 'md') return { html: '<pre><code>' + esc(text) + '</code></pre>', cls: 'paper code' };
@@ -105,13 +127,26 @@ export async function renderBody(text, lang, { mathml = false, web = true } = {}
   const inert = new DOMParser().parseFromString(clean(md.render(withoutProperties(text))), 'text/html');
   for (const i of inert.querySelectorAll('img')) {
     const src = i.getAttribute('src') || '';
-    if (/^(https?:)?\/\//i.test(src)) { i.setAttribute(PARKED, src); i.removeAttribute('src'); i.removeAttribute('srcset'); }
+    if (/^(https?:)?\/\//i.test(src)) { i.setAttribute(PARKED, src); i.removeAttribute('src'); i.removeAttribute('srcset'); continue; }
+    if (!isTauri) continue;
+    const dir = path && dirName(path), file = await findPicture(src, dir);
+    if (!file) continue;
+    i.removeAttribute('src');
+    i.removeAttribute('srcset');
+    if (out) {
+      let written = src;
+      try { written = decodeURI(src); } catch { /* as it is */ }
+      // Left as written when that already works from there.
+      i.setAttribute(PARKED, resolvePath(dirName(out) + '/' + written) === file ? src : addressFrom(dirName(out), file));
+    } else if (waitReason(src, dir, path)) i.replaceWith(inert.createTextNode(`[image: ${i.alt || src}]`));
+    else i.setAttribute(PARKED, convertFileSrc(file));
   }
   box.append(...inert.body.childNodes);
   await finishHtml(box, { light: true });
   // A standalone file has no KaTeX stylesheet: keep the MathML, which browsers draw themselves.
   if (mathml) box.querySelectorAll('.katex-html').forEach((x) => x.remove());
   if (web === false) for (const i of box.querySelectorAll(`img[${PARKED}]`)) {
+    if (!/^(https?:)?\/\//i.test(i.getAttribute(PARKED)) || /^https?:\/\/asset\.localhost\//i.test(i.getAttribute(PARKED))) continue; // a file
     i.replaceWith(Object.assign(document.createElement('span'), { textContent: `[image: ${i.alt || i.getAttribute(PARKED)}]` }));
   }
   // Back to src in the text only: set on the element, the picture would load here.
@@ -121,15 +156,22 @@ export async function renderBody(text, lang, { mathml = false, web = true } = {}
 /** The tokens of a Markdown note, for the Word export. */
 export const markdownTokens = (text) => md.parse(withoutProperties(text), {});
 
-export async function printDocument(text, lang, title, { web = true } = {}) {
+/** Waits for the page's pictures, but not long: one that never comes mustn't stop the printing. */
+const loaded = (root) => Promise.race([
+  Promise.all([...root.querySelectorAll('img')].map((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r; }))),
+  new Promise((r) => setTimeout(r, 5000))
+]);
+
+export async function printDocument(text, lang, title, { web = true, path = '' } = {}) {
   ensureStyle();
   const root = document.getElementById('print-root');
-  const { html, cls } = await renderBody(text, lang, { web });
+  const { html, cls } = await renderBody(text, lang, { web, path });
   root.className = 'print-root';
   root.innerHTML = `<article class="${cls}">${html}</article>`;
   const oldTitle = document.title;
   document.title = title; // used as the default PDF file name by most print dialogs
   try {
+    await loaded(root);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await printWindow();
   } finally {
@@ -139,8 +181,8 @@ export async function printDocument(text, lang, title, { web = true } = {}) {
   }
 }
 
-export async function standaloneHtml(text, lang, title) {
-  const { html, cls } = await renderBody(text, lang, { mathml: true, web: 'keep' });
+export async function standaloneHtml(text, lang, title, { path = '', out = '' } = {}) {
+  const { html, cls } = await renderBody(text, lang, { mathml: true, web: 'keep', path, out });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>

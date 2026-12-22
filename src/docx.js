@@ -7,28 +7,35 @@ import {
 } from 'docx';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
+import { findPicture, waitReason } from './livepreview.js';
 import { markdownTokens } from './print.js';
 import { mermaidSvg } from './mathdiag.js';
 
 const MONO = 'Consolas';
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
 
-/** Picture bytes and size for an image path or URL (local files only). */
-async function imageData(src, dir) {
-  if (/^https?:/i.test(src)) return null; // the app can't fetch from the internet
+/**
+ * Picture bytes and size for an address in the note at `path` (local files the note may show).
+ * It's drawn and read back: the app's content policy doesn't let a page read files itself, and
+ * Word doesn't take every format (SVG, WebP).
+ */
+async function imageData(src, path) {
+  if (/^(https?:)?\/\//i.test(src)) return null; // the app can't fetch from the internet
   try {
-    const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : P.join(dir || '', decodeURI(src));
-    const url = P.isTauri ? convertFileSrc(abs) : src;
-    const buf = await (await fetch(url)).arrayBuffer();
-    const type = (/\.(png|jpe?g|gif|bmp)$/i.exec(src)?.[1] || 'png').toLowerCase().replace('jpeg', 'jpg');
-    const size = await new Promise((res) => {
-      const img = new Image();
-      img.onload = () => res({ w: img.naturalWidth, h: img.naturalHeight });
-      img.onerror = () => res(null);
-      img.src = URL.createObjectURL(new Blob([buf]));
-    });
-    if (!size) return null;
-    return { data: new Uint8Array(buf), type, ...fit(size.w, size.h) };
+    const dir = path && P.dirName(path), file = await findPicture(src, dir), inNote = /^data:/i.test(src);
+    if (P.isTauri && !inNote && (!file || waitReason(src, dir, path))) return null;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = file && P.isTauri ? convertFileSrc(file) : src;
+    await img.decode();
+    const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
+    const shrink = Math.min(1, 2400 / Math.max(w, h)); // sharp enough for a page
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * shrink)); c.height = Math.max(1, Math.round(h * shrink));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const jpg = /\.jpe?g$/i.test(file || src);
+    const b64 = c.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.92).split(',')[1];
+    return { data: Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), type: jpg ? 'jpg' : 'png', ...fit(w, h) };
   } catch { return null; }
 }
 
@@ -57,7 +64,7 @@ async function diagramPng(code) {
 }
 
 /** Runs for an inline token's children. */
-async function inlineRuns(children, dir, base = {}) {
+async function inlineRuns(children, path, base = {}) {
   const out = [];
   const st = { bold: false, italics: false, strike: false, link: null };
   let linkRuns = null;
@@ -88,7 +95,7 @@ async function inlineRuns(children, dir, base = {}) {
         linkRuns = null; st.link = null;
         break;
       case 'image': {
-        const img = await imageData(t.attrGet('src') || '', dir);
+        const img = await imageData(t.attrGet('src') || '', path);
         if (img) push(new ImageRun({ data: img.data, type: img.type, transformation: { width: img.width, height: img.height } }));
         else push(new TextRun({ text: '[image: ' + (t.content || t.attrGet('src')) + ']', italics: true, color: '666666' }));
         break;
@@ -107,24 +114,24 @@ async function inlineRuns(children, dir, base = {}) {
 const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: 'C9CED6' };
 
 /** The document body (paragraphs and tables) for a list of block tokens. */
-async function blocks(tokens, dir) {
+async function blocks(tokens, path) {
   const out = [];
   const lists = []; // stack of { ordered, ref }
   let quote = 0;
   let pendingCheck = null;
-  let orderedCount = 0;
+  const starts = []; // the first number of each numbered list
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     switch (t.type) {
       case 'heading_open': {
         const level = Number(t.tag.slice(1)) - 1;
-        out.push(new Paragraph({ heading: HEADINGS[level], children: await inlineRuns(tokens[i + 1].children, dir) }));
+        out.push(new Paragraph({ heading: HEADINGS[level], children: await inlineRuns(tokens[i + 1].children, path) }));
         i += 2;
         break;
       }
       case 'paragraph_open': {
         const inline = tokens[i + 1];
-        const runs = await inlineRuns(inline.children, dir, quote ? { color: '4A5260' } : {});
+        const runs = await inlineRuns(inline.children, path, quote ? { color: '4A5260' } : {});
         const list = lists[lists.length - 1];
         const inItem = t.hidden || (list && tokens[i - 1]?.type === 'list_item_open');
         const opts = { children: runs, spacing: { after: list ? 60 : 160 } };
@@ -142,7 +149,7 @@ async function blocks(tokens, dir) {
         break;
       }
       case 'bullet_list_open': lists.push({ ordered: false }); break;
-      case 'ordered_list_open': lists.push({ ordered: true, ref: 'num' + orderedCount++ }); break;
+      case 'ordered_list_open': starts.push(Number(t.attrGet('start') ?? 1)); lists.push({ ordered: true, ref: 'num' + (starts.length - 1) }); break;
       case 'bullet_list_close': case 'ordered_list_close': lists.pop(); break;
       case 'list_item_open': {
         // "- [ ] task": the print renderer turned it into a checkbox html token.
@@ -188,7 +195,7 @@ async function blocks(tokens, dir) {
           else if (x.type === 'tr_close') { rows.push(new TableRow({ children: row, tableHeader: header })); row = null; }
           else if (x.type === 'th_open' || x.type === 'td_open') {
             const align = /text-align:(\w+)/.exec(x.attrGet('style') || '')?.[1];
-            const runs = await inlineRuns(tokens[i + 1].children, dir, header ? { bold: true } : {});
+            const runs = await inlineRuns(tokens[i + 1].children, path, header ? { bold: true } : {});
             row.push(new TableCell({
               children: [new Paragraph({ children: runs, alignment: align === 'center' ? AlignmentType.CENTER : align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT })],
               shading: header ? { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } : undefined,
@@ -207,14 +214,14 @@ async function blocks(tokens, dir) {
         break;
     }
   }
-  return { body: out, orderedCount };
+  return { body: out, starts };
 }
 
 /** A .docx file (as bytes) for a note. */
-export async function markdownToDocx(text, { title = '', dir = '' } = {}) {
-  const { body, orderedCount } = await blocks(markdownTokens(text), dir);
-  const levels = Array.from({ length: 9 }, (_, l) => ({
-    level: l, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][l % 3],
+export async function markdownToDocx(text, { title = '', path = '' } = {}) {
+  const { body, starts } = await blocks(markdownTokens(text), path);
+  const levels = (start) => Array.from({ length: 9 }, (_, l) => ({
+    level: l, start, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][l % 3],
     text: `%${l + 1}.`, alignment: AlignmentType.START,
     style: { paragraph: { indent: { left: 720 * (l + 1), hanging: 360 } } }
   }));
@@ -224,7 +231,7 @@ export async function markdownToDocx(text, { title = '', dir = '' } = {}) {
       default: { document: { run: { font: 'Calibri', size: 22 } } },
       characterStyles: [{ id: 'Hyperlink', name: 'Hyperlink', run: { color: '0B62C4', underline: {} } }]
     },
-    numbering: { config: Array.from({ length: Math.max(1, orderedCount) }, (_, k) => ({ reference: 'num' + k, levels })) },
+    numbering: { config: (starts.length ? starts : [1]).map((start, k) => ({ reference: 'num' + k, levels: levels(start) })) },
     sections: [{ properties: {}, children: body.length ? body : [new Paragraph('')] }]
   });
   return Packer.toBase64String(doc);

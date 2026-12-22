@@ -6,11 +6,12 @@ import { EditorView, ViewPlugin, Decoration, WidgetType } from '@codemirror/view
 import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import MarkdownIt from 'markdown-it';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { isTauri } from './platform.js';
+import { exists, inside, isTauri, resolvePath } from './platform.js';
 import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
-import { CodeHeader, LivePreview, codeBlocks, fenceInfo } from './codeblock.js';
+import { CodeHeader, LivePreview, codeBlocks, fenceInfo, inQuote, quoteMarks } from './codeblock.js';
+import { destination, forMarkdownIt, hasReferences, keepReferences, references, setUnescape } from './references.js';
 import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
 
 /** Folder of the current file, used to resolve relative image paths. */
@@ -18,16 +19,17 @@ export const docDir = Facet.define({ combine: (v) => v[0] || '' });
 /** Full path of the current file, so [[links]] prefer notes in the same folder. */
 export const docPath = Facet.define({ combine: (v) => v[0] || '' });
 // When the vault's notes change, links may switch between found and missing.
-notes.onChange(() => { remoteGen++; });
+notes.onChange(() => { remoteGen++; for (const [file, abs] of rooted) lookFor(file, abs); });
 
 const md = new MarkdownIt({ html: false, linkify: true });
+setUnescape(md.utils.unescapeAll);
 
-function resolveSrc(src, dir) {
+/** The address the window loads a picture from. `src` is the address in the note, `dir` the note's folder. */
+export function pictureSrc(src, dir) {
   if (/^(https?:|data:)/i.test(src)) return src;
   if (src.startsWith('//')) return 'https:' + src; // a web address without its scheme
-  if (!isTauri || !dir) return src;
-  const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : dir + '/' + src;
-  try { return convertFileSrc(decodeURI(abs)); } catch { return src; }
+  const file = isTauri && picturePath(src, dir);
+  return file ? convertFileSrc(file) : src;
 }
 
 const isWeb = (src) => /^(https?:|\/\/)/i.test(src);
@@ -35,14 +37,45 @@ const isWeb = (src) => /^(https?:|\/\/)/i.test(src);
 /** The file a picture address in a note points at, or '' when it isn't a file (web, data). */
 export function picturePath(src, dir) {
   if (isWeb(src) || (/^[a-z][\w+.-]*:/i.test(src) && !/^[a-zA-Z]:[\\/]/.test(src))) return '';
-  const abs = /^([a-zA-Z]:[\\/]|\/)/.test(src) ? src : dir ? dir + '/' + src : '';
-  return abs ? readable(abs) : '';
+  const p = readable(src);
+  const abs = /^([a-zA-Z]:[\\/]|\/)/.test(p) ? p : dir ? dir + '/' + p : '';
+  // ".." worked out here: the file server doesn't take it.
+  return abs ? fromVault(p) || resolvePath(abs) : '';
+}
+
+// "/images/cat.png" starts at the top of a website, which for a note is the vault. It can also be
+// a file's full path, on Linux: that counts when the vault has no such file and the disk does.
+const rooted = new Map(); // the file in the vault → the full path it could be instead
+const elsewhere = new Set(); // those that turned out to be full paths
+const looking = new Map();
+function fromVault(p) {
+  if (!isTauri || !notes.vault || !/^\/(?!\/)/.test(p)) return '';
+  const vault = resolvePath(notes.vault), abs = resolvePath(p), file = resolvePath(vault + p);
+  if (inside(abs, vault)) return '';
+  if (!rooted.has(file)) { rooted.set(file, abs); lookFor(file, abs); }
+  return elsewhere.has(file) ? '' : file;
+}
+function lookFor(file, abs) {
+  if (looking.has(file)) return;
+  looking.set(file, (async () => {
+    const full = !(await exists(file)) && await exists(abs);
+    looking.delete(file);
+    if (full === elsewhere.has(file)) return;
+    if (full) elsewhere.add(file); else elsewhere.delete(file);
+    pictureRules.redraw?.();
+  })().catch(() => { looking.delete(file); }));
+}
+/** picturePath, once it's known whether a "/…" address is in the vault. */
+export async function findPicture(src, dir) {
+  picturePath(src, dir);
+  await Promise.all(looking.values());
+  return picturePath(src, dir);
 }
 
 // Which pictures a note may show, set by main.js. decide(notePath, kind, where) is 'show', 'ask'
 // (not answered for this note yet) or 'hold' (a placeholder to click); kind 'web' with the
 // address, or 'local' with the file (main.js lets files in the vault and beside the note through).
-// answer(notePath, kind, yes) keeps the answer, kind 'web' or 'outside'.
+// answer(notePath, kind, yes) keeps the answer, kind 'web' or 'outside'. redraw() draws the notes again.
 let pictureRules = { decide: () => 'show', answer: () => {} };
 export function setPictureRule(rules) { pictureRules = rules; picturesChanged(); }
 export const pictureDecision = (path, kind, where) => pictureRules.decide(path, kind, where);
@@ -51,7 +84,7 @@ export function picturesChanged() { tableCache.clear(); remoteGen++; }
 // Pictures the user clicked to show, where they don't show by themselves.
 const clicked = new Set();
 /** Why a picture doesn't show: 'web' or 'outside', with '?' when the note still has to be asked; '' when it shows. */
-function waitReason(src, dir, path) {
+export function waitReason(src, dir, path) {
   if (clicked.has(src)) return '';
   const file = isWeb(src) ? '' : picturePath(src, dir);
   if (!isWeb(src) && !file) return '';
@@ -67,7 +100,7 @@ const escHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;'
 export function askHtml(src, alt, why) {
   const web = why === 'web';
   let host = src;
-  try { host = new URL(resolveSrc(src)).host; } catch { /* keep the address */ }
+  try { host = new URL(pictureSrc(src)).host; } catch { /* keep the address */ }
   const what = (web ? `Picture from ${host}` : `Picture from outside the vault: ${readable(src)}`) + (alt ? ` (${alt})` : '');
   const reason = web
     ? 'Loading pictures from the web lets their websites see that this note was opened.'
@@ -102,7 +135,7 @@ const readable = (src) => { try { return decodeURI(src); } catch { return src; }
 const waitingText = (src, alt, why) => {
   if (why === 'outside') return `[image outside the vault: ${alt ? `${alt} (${readable(src)})` : readable(src)}, click to show]`;
   let host = src;
-  try { host = new URL(resolveSrc(src)).host; } catch { /* keep the address */ }
+  try { host = new URL(pictureSrc(src)).host; } catch { /* keep the address */ }
   return `[image from ${host}${alt ? ': ' + alt : ''}, click to load]`;
 };
 
@@ -111,17 +144,19 @@ export function noPicture(src, alt, dir) {
   const s = document.createElement('span'), name = readable(src);
   s.className = 'cm-lp-imgalt';
   s.textContent = `[image ${isWeb(src) ? 'can’t be loaded' : 'not found'}: ${alt ? `${alt} (${name})` : name}]`;
-  if (!isWeb(src) && dir) s.title = 'Looked for ' + (/^([a-zA-Z]:[\\/]|\/)/.test(name) ? name : dir + '/' + name);
+  const file = isWeb(src) ? '' : picturePath(src, dir);
+  if (file) s.title = 'Looked for ' + file;
   return s;
 }
 
 // Pictures in drawn tables: found from the note's folder, and shown when the note may show them.
-md.renderer.rules.image = (tokens, idx, options, env) => {
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const t = tokens[idx], src = t.attrGet('src') || '', title = t.attrGet('title'), esc = md.utils.escapeHtml;
+  const alt = self.renderInlineAsText(t.children || [], options, env);
   const why = waitReason(src, env.dir, env.path);
-  if (why.endsWith('?')) return askHtml(src, t.content, why.slice(0, -1));
-  if (why) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, t.content, why))}</span>`;
-  return `<img class="cm-lp-img" src="${esc(resolveSrc(src, env.dir))}" alt="${esc(t.content)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
+  if (why.endsWith('?')) return askHtml(src, alt, why.slice(0, -1));
+  if (why) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, alt, why))}</span>`;
+  return `<img class="cm-lp-img" src="${esc(pictureSrc(src, env.dir))}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
 };
 
 // A table cell can only hold a line break as <br>. (Other HTML in a note stays text.)
@@ -172,6 +207,14 @@ class MermaidWidget extends WidgetType {
     el.addEventListener('mousedown', (e) => toSource(view, el, e));
     return el;
   }
+  ignoreEvent() { return false; }
+}
+
+/** The character an entity such as &copy; stands for. */
+class Entity extends WidgetType {
+  constructor(text) { super(); this.text = text; }
+  eq(o) { return o.text === this.text; }
+  toDOM() { const s = document.createElement('span'); s.textContent = this.text; return s; }
   ignoreEvent() { return false; }
 }
 
@@ -267,8 +310,8 @@ export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(st
 
 class Img extends WidgetType {
   /** `src` is the address in the note. Only that tells a web picture from a file: on Windows, files are served over http too. */
-  constructor(src, alt, dir, path) { super(); this.src = src; this.alt = alt; this.dir = dir; this.held = waitReason(src, dir, path); }
-  eq(o) { return o.src === this.src && o.alt === this.alt && o.dir === this.dir && o.held === this.held; }
+  constructor(src, alt, title, dir, path) { super(); this.src = src; this.alt = alt; this.title = title; this.dir = dir; this.held = waitReason(src, dir, path); }
+  eq(o) { return o.src === this.src && o.alt === this.alt && o.title === this.title && o.dir === this.dir && o.held === this.held; }
   // The picture may be swapped for a placeholder or back, but only inside this box: if the widget's own
   // element goes, the editor takes it for typing and writes the placeholder over the link in the note.
   toDOM(view) {
@@ -296,8 +339,9 @@ class Img extends WidgetType {
   img() {
     const i = document.createElement('img');
     i.className = 'cm-lp-img';
-    i.src = resolveSrc(this.src, this.dir);
+    i.src = pictureSrc(this.src, this.dir);
     i.alt = this.alt;
+    if (this.title) i.title = this.title;
     i.onerror = () => i.replaceWith(noPicture(this.src, this.alt, this.dir));
     return i;
   }
@@ -313,12 +357,12 @@ const syn = Decoration.mark({ class: 'cm-lp-mark' });
 // keystroke was the slowest part of a rebuild.
 const tableCache = new Map();
 const TABLE_CLASS = { a: 'link', code: 'code', strong: 'strong', em: 'em', s: 'strike' };
-function tableHtml(src, dir, path) {
-  const key = path + '\n' + dir + '\n' + src;
+function tableHtml(src, dir, path, refs) {
+  const key = path + '\n' + dir + '\n' + refs.key + '\n' + src;
   let h = tableCache.get(key);
   if (h == null) {
     // The same classes as the rest of the note, so links and code look alike everywhere.
-    h = md.render(src, { dir, path }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
+    h = md.render(src, { dir, path, references: forMarkdownIt(refs) }).replace(/<(a|code|strong|em|s)(?=[ >])/g, (m, tag) => `<${tag} class="cm-lp-${TABLE_CLASS[tag]}"`);
     if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
     tableCache.set(key, h);
   }
@@ -380,6 +424,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
   const doc = state.doc;
   const dir = state.facet(docDir), path = state.facet(docPath);
   const cell = state.facet(cellMode);
+  const refs = references(state, tree);
   const lineActive = (pos) => active.has(doc.lineAt(pos).number);
   /** Does this piece of markup show? When a caret touches it, or is on its line (see reveal). */
   const shows = (from, to) => (carets ? carets.some((p) => p >= from && p <= to) : lineActive(from));
@@ -439,25 +484,39 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'Link': {
           // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
           if (doc.sliceString(n.from - 1, n.from) === '[' && doc.sliceString(n.to, n.to + 1) === ']') return false;
+          if (!destination(state, n.node, refs)) return; // just text in brackets, such as list[0]
           if (shows(n.from, n.to)) { markup(n); return; }
-          const marks = [], url = [];
-          for (let c = n.node.firstChild; c; c = c.nextSibling) {
-            if (c.name === 'LinkMark') marks.push(c);
-            else if (c.name === 'URL' || c.name === 'LinkTitle' || c.name === 'LinkLabel') url.push(c);
-          }
+          const marks = n.node.getChildren('LinkMark');
           if (marks.length >= 2) {
             add(marks[0].from, marks[0].to, hide);
-            add(marks[0].to, marks[1].from, mark('cm-lp-link'));
+            if (marks[1].from > marks[0].to) add(marks[0].to, marks[1].from, mark('cm-lp-link'));
             add(marks[1].from, n.to, hide);
           }
-          return false;
+          return; // on to what's in its text: bold, code, a picture
         }
-        case 'Escape':
-          if (cell && !shows(n.from, n.to)) add(n.from, n.from + 1, hide); // \| is how a cell holds a |
+        case 'Autolink': {
+          const show = shows(n.from, n.to);
+          for (const c of n.node.getChildren('LinkMark')) add(c.from, c.to, show ? syn : hide);
+          return;
+        }
+        case 'URL': // an address by itself
+          if (!/^(Link|Image|LinkReference)$/.test(n.node.parent?.name)) add(n.from, n.to, mark('cm-lp-link'));
+          return;
+        case 'Escape': // \* shows as *
+          if (!shows(n.from, n.to)) add(n.from, n.from + 1, hide);
+          return;
+        case 'Entity': {
+          const raw = doc.sliceString(n.from, n.to), ch = md.utils.unescapeAll(raw);
+          if (ch !== raw && !shows(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new Entity(ch) }));
+          return;
+        }
+        case 'HardBreak': // a \ that ends a line
+          if (doc.sliceString(n.from, n.from + 1) === '\\' && !shows(n.from, n.from + 1)) add(n.from, n.from + 1, hide);
           return;
         case 'Image': {
-          const im = /^!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?/.exec(doc.sliceString(n.from, n.to));
-          const img = im && new Img(im[2], im[1], dir, path);
+          const to = destination(state, n.node, refs), m = n.node.getChildren('LinkMark');
+          if (!to) return; // names a label the note doesn't have: text
+          const img = to.url && m.length > 1 && new Img(to.url, md.utils.unescapeAll(doc.sliceString(m[0].to, m[1].from)), to.title, dir, path);
           if (shows(n.from, n.to)) {
             markup(n);
             if (img && carets) add(n.to, n.to, Decoration.widget({ widget: img, side: 1 })); // the picture stays, after its Markdown
@@ -467,7 +526,10 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           return false;
         }
         case 'Blockquote': {
-          for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) add(doc.line(l).from, doc.line(l).from, line('cm-lp-quote'));
+          let depth = 1;
+          for (let p = n.node.parent; p; p = p.parent) if (p.name === 'Blockquote') depth++;
+          const cls = depth === 1 ? line('cm-lp-quote') : Decoration.line({ class: 'cm-lp-quotein', attributes: { style: `--quotes:${depth}` } });
+          for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) add(doc.line(l).from, doc.line(l).from, cls);
           return;
         }
         case 'QuoteMark': {
@@ -558,8 +620,8 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           return;
         case 'FencedCode': case 'CodeBlock': {
           const a = doc.lineAt(n.from).number, b = doc.lineAt(n.to).number;
-          const show = blockActive(n.from, n.to);
-          if (name === 'FencedCode' && !show && b > a) {
+          const show = blockActive(n.from, n.to), quoted = inQuote(n.node);
+          if (name === 'FencedCode' && !show && b > a && !quoted) {
             const info = doc.line(a).text.replace(/^\s*(```+|~~~+)\s*/, '').trim().split(/\s/)[0].toLowerCase();
             const closed = /^\s*(```|~~~)/.test(doc.line(b).text);
             if (closed && (info === 'mermaid' || info === 'math')) {
@@ -569,7 +631,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
               return false;
             }
           }
-          if (name === 'FencedCode' && show && b > a) {
+          if (name === 'FencedCode' && show && b > a && !quoted) {
             // Being edited: the drawing shows under its source and follows it.
             const info = fenceInfo(doc.line(a).text);
             if ((info === 'mermaid' || info === 'math') && /^\s*(```|~~~)/.test(doc.line(b).text)) {
@@ -583,8 +645,9 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           const cut = item ? /^[ \t]*/.exec(doc.line(a).text)[0].length : 0;
           for (let l = a; l <= b; l++) {
             const ln = doc.line(l);
-            const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text)));
-            const ws = nest ? Math.min(cut, /^[ \t]*/.exec(ln.text)[0].length) : 0;
+            const q = quoted ? quoteMarks(ln.text) : 0; // the quote's own "> ", which isn't code
+            const fence = name === 'FencedCode' && (l === a || (l === b && /^\s*(```|~~~)/.test(ln.text.slice(q))));
+            const ws = nest && !quoted ? Math.min(cut, /^[ \t]*/.exec(ln.text)[0].length) : 0;
             if (nest) add(ln.from, ln.from, nest);
             let cls = 'cm-lp-pre';
             if (l === a) cls += ' cm-lp-pre-first';
@@ -600,10 +663,11 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             else if (fence && !raw) cls += ' cm-lp-fence';
             add(ln.from, ln.from, line(cls));
             // The header covers the fence's indent too, or the bar wraps under the spaces.
-            if (head) add(ln.from, ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text, false)) }));
+            if (q && l > a && !foot) add(ln.from, ln.from + q, prefixShows(ln.from, ln.from + q) ? syn : hide);
+            if (head) add(ln.from + (quoted ? q : 0), ln.to, Decoration.replace({ widget: new CodeHeader(fenceInfo(ln.text, false)) }));
             if (foot && ln.to > ln.from) add(ln.from, ln.to, Decoration.replace({}));
             if (ws && !head && !foot) add(ln.from, ln.from + ws, hide);
-            if (fence && raw && ln.to > ln.from + ws) add(ln.from + ws, ln.to, syn);
+            if (fence && raw && ln.to > ln.from + ws + q) add(ln.from + ws + q, ln.to, syn);
           }
           return false;
         }
@@ -618,7 +682,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             }
             return false;
           }
-          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to), dir, path), dir), block: true }));
+          add(from, to, Decoration.replace({ widget: new TableWidget(tableHtml(doc.sliceString(from, to), dir, path, refs), dir), block: true }));
           return false;
         }
       }
@@ -746,7 +810,7 @@ function expand(rs, tops, doc) {
 
 function full(state, r = reveal(state)) {
   const tree = getTree(state);
-  return { decos: toSet(collect(state, tree, r)), tree, ...r, tops: topBlocks(tree), gen: remoteGen };
+  return { decos: toSet(collect(state, tree, r)), tree, ...r, tops: topBlocks(tree), gen: remoteGen, refs: references(state, tree).key };
 }
 
 /**
@@ -786,7 +850,7 @@ function update(v, tr) {
     for (const n of v.active) if ((!active.has(n) || moved) && n <= doc.lines) ranges.push(lineRange(doc, n));
     if (!ranges.length) return { ...v, ...r };
     const rs = expand(merge(ranges), v.tops, doc);
-    return { decos: redo(v.decos, rs, collect(state, tree, r, rs)), tree, ...r, tops: v.tops, gen: v.gen };
+    return { decos: redo(v.decos, rs, collect(state, tree, r, rs)), tree, ...r, tops: v.tops, gen: v.gen, refs: v.refs };
   }
   const ch = tr.changes;
   const tops = topBlocks(tree);
@@ -804,8 +868,14 @@ function update(v, tr) {
   const outside = (b) => !rs.some((r) => b.from <= r.to && b.to >= r.from);
   const a = tops.filter(outside), b = mapped.filter(outside);
   if (a.length !== b.length || a.some((x, i) => x.name !== b[i].name || x.from !== b[i].from || x.to !== b[i].to)) return full(state, r);
+  // Links and pictures anywhere may use a "[label]: address" line. Looking for them in the whole
+  // note on every key is slow, so only when the edited blocks have one, or had one.
+  const inv = ch.invertedDesc;
+  if (!hasReferences(tree, rs) && !hasReferences(v.tree, rs.map((r) => ({ from: inv.mapPos(r.from, -1), to: inv.mapPos(r.to, 1) })))) keepReferences(tree, v.tree);
+  const refs = references(state, tree).key;
+  if (refs !== v.refs) return full(state, r);
   const decos = redo(v.decos.map(ch), rs, collect(state, tree, r, rs));
-  return { decos, tree, ...r, tops, gen: v.gen };
+  return { decos, tree, ...r, tops, gen: v.gen, refs };
 }
 
 const field = StateField.define({
@@ -836,6 +906,9 @@ const theme = EditorView.theme({
   '.cm-lp-code': { fontFamily: 'var(--mono)', fontSize: '.88em', background: 'var(--ch)', borderRadius: '4px', padding: '1px 4px' },
   '.cm-lp-link, .cm-lp-link *': { color: 'var(--ac)', textDecoration: 'underline' },
   '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)' },
+  // A quote in a quote: a bar for each, 14px apart like the text.
+  '.cm-lp-quotein': { paddingLeft: 'calc(14px * var(--quotes)) !important' },
+  '.cm-lp-quotein::after': { content: '""', position: 'absolute', left: '11px', top: '0', bottom: '0', width: 'calc(14px * (var(--quotes) - 1))', background: 'repeating-linear-gradient(to right, var(--bd) 0 3px, transparent 3px 14px)', pointerEvents: 'none' },
   '.cm-lp-bullet': { color: 'var(--mu)', display: 'inline-block', width: '1.1em' },
   '.cm-line.cm-lp-li': { paddingLeft: 'calc(6px + var(--hang))', textIndent: 'calc(-1 * var(--hang-first))' },
   '.cm-lp-li *': { textIndent: '0' },

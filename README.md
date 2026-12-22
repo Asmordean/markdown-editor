@@ -355,6 +355,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/spell.js` | Spell check (prose only) |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
+| `src/references.js` | Addresses kept apart from the text (`[label]: address`) for links and pictures |
 | `src/minimap.js` | The minimap scrollbar |
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |

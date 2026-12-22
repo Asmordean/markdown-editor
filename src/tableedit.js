@@ -8,6 +8,7 @@ import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/la
 import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { outerReferences, references } from './references.js';
 import { BR, docDir, docPath, livePreview, loadPicture, noPicture, pictureAnswerClick, startPressed } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { formatBar } from './formatbar.js';
@@ -580,7 +581,7 @@ const tableEditor = ViewPlugin.fromClass(class {
       selection: { anchor, head },
       extensions: [
         cellMode.of(true), startPressed.of(pressed),
-        docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)),
+        docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)), outerReferences.of(references(outer)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
         drawSelection(), closeBrackets(), oneCell, breaks,
         wikiExtension(), formatBar(),

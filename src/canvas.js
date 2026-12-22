@@ -3,7 +3,7 @@
 // tab's document, so saving, undo, hot exit, sync and secure folders work as for
 // any other file; this view just draws it and writes changes back as JSON.
 import MarkdownIt from 'markdown-it';
-import { askHtml, pictureAnswerClick, pictureDecision } from './livepreview.js';
+import { askHtml, noPicture, pictureAnswerClick, pictureDecision, picturePath, pictureSrc, waitReason } from './livepreview.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
@@ -12,15 +12,21 @@ import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 md.use(mathPlugin);
-// Images from the internet follow the "Pictures from the web" preference, and the answer for this canvas.
-const baseImage = md.renderer.rules.image;
+// Pictures are found from the folder of the canvas (or of the note a card shows), and follow the
+// "Pictures from the web" preference and the answers for this canvas.
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
-  const src = tokens[idx].attrGet('src') || '';
-  const d = /^(https?:|\/\/)/i.test(src) ? pictureDecision(env.path || '', 'web', src) : 'show';
-  if (d === 'ask') return askHtml(src, tokens[idx].content, 'web');
-  if (d !== 'show') return `<span class="cv-hintline">[image: ${md.utils.escapeHtml(tokens[idx].content || src)}]</span>`;
-  return baseImage(tokens, idx, options, env, self);
+  const t = tokens[idx], src = t.attrGet('src') || '', title = t.attrGet('title'), e = md.utils.escapeHtml;
+  const alt = self.renderInlineAsText(t.children || [], options, env), why = waitReason(src, env.dir, env.path || '');
+  if (why.endsWith('?')) return askHtml(src, alt, why.slice(0, -1));
+  if (why) return `<span class="cv-hintline">[image: ${e(alt || src)}]</span>`;
+  return `<img src="${e(pictureSrc(src, env.dir))}" alt="${e(alt)}"${title ? ` title="${e(title)}"` : ''} data-src="${e(src)}">`;
 };
+
+/** Says so in place of a card's picture whose file isn't there. Returns `dir`, the folder they're found from. */
+function missing(box, dir) {
+  box.addEventListener('error', (e) => { if (e.target.dataset?.src && picturePath(e.target.dataset.src, dir)) e.target.replaceWith(noPicture(e.target.dataset.src, e.target.alt, dir)); }, true);
+  return dir;
+}
 
 /** Spec colours "1"–"6", with names (shown in the menu, so colour isn't the only cue). */
 export const COLORS = [
@@ -194,7 +200,7 @@ export class CanvasView {
     const body = document.createElement('div');
     body.className = 'cv-body';
     if (n.type === 'text') {
-      body.innerHTML = md.render(n.text || '', { path: this.tab?.path || '' }) || '<p class="cv-empty">Empty card</p>';
+      body.innerHTML = md.render(n.text || '', { path: this.tab?.path || '', dir: missing(body, P.dirName(this.tab?.path || '')) }) || '<p class="cv-empty">Empty card</p>';
       if (/\$|```\s*(mermaid|math)/.test(n.text || '')) finishHtml(body, { light: false });
     }
     else if (n.type === 'group') {
@@ -245,7 +251,7 @@ export class CanvasView {
     P.readText(abs).then((t) => {
       const box = body.querySelector('.cv-fbody');
       if (!box) return;
-      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(withoutProperties(t.slice(0, 20000)), { path: this.tab?.path || '' });
+      if (/\.(md|markdown)$/i.test(name)) box.innerHTML = md.render(withoutProperties(t.slice(0, 20000)), { path: this.tab?.path || '', dir: missing(box, P.dirName(abs)) });
       else { box.textContent = t.slice(0, 4000); box.classList.add('mono'); }
     }).catch((e) => {
       const box = body.querySelector('.cv-fbody');
@@ -543,7 +549,7 @@ export class CanvasView {
     host.addEventListener('keydown', (e) => e.stopPropagation());
     const ed = { id, card: null };
     this.editing = ed;
-    ed.card = cardEditor(host, n.text || '', (text) => {
+    ed.card = cardEditor(host, n.text || '', this.tab?.path || '', (text) => {
       if (this.editing === ed) this.editing = null;
       const node = this.byId(id);
       if (node && node.text !== text) { node.text = text; this.commit(); }
