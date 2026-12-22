@@ -7,6 +7,7 @@ import { StateEffect, StateField } from '@codemirror/state';
 import { EditorView, Decoration } from '@codemirror/view';
 import * as P from './platform.js';
 import { footnoteLabel } from './footnotes.js';
+import { hrefOf, tagOf } from './html.js';
 import { destination, outerReferences } from './references.js';
 
 let ctx = null;
@@ -33,6 +34,21 @@ export function linkAt(state, pos) {
         if (u) return { url: address(state.sliceDoc(u.from, u.to)), from: n.from, to: n.to };
       }
     }
+  }
+  return htmlLinkAt(state, tree, pos);
+}
+
+/** <a href="…">text</a> around a position. */
+function htmlLinkAt(state, tree, pos) {
+  let n = tree.resolveInner(pos, 1);
+  while (n && !/^(Paragraph|ATXHeading\d|SetextHeading\d|Task|TableCell|Document)$/.test(n.name)) n = n.parent;
+  if (!n || n.name === 'Document') return null;
+  let open = null;
+  for (const c of n.getChildren('HTMLTag')) {
+    const raw = state.sliceDoc(c.from, c.to), tag = tagOf(raw);
+    if (tag?.name !== 'a') continue;
+    if (!tag.close) { if (c.from > pos) return null; open = { from: c.from, url: hrefOf(raw) }; }
+    else if (open) { if (pos <= c.to) return open.url ? { ...open, to: c.to } : null; open = null; }
   }
   return null;
 }

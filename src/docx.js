@@ -8,7 +8,8 @@ import {
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
-import { markdownTokens } from './print.js';
+import { hrefOf, imgTag, pictureOf, tagOf } from './html.js';
+import { clean, markdownTokens } from './print.js';
 import { mermaidSvg } from './mathdiag.js';
 
 const MONO = 'Consolas';
@@ -42,6 +43,36 @@ async function imageData(src, path) {
 /** Scales to at most 6 inches wide (576 px at 96 dpi). */
 const fit = (w, h) => (w > 576 ? { width: 576, height: Math.round((h * 576) / w) } : { width: w, height: h });
 
+/** A picture's size with the width or height its <img> tag asks for (percentages are of the page's 6 inches). */
+function sized(img, { width = '', height = '' } = {}) {
+  const px = (v) => (v.endsWith('%') ? parseFloat(v) * 5.76 : parseFloat(v)) || 0;
+  let w = px(width), h = height.endsWith('%') ? 0 : px(height);
+  if (!w && !h) return { width: img.width, height: img.height };
+  w ||= (h * img.width) / img.height;
+  h ||= (w * img.height) / img.width;
+  const shrink = Math.min(1, 576 / w);
+  return { width: Math.max(1, Math.round(w * shrink)), height: Math.max(1, Math.round(h * shrink)) };
+}
+
+/** A picture, or its description when it can't be put in. */
+async function pictureRun(p, path) {
+  const img = await imageData(p.src, path);
+  if (img) return new ImageRun({ data: img.data, type: img.type, transformation: sized(img, p) });
+  return new TextRun({ text: '[image: ' + (p.alt || p.src) + ']', italics: true, color: '666666' });
+}
+
+// How text inside each HTML tag looks in Word.
+const TAG_LOOK = {
+  b: { bold: true }, strong: { bold: true }, i: { italics: true }, em: { italics: true }, cite: { italics: true },
+  s: { strike: true }, del: { strike: true }, strike: { strike: true }, u: { underline: {} }, ins: { underline: {} },
+  sub: { subScript: true }, sup: { superScript: true }, small: { size: 18 },
+  mark: { shading: { type: ShadingType.CLEAR, fill: 'FFF0A6', color: 'auto' } },
+  kbd: { font: MONO, shading: { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } },
+  code: { font: MONO, shading: { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } }
+};
+const ALIGN = { center: AlignmentType.CENTER, right: AlignmentType.RIGHT, left: AlignmentType.LEFT, justify: AlignmentType.JUSTIFIED };
+const isLink = (url) => /^(https?:|mailto:)/i.test(url || '');
+
 /** A Mermaid diagram as a PNG (drawn at 2x for sharpness). */
 async function diagramPng(code) {
   const svg = await mermaidSvg(code, true);
@@ -67,9 +98,16 @@ async function diagramPng(code) {
 async function inlineRuns(children, path, base = {}) {
   const out = [];
   const st = { bold: false, italics: false, strike: false, link: null };
+  const tags = []; // HTML tags open around the text
   let linkRuns = null;
   const push = (r) => (linkRuns ? linkRuns.push(r) : out.push(r));
-  const style = (extra = {}) => ({ ...base, bold: st.bold || base.bold, italics: st.italics || base.italics, strike: st.strike, ...extra });
+  const style = (extra = {}) => ({ ...base, bold: st.bold || base.bold, italics: st.italics || base.italics, strike: st.strike || base.strike, ...Object.assign({}, ...tags.map((n) => TAG_LOOK[n])), ...extra });
+  const endLink = () => {
+    if (!linkRuns) return;
+    if (isLink(st.link)) out.push(new ExternalHyperlink({ link: st.link, children: linkRuns }));
+    else out.push(...linkRuns);
+    linkRuns = null; st.link = null;
+  };
   for (const t of children || []) {
     switch (t.type) {
       case 'text': {
@@ -90,9 +128,7 @@ async function inlineRuns(children, path, base = {}) {
       case 'hardbreak': push(new TextRun({ break: 1 })); break;
       case 'link_open': st.link = t.attrGet('href'); linkRuns = []; break;
       case 'link_close':
-        if (/^(https?:|mailto:)/i.test(st.link || '')) out.push(new ExternalHyperlink({ link: st.link, children: linkRuns }));
-        else out.push(...linkRuns);
-        linkRuns = null; st.link = null;
+        endLink();
         break;
       // Word numbers them itself, and takes one mark per footnote: another use of it is just the number.
       case 'footnote_ref':
@@ -100,23 +136,131 @@ async function inlineRuns(children, path, base = {}) {
         else push(new FootnoteReferenceRun(t.meta.id + 1));
         break;
       case 'image': {
-        const img = await imageData(t.attrGet('src') || '', path);
-        if (img) push(new ImageRun({ data: img.data, type: img.type, transformation: { width: img.width, height: img.height } }));
-        else push(new TextRun({ text: '[image: ' + (t.content || t.attrGet('src')) + ']', italics: true, color: '666666' }));
+        push(await pictureRun({ src: t.attrGet('src') || '', alt: t.content }, path));
         break;
       }
       case 'html_inline': {
         if (/^<input[^>]*checkbox/i.test(t.content)) push(new TextRun({ text: /checked/i.test(t.content) ? '☑ ' : '☐ ', ...style() }));
-        else if (/^<br\s*\/?>$/i.test(t.content)) push(new TextRun({ break: 1 }));
+        else {
+          const tag = tagOf(t.content), pic = imgTag(t.content);
+          if (pic) push(await pictureRun(pic, path));
+          else if (tag?.name === 'br') push(new TextRun({ break: 1 }));
+          else if (tag?.name === 'a') { endLink(); if (!tag.close) { st.link = hrefOf(t.content); linkRuns = []; } }
+          else if (tag && TAG_LOOK[tag.name]) {
+            if (!tag.close) tags.push(tag.name);
+            else if (tags.includes(tag.name)) tags.splice(tags.lastIndexOf(tag.name), 1);
+          }
+        }
         break;
       }
       default: if (t.content) push(new TextRun({ text: t.content, ...style() }));
     }
   }
+  endLink(); // an <a> that was never closed
+  return out;
+}
+
+const BLOCK = /^(div|p|center|figure|figcaption|h[1-6]|ul|ol|li|dl|dt|dd|table|blockquote|pre|details|summary|section|article|header|footer|main|aside|nav|address|hr)$/;
+
+/**
+ * Paragraphs and tables for a block of HTML in the note. `aligns` are the alignments of the <div>s
+ * open around it.
+ */
+async function htmlBlocks(html, path, starts, aligns, quote = 0) {
+  const body = new DOMParser().parseFromString(clean(html), 'text/html').body;
+  const out = [];
+  let runs = [], link = null;
+  const push = (r) => (link || runs).push(r);
+  const walk = async (el, look, para) => {
+    const flush = () => {
+      if (runs.length) out.push(new Paragraph({ spacing: { after: 160 }, ...para, children: runs }));
+      runs = [];
+      // A list item's number or bullet is for its first paragraph.
+      if (para.numbering || para.bullet) para = { ...para, numbering: undefined, bullet: undefined, indent: { left: 720 * para.depth } };
+    };
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) {
+        if (look.pre) n.data.replace(/^\n|\n$/g, '').split('\n').forEach((text, k) => push(new TextRun({ text, ...look, ...(k ? { break: 1 } : {}) })));
+        else {
+          const text = n.data.replace(/\s+/g, ' ');
+          if (text !== ' ' || runs.length || link?.length) push(new TextRun({ text, ...look }));
+        }
+        continue;
+      }
+      if (n.nodeType !== 1) continue;
+      const name = n.localName;
+      if (name === 'br') { push(new TextRun({ break: 1 })); continue; }
+      if (name === 'img') { if (n.getAttribute('src')) push(await pictureRun(pictureOf(n), path)); continue; }
+      if (name === 'input') { if (n.type === 'checkbox') push(new TextRun({ text: n.hasAttribute('checked') ? '☑ ' : '☐ ', ...look })); continue; }
+      if (name === 'a' && isLink(n.getAttribute('href')) && !link && !n.querySelector('p,div,table,ul,ol,h1,h2,h3,h4,h5,h6')) {
+        link = [];
+        await walk(n, { ...look, style: 'Hyperlink' }, para);
+        const children = link;
+        link = null;
+        runs.push(new ExternalHyperlink({ link: n.getAttribute('href'), children }));
+        continue;
+      }
+      if (!BLOCK.test(name)) { await walk(n, { ...look, ...TAG_LOOK[name] }, para); continue; }
+      flush();
+      const align = ALIGN[name === 'center' ? 'center' : n.getAttribute('align')?.toLowerCase()];
+      const inner = { ...para, ...(align ? { alignment: align } : {}) };
+      let innerLook = look;
+      if (/^h[1-6]$/.test(name)) inner.heading = HEADINGS[name[1] - 1];
+      else if (name === 'summary' || name === 'dt') innerLook = { ...look, bold: true };
+      else if (name === 'pre') { innerLook = { ...look, font: MONO, size: 19, pre: true }; inner.shading = { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' }; }
+      else if (name === 'blockquote' || name === 'dd') inner.indent = { left: (para.indent?.left || 0) + 400 };
+      else if (name === 'ul' || name === 'ol') {
+        inner.depth = (para.depth || 0) + 1;
+        inner.list = name === 'ol' ? { reference: 'num' + (starts.push(parseInt(n.getAttribute('start'), 10) || 1) - 1) } : null;
+      } else if (name === 'li') {
+        const level = Math.min((para.depth || 1) - 1, 8);
+        inner.depth = level + 1;
+        inner.spacing = { after: 60 };
+        delete inner.indent;
+        if (para.list) inner.numbering = { ...para.list, level }; else inner.bullet = { level };
+      } else if (name === 'hr') {
+        out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'D0D7DE', space: 1 } }, spacing: { after: 200 } }));
+        continue;
+      } else if (name === 'table') {
+        const rows = [];
+        for (const r of n.rows) {
+          const cells = [];
+          for (const c of r.cells) {
+            const at = ALIGN[(c.getAttribute('align') || r.getAttribute('align') || '').toLowerCase()], head = c.localName === 'th', from = out.length;
+            await walk(c, head ? { ...look, bold: true } : look, { alignment: at, spacing: { after: 0 } });
+            if (runs.length) out.push(new Paragraph({ children: runs, alignment: at }));
+            runs = [];
+            const inside = out.splice(from);
+            cells.push(tableCell(inside.length && inside.at(-1) instanceof Paragraph ? inside : [...inside, new Paragraph('')], head, { columnSpan: c.colSpan, rowSpan: c.rowSpan }));
+          }
+          if (cells.length) rows.push(new TableRow({ children: cells }));
+        }
+        if (rows.length) out.push(new Table({ rows, alignment: align || para.alignment, width: { size: 100, type: WidthType.PERCENTAGE } }), new Paragraph({ children: [] }));
+        continue;
+      }
+      await walk(n, innerLook, inner);
+      if (runs.length) out.push(new Paragraph({ spacing: { after: 160 }, ...inner, children: runs }));
+      runs = [];
+    }
+  };
+  const para = { alignment: aligns.at(-1), ...(quote ? { indent: { left: 400 * quote } } : {}) };
+  await walk(body, {}, para);
+  if (runs.length) out.push(new Paragraph({ spacing: { after: 160 }, ...para, children: runs }));
+  // A <div align> closed further on, with Markdown between, aligns that too.
+  for (const m of html.replace(/<!--[^]*?-->/g, '').matchAll(/<(\/?)(div|center)(?=[\s/>])([^>]*)>/gi)) {
+    if (m[1]) aligns.pop();
+    else aligns.push(ALIGN[m[2].toLowerCase() === 'center' ? 'center' : /\balign\s*=\s*["']?(\w+)/i.exec(m[3])?.[1].toLowerCase()] || aligns.at(-1));
+  }
   return out;
 }
 
 const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: 'C9CED6' };
+const tableCell = (children, header, more = {}) => new TableCell({
+  children, ...more,
+  shading: header ? { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } : undefined,
+  margins: { top: 60, bottom: 60, left: 120, right: 120 },
+  borders: { top: cellBorder, bottom: cellBorder, left: cellBorder, right: cellBorder }
+});
 
 /**
  * The document body (paragraphs and tables) for a list of block tokens. `starts` collects the first
@@ -125,6 +269,7 @@ const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: 'C9CED6' };
 async function blocks(tokens, path, starts = [], notes = {}) {
   const out = [];
   const lists = []; // stack of { ordered, ref }
+  const aligns = []; // of the <div>s open around the text
   let quote = 0;
   let pendingCheck = null;
   for (let i = 0; i < tokens.length; i++) {
@@ -132,7 +277,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
     switch (t.type) {
       case 'heading_open': {
         const level = Number(t.tag.slice(1)) - 1;
-        out.push(new Paragraph({ heading: HEADINGS[level], children: await inlineRuns(tokens[i + 1].children, path) }));
+        out.push(new Paragraph({ heading: HEADINGS[level], alignment: aligns.at(-1), children: await inlineRuns(tokens[i + 1].children, path) }));
         i += 2;
         break;
       }
@@ -141,7 +286,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
         const runs = await inlineRuns(inline.children, path, quote ? { color: '4A5260' } : {});
         const list = lists[lists.length - 1];
         const inItem = t.hidden || (list && tokens[i - 1]?.type === 'list_item_open');
-        const opts = { children: runs, spacing: { after: list ? 60 : 160 } };
+        const opts = { children: runs, spacing: { after: list ? 60 : 160 }, alignment: aligns.at(-1) };
         if (quote) Object.assign(opts, { indent: { left: 400 * quote }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'D0D7DE', space: 8 } } });
         if (list && inItem) {
           const level = Math.min(lists.length - 1, 8);
@@ -210,12 +355,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
           else if (x.type === 'th_open' || x.type === 'td_open') {
             const align = /text-align:(\w+)/.exec(x.attrGet('style') || '')?.[1];
             const runs = await inlineRuns(tokens[i + 1].children, path, header ? { bold: true } : {});
-            row.push(new TableCell({
-              children: [new Paragraph({ children: runs, alignment: align === 'center' ? AlignmentType.CENTER : align === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT })],
-              shading: header ? { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } : undefined,
-              margins: { top: 60, bottom: 60, left: 120, right: 120 },
-              borders: { top: cellBorder, bottom: cellBorder, left: cellBorder, right: cellBorder }
-            }));
+            row.push(tableCell([new Paragraph({ children: runs, alignment: ALIGN[align] || AlignmentType.LEFT })], header));
             i += 2;
           }
         }
@@ -224,7 +364,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
         break;
       }
       case 'html_block':
-        if (t.content.trim()) out.push(new Paragraph({ children: [new TextRun({ text: t.content.replace(/<[^>]+>/g, '').trim() })] }));
+        out.push(...await htmlBlocks(t.content, path, starts, aligns, quote));
         break;
     }
   }

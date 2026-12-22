@@ -205,6 +205,8 @@ editors I use into a single application without going too far overboard.
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
   drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
   shows under it (or above it, for inline math) and follows your typing.
+- **HTML in notes**: simple tags (`<br>`, `<sub>`, `<kbd>`, `<mark>`, `<img width="200">` and so on) and
+  blocks such as `<div align="center">` and `<details>` are drawn in Rendered mode. Scripts and styles never run.
 - **Diagrams**: a ```` ```mermaid ```` code block is drawn as a flowchart, sequence diagram,
   Gantt chart and so on ([Mermaid](https://mermaid.js.org) syntax). Click it to edit the source; the
   drawing shows under it while you type, and keeps the last good one while the source has a mistake.
@@ -355,6 +357,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/spell.js` | Spell check (prose only) |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
+| `src/html.js` | HTML tags inside notes: which are drawn, and made safe |
 | `src/footnotes.js` | Footnotes, for the editor's Markdown parser |
 | `src/references.js` | Addresses kept apart from the text (`[label]: address`) for links and pictures |
 | `src/minimap.js` | The minimap scrollbar |

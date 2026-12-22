@@ -101,7 +101,8 @@ function ensureStyle() {
 
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
-const clean = (html) => DOMPurify.sanitize(html, {
+/** HTML from a note without what could run, restyle or load. */
+export const clean = (html) => DOMPurify.sanitize(html, {
   FORBID_TAGS: ['style', 'form', 'base', 'iframe', 'frame', 'object', 'embed', 'meta', 'link'],
   FORBID_ATTR: ['style', 'formaction', 'action']
 });

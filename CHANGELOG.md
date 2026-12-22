@@ -10,6 +10,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   numbered in the order they're used. In Rendered mode, hover a number to read its footnote or
   Ctrl+click to go there, and ↩ goes back. Print, PDF and HTML list them at the end, and Word gets
   real footnotes.
+- **HTML tags in Rendered mode**, tables and canvas cards: `<br>`, `<sub>`, `<sup>`, `<kbd>`, `<mark>`,
+  `<u>`, `<small>`, `<b>`, `<i>`, `<s>`, links, and pictures with a size (`<img src="cat.png" width="200">`).
+  Whole blocks such as `<div align="center">` and `<details>` are drawn too; click one to edit its
+  source. Scripts, styles, forms and embedded pages are never run and stay as text. Word exports
+  have them too, where they were left out before: underlines, centring, pictures at their size.
 - Pictures written in the other standard Markdown ways show in Rendered mode, tables, canvas cards,
   print and exports: with a title (shown on hover), by reference (`![alt][label]`, `![label][]`),
   and inside a link (Ctrl+click follows it).
@@ -25,6 +30,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Fixed
 
+- The minimap no longer disappears on Windows after pasting more than about 120,000 lines at once.
 - Text in square brackets that isn't a link keeps its brackets in Rendered mode: `list[0]` was shown
   as "list0".
 - Pictures in a folder above the note (`../images/cat.png`), and those with spaces or brackets in

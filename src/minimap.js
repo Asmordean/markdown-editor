@@ -192,8 +192,10 @@ class RowMap {
         else spans.push(s);
       });
       for (let i = spans.length - 1; i >= 0; i--) {
-        const s = spans[i];
-        this.counts.splice(s.a0 - 1, s.a1 - s.a0 + 1, ...new Array(s.b1 - s.b0 + 1).fill(NaN));
+        const s = spans[i], fresh = s.b1 - s.b0 + 1;
+        if (fresh === s.a1 - s.a0 + 1) this.counts.fill(NaN, s.a0 - 1, s.a1);
+        // Not splice(…, ...fresh): WebView2 can't pass an argument per line of a huge paste.
+        else this.counts = this.counts.slice(0, s.a0 - 1).concat(new Array(fresh).fill(NaN), this.counts.slice(s.a1));
       }
       this.doc = b;
       this.start = null;

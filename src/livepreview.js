@@ -12,6 +12,7 @@ import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 import { CodeHeader, LivePreview, codeBlocks, fenceInfo, inQuote, quoteMarks } from './codeblock.js';
 import { footnoteLabel } from './footnotes.js';
+import { TEXT_TAGS, blockHtml, htmlTags, imgTag, sizeStyle, tagOf } from './html.js';
 import { linkAt } from './links.js';
 import { destination, forMarkdownIt, hasReferences, keepReferences, references, setUnescape } from './references.js';
 import { TableWidget, cellMode, drawnWhileActive, setTablesInPlace, showTableSource, spannedTables, tableEditing, tablesInPlace } from './tableedit.js';
@@ -25,6 +26,7 @@ notes.onChange(() => { remoteGen++; for (const [file, abs] of rooted) lookFor(fi
 
 const md = new MarkdownIt({ html: false, linkify: true });
 setUnescape(md.utils.unescapeAll);
+md.use(htmlTags);
 
 /** The address the window loads a picture from. `src` is the address in the note, `dir` the note's folder. */
 export function pictureSrc(src, dir) {
@@ -151,14 +153,18 @@ export function noPicture(src, alt, dir) {
   return s;
 }
 
+/** A picture as HTML, for drawn tables and blocks of HTML: itself, its question or its placeholder. */
+function pictureHtml(p, dir, path) {
+  const esc = md.utils.escapeHtml, why = waitReason(p.src, dir, path), size = sizeStyle(p);
+  if (why.endsWith('?')) return askHtml(p.src, p.alt, why.slice(0, -1));
+  if (why) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(p.src)}" title="${esc(p.src)}">${esc(waitingText(p.src, p.alt, why))}</span>`;
+  return `<img class="cm-lp-img" src="${esc(pictureSrc(p.src, dir))}" alt="${esc(p.alt)}"${p.title ? ` title="${esc(p.title)}"` : ''}${size ? ` style="${size}"` : ''} data-src="${esc(p.src)}">`;
+}
+
 // Pictures in drawn tables: found from the note's folder, and shown when the note may show them.
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
-  const t = tokens[idx], src = t.attrGet('src') || '', title = t.attrGet('title'), esc = md.utils.escapeHtml;
-  const alt = self.renderInlineAsText(t.children || [], options, env);
-  const why = waitReason(src, env.dir, env.path);
-  if (why.endsWith('?')) return askHtml(src, alt, why.slice(0, -1));
-  if (why) return `<span class="cm-lp-imgalt cm-lp-remote" data-src="${esc(src)}" title="${esc(src)}">${esc(waitingText(src, alt, why))}</span>`;
-  return `<img class="cm-lp-img" src="${esc(pictureSrc(src, env.dir))}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} data-src="${esc(src)}">`;
+  const t = tokens[idx];
+  return pictureHtml({ ...t.meta, src: t.attrGet('src') || '', title: t.attrGet('title') || '', alt: self.renderInlineAsText(t.children || [], options, env) }, env.dir, env.path);
 };
 
 // Footnotes in drawn tables, when the note has them.
@@ -220,6 +226,41 @@ class MermaidWidget extends WidgetType {
     return el;
   }
   ignoreEvent() { return false; }
+}
+
+/** <br>: a line break. */
+class Break extends WidgetType {
+  eq() { return true; }
+  toDOM() { return document.createElement('br'); }
+}
+
+/** A block of HTML, as blockHtml() made it. Clicking it shows its source. */
+class HtmlBlock extends WidgetType {
+  constructor(html, dir) { super(); this.html = html; this.dir = dir; }
+  eq(o) { return o.html === this.html && o.dir === this.dir; }
+  toDOM(view) {
+    const d = document.createElement('div');
+    d.className = 'cm-lp-block cm-lp-html';
+    d.innerHTML = this.html;
+    d.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.replaceWith(noPicture(e.target.dataset.src, e.target.alt, this.dir)); }, true);
+    // <details> opens and closes with the page not told: the block's height has changed.
+    d.addEventListener('toggle', () => view.requestMeasure(), true);
+    const linkOf = (e) => e.target.closest?.('a[href]');
+    d.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('summary')) { e.stopPropagation(); return; }
+      if (pictureAnswerClick(e, view.state.facet(docPath))) return;
+      const held = e.target.closest('.cm-lp-remote'), a = (e.ctrlKey || e.metaKey) && linkOf(e);
+      if (e.target.closest('.cm-lp-picask')) { e.preventDefault(); return; }
+      if (held) { e.preventDefault(); loadPicture(view, held.dataset.src); return; }
+      if (a) { e.preventDefault(); window.dispatchEvent(new CustomEvent('fp-link', { detail: { url: a.getAttribute('href') } })); return; }
+      toSource(view, d, e);
+    });
+    // These are real links: never let the window itself go to one.
+    for (const type of ['click', 'auxclick']) d.addEventListener(type, (e) => { if (linkOf(e)) e.preventDefault(); });
+    return d;
+  }
+  ignoreEvent(e) { return e.type !== 'mouseover'; }
 }
 
 /** A footnote's number: raised in the text, or "1." in front of the footnote itself. */
@@ -359,8 +400,8 @@ export const stayRendered = (state) => state.facet(cellMode) || tablesInPlace(st
 
 class Img extends WidgetType {
   /** `src` is the address in the note. Only that tells a web picture from a file: on Windows, files are served over http too. */
-  constructor(src, alt, title, dir, path) { super(); this.src = src; this.alt = alt; this.title = title; this.dir = dir; this.held = waitReason(src, dir, path); }
-  eq(o) { return o.src === this.src && o.alt === this.alt && o.title === this.title && o.dir === this.dir && o.held === this.held; }
+  constructor(src, alt, title, dir, path, size = '') { super(); this.src = src; this.alt = alt; this.title = title; this.dir = dir; this.size = size; this.held = waitReason(src, dir, path); }
+  eq(o) { return o.src === this.src && o.alt === this.alt && o.title === this.title && o.size === this.size && o.dir === this.dir && o.held === this.held; }
   // The picture may be swapped for a placeholder or back, but only inside this box: if the widget's own
   // element goes, the editor takes it for typing and writes the placeholder over the link in the note.
   toDOM(view) {
@@ -391,6 +432,7 @@ class Img extends WidgetType {
     i.src = pictureSrc(this.src, this.dir);
     i.alt = this.alt;
     if (this.title) i.title = this.title;
+    if (this.size) i.style.cssText = this.size;
     i.onerror = () => i.replaceWith(noPicture(this.src, this.alt, this.dir));
     return i;
   }
@@ -416,6 +458,30 @@ function tableHtml(src, dir, path, refs) {
     tableCache.set(key, h);
   }
   return h;
+}
+
+/** blockHtml(), kept like the tables. */
+function noteHtml(raw, dir, path) {
+  const key = 'html\n' + path + '\n' + dir + '\n' + raw;
+  let h = tableCache.get(key);
+  if (h == null) {
+    h = blockHtml(raw, (p) => pictureHtml(p, dir, path));
+    if (tableCache.size > 300) tableCache.delete(tableCache.keys().next().value);
+    tableCache.set(key, h);
+  }
+  return h;
+}
+
+/** The closing tag for an opening one: a later tag beside it, past others of the same name. */
+function closingTag(doc, node, name) {
+  let deep = 0;
+  for (let c = node.nextSibling; c; c = c.nextSibling) {
+    const t = c.name === 'HTMLTag' && tagOf(doc.sliceString(c.from, c.to));
+    if (!t || t.name !== name) continue;
+    if (!t.close) deep++;
+    else if (!deep--) return c;
+  }
+  return null;
 }
 
 const getTree = (state) => ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
@@ -595,6 +661,41 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             return;
           }
           if (img) add(n.from, n.to, Decoration.replace({ widget: img }));
+          return false;
+        }
+        case 'HTMLTag': {
+          const raw = doc.sliceString(n.from, n.to), tag = tagOf(raw);
+          if (!tag || tag.close) return;
+          if (tag.name === 'br') {
+            if (!cell && !shows(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new Break() })); // a cell draws its own
+            return;
+          }
+          const p = imgTag(raw);
+          if (p) {
+            const img = new Img(p.src, p.alt, p.title, dir, path, sizeStyle(p));
+            if (!shows(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: img }));
+            else if (carets) add(n.to, n.to, Decoration.widget({ widget: img, side: 1 }));
+            return;
+          }
+          const cls = TEXT_TAGS[tag.name], end = cls && closingTag(doc, n.node, tag.name);
+          if (!end) return;
+          const show = shows(n.from, end.to);
+          add(n.from, n.to, show ? syn : hide);
+          if (end.from > n.to) add(n.to, end.from, mark(cls));
+          add(end.from, end.to, show ? syn : hide);
+          return;
+        }
+        case 'HTMLBlock': {
+          if (cell) return;
+          const raw = doc.sliceString(n.from, n.to);
+          if (n.node.parent?.parent) { // in a list or a quote: only a picture by itself
+            const p = imgTag(raw.trim());
+            if (p && !shows(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new Img(p.src, p.alt, p.title, dir, path, sizeStyle(p)) }));
+            return;
+          }
+          if (blockActive(n.from, n.to)) return;
+          const html = noteHtml(raw, dir, path);
+          if (html) add(doc.lineAt(n.from).from, doc.lineAt(n.to).to, Decoration.replace({ widget: new HtmlBlock(html, dir), block: true }));
           return false;
         }
         case 'Blockquote': {
@@ -989,6 +1090,22 @@ const theme = EditorView.theme({
   '.cm-lp-link, .cm-lp-link *': { color: 'var(--ac)', textDecoration: 'underline' },
   // What the editor's colours take for a link or a symbol, and is only text.
   '.cm-lp-plain, .cm-lp-plain *': { color: 'inherit !important', textDecoration: 'none !important' },
+  '.cm-lp-sub, .cm-lp-sup': { fontSize: '.75em', lineHeight: '0' },
+  '.cm-lp-sub': { verticalAlign: 'sub' },
+  '.cm-lp-sup': { verticalAlign: 'super' },
+  '.cm-lp-small': { fontSize: '.85em' },
+  '.cm-lp-u': { textDecoration: 'underline' },
+  '.cm-lp-kbd, .cm-lp-block kbd': { fontFamily: 'var(--mono)', fontSize: '.82em', border: '1px solid var(--bd)', borderBottomWidth: '2px', borderRadius: '4px', padding: '1px 5px' },
+  '.cm-lp-hl, .cm-lp-block mark': { background: 'color-mix(in srgb, #f5c518 38%, transparent)', color: 'inherit', borderRadius: '3px', padding: '0 2px' },
+  // The editor keeps every space and line break; between tags they mean nothing.
+  '.cm-lp-html': { display: 'flow-root', whiteSpace: 'normal', padding: '0 6px' },
+  '.cm-lp-html pre': { whiteSpace: 'pre-wrap' },
+  '.cm-lp-html > :first-child, .cm-lp-html > div > :first-child': { marginTop: '0' },
+  '.cm-lp-html > :last-child, .cm-lp-html > div > :last-child': { marginBottom: '0' },
+  '.cm-lp-html summary': { cursor: 'pointer' },
+  '.cm-lp-html [align=center]': { textAlign: 'center' },
+  '.cm-lp-html [align=right]': { textAlign: 'right' },
+  '.cm-lp-html table[align=center]': { marginInline: 'auto' },
   '.cm-lp-fnref': { color: 'var(--ac)', fontSize: '.75em', verticalAlign: 'super', lineHeight: '0', cursor: 'pointer' },
   '.cm-line.cm-lp-fndef': { position: 'relative', marginLeft: 'calc(2.4 * var(--rd-size, 15.5px))' },
   '.cm-line.cm-lp-fnfirst': { paddingTop: '1em' },

@@ -9,10 +9,11 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
 import { cardEditor } from './cardeditor.js';
+import { htmlTags, sizeStyle } from './html.js';
 import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-md.use(mathPlugin).use(footnote);
+md.use(mathPlugin).use(footnote).use(htmlTags);
 // A card isn't a page to jump around in: its footnotes are numbered, without links.
 md.renderer.rules.footnote_ref = (tokens, i) => `<sup>${tokens[i].meta.id + 1}</sup>`;
 md.renderer.rules.footnote_anchor = () => '';
@@ -23,7 +24,7 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   const alt = self.renderInlineAsText(t.children || [], options, env), why = waitReason(src, env.dir, env.path || '');
   if (why.endsWith('?')) return askHtml(src, alt, why.slice(0, -1));
   if (why) return `<span class="cv-hintline">[image: ${e(alt || src)}]</span>`;
-  return `<img src="${e(pictureSrc(src, env.dir))}" alt="${e(alt)}"${title ? ` title="${e(title)}"` : ''} data-src="${e(src)}">`;
+  return `<img src="${e(pictureSrc(src, env.dir))}" alt="${e(alt)}"${title ? ` title="${e(title)}"` : ''}${t.meta ? ` style="${sizeStyle(t.meta)}"` : ''} data-src="${e(src)}">`;
 };
 
 /** Says so in place of a card's picture whose file isn't there. Returns `dir`, the folder they're found from. */
