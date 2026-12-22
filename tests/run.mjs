@@ -26,6 +26,11 @@ const root = mkdtempSync(join(tmpdir(), 'forgepad-tests-'));
 const parallel = Math.max(1, Math.min(+(process.env.FORGEPAD_TEST_JOBS || 0) || Math.floor(cpus().length / 4), 6));
 const results = [];
 
+// The files that take longest (8 to 18 s each in CI), slowest first. They start first, so a long
+// one isn't left running by itself at the end. A file missing here still runs, after these.
+const SLOWEST = ['code-blocks', 'dialogs', 'paste', 'tables', 'export-pdf-dark', 'minimap-position', 'minimap-drawing', 'daily-notes', 'picture-questions', 'tabs', 'canvas-arrows'];
+const rank = (f) => { const i = SLOWEST.indexOf(f.replace('.test.mjs', '')); return i < 0 ? SLOWEST.length : i; };
+
 /**
  * A D-Bus session bus of the test's own. ForgePad lets only one copy run per bus (the
  * single-instance plugin): a second copy hands its files to the first and quits, so tests
@@ -84,7 +89,7 @@ async function runOne(file, i) {
   });
 }
 
-const queue = files.map((f, i) => [f, i]);
+const queue = files.map((f, i) => [f, i]).sort((a, b) => rank(a[0]) - rank(b[0]));
 await Promise.all(Array.from({ length: parallel }, async () => { while (queue.length) await runOne(...queue.shift()); }));
 
 // Several app windows at once can take the keyboard focus from each other: a file that failed
@@ -93,6 +98,12 @@ for (const r of results.filter((x) => !x.ok)) {
   console.log(`again ${r.file.replace('.test.mjs', '')} by itself, after:\n${r.out.split('\n').filter((l) => l.startsWith('FAIL')).map((l) => '  ' + l).join('\n')}`);
   results.splice(results.indexOf(r), 1);
   await runOne(r.file, files.indexOf(r.file));
+  // On GitHub, a warning on the run's page: otherwise only the log shows that a test is unreliable.
+  if (process.env.GITHUB_ACTIONS && results.at(-1).ok) {
+    const why = r.out.split('\n').filter((l) => l.startsWith('FAIL')).join('\n') || 'It stopped without a FAIL line.';
+    const esc = (s) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    console.log(`::warning file=tests/app/${r.file},title=Passed only on the second try::${esc(why)}`);
+  }
 }
 const bad = results.filter((r) => !r.ok);
 for (const r of bad) console.log(`\n---- ${r.file}\n${r.out.trim()}`);

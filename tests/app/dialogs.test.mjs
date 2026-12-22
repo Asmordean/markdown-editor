@@ -9,8 +9,8 @@ let err = ''; ch.stderr.on('data', d => err += d);
 let fails = 0; const ok = (n, v, info = '') => { if (!v) fails++; console.log(v ? 'PASS' : 'FAIL', n, v ? '' : info); };
 let shot;
 try {
-  const port = await until(() => err.match(/127\.0\.0\.1:(\d+)/)?.[1], 'chromium', 20000);
-  await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/`)).ok, 'vite', 20000);
+  const port = await until(() => err.match(/127\.0\.0\.1:(\d+)/)?.[1], 'chromium', 60000);
+  await until(async () => (await fetch(`http://127.0.0.1:${vitePort}/`)).ok, 'vite', 60000);
   const pg = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(pg.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
   let id = 0; const wait = new Map(), exc = [];
