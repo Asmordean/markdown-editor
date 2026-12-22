@@ -99,6 +99,8 @@ fn trash_path(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(err(&path))
 }
 
+// Only the Linux "show in file manager" needs it.
+#[cfg(all(unix, not(target_os = "macos")))]
 fn file_url(path: &str) -> String {
     let mut out = String::from("file://");
     for b in path.bytes() {

@@ -281,8 +281,50 @@ pub fn is_secure(path: String) -> bool {
 mod tests {
     use super::*;
 
+    /// There is one unlocked key for the whole program, so tests that unlock take turns.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    // A vault's key (passphrase "correct horse") and a note, written with age 0.11.5 as ForgePad
+    // 1.5.4 did. Its scrypt work factor is 10 instead of the usual one, to keep the test quick.
+    // Never remake these with a newer age: they stand for the files people already have.
+    const OLD_KEY: &str = "\
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBNb0luZXBRcHcvV0txN1hIdHBGNHNRIDEwCmJaOHEwaXkzQXI4V2Vn\
+        MTFxaWpDNGR3OWw3a0UwZ2pXQmM5blY3YmdSOW8KLS0tIG5PMGh0eEJYMFlYRDY1WTdIejczNXRHOXNHZVNFUHFST2VVY1I0\
+        YWtPQjQKX0pPpPfdDMllhw5uK0YI3UwqpNtrrk6NRubQ+w0AkGAoGEUCugBHZ9/OksYI/pySIciw4AH9ZlZy7PMs/48krB6x\
+        GTGfeNayaRGJR5cvksC4kfNsxP7BzZagW3nxdVq0mA3NX8yHk3rZouze6/Yth+y4SMW1LdBFs3Y9VDqPD1553lYds9CkHLyU\
+        vL9k71+x1p1FAgBOW7jIYdM1NkiP3KMD0gSWXm5bhAkp0tPc74dshwYNGweqloXNrsK+kSBq5aQF48hqkQCm0shd1x10/27e\
+        irE=";
+    const OLD_NOTE: &str = "\
+        YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSArbEUrR2Z0VlFqcUt5T2lxSWhjSmVjUnBMSkhKbEpQOTVMNk9aTDFY\
+        aUJZCnFzTExENzNKVVF3S0hFKy81bE1PR1hkMnNlTi8vTmdYc0dHNkhSV1UrR28KLT4gVnlXZFl9Yy1ncmVhc2UgTUh+ICJg\
+        IEFfWWIvYyBMaApLVWVCdzRSWFBFRS9XamJpQ3JJaU9yWjFWWGVaS2E0Ci0tLSBuZzA5UkpmV0RJNlRPb3RVbi9VTml1VjdQ\
+        SUtOeEhaVE1zMVY3c0xMNXVrCmwo7m0O1QPOV1SPwOtC6LAbH3AL3JZHIz0p6t5/wYcp8bI7PGnV4BSier7Y6qEJmsAPlzYe\
+        FhlmLZdWFhAGfu8=";
+
+    #[test]
+    fn opens_files_from_older_versions() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let vault = std::env::temp_dir().join(format!("fp-sec-old-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&vault);
+        fs::create_dir_all(vault.join(".forgepad")).unwrap();
+        fs::write(key_file(&vault), STANDARD.decode(OLD_KEY).unwrap()).unwrap();
+        let note = STANDARD.decode(OLD_NOTE).unwrap();
+        assert!(is_encrypted(&note));
+        let v = vault.to_string_lossy().to_string();
+        assert_eq!(unlock_with(&v, "nope".into()).unwrap_err(), "SECURE_WRONG");
+        unlock_with(&v, "correct horse".into()).unwrap();
+        let plain = "# Old note\n\nCafé, kept secret.\n".as_bytes();
+        assert_eq!(open_bytes(note).unwrap(), plain);
+        // Saving with the old key works too.
+        assert_eq!(open_bytes(seal_bytes(plain).unwrap()).unwrap(), plain);
+        secure_lock();
+        let _ = fs::remove_dir_all(&vault);
+    }
+
     #[test]
     fn secure_folder_round_trip() {
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("fp-sec-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let vault = root.join("vault");
