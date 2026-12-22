@@ -5,6 +5,8 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 
 // Tauri expects a fixed port and no screen clearing so Rust errors stay visible.
 export default defineConfig({
+  // Tests that start several of these at once give each a folder of its own.
+  cacheDir: process.env.FORGEPAD_VITE_CACHE || 'node_modules/.vite',
   clearScreen: false,
   define: { __APP_VERSION__: JSON.stringify(pkg.version.replace(/\.0$/, '')) },
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },

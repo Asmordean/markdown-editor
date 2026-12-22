@@ -43,6 +43,12 @@ for (const cell of ['th_open', 'td_open']) md.renderer.rules[cell] = (tokens, i)
   return `<${tokens[i].tag}${align ? ` align="${align}"` : ''}>`;
 };
 
+/** The language over a code block, as Rendered mode shows it. */
+export const codeLabel = (info) => (info || '').trim().split(/\s/)[0].toLowerCase() || 'plain text';
+const fence = md.renderer.rules.fence;
+md.renderer.rules.fence = (tokens, i, ...rest) => fence(tokens, i, ...rest)
+  .replace(/^<pre>/, () => `<pre><span class="code-lang">${md.utils.escapeHtml(codeLabel(tokens[i].info))}</span>`);
+
 // Give headings the same ids as links in the app use, so the HTML export has working anchors.
 md.core.ruler.push('anchors', (state) => {
   const seen = new Map();
@@ -65,6 +71,7 @@ export const paperCss = `
 .paper code{font-family:"JetBrains Mono","Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;font-size:9.5pt;background:#f1f3f5;padding:1px 4px;border-radius:3px}
 .paper pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:5px;padding:8pt 10pt;white-space:pre-wrap;word-break:break-word;break-inside:avoid}
 .paper pre code{background:none;padding:0}
+.paper .code-lang{display:block;font-family:Inter,"Segoe UI",system-ui,"Noto Sans",sans-serif;font-size:8pt;line-height:1.2;color:#5b6472;margin-bottom:5pt;user-select:none}
 .paper blockquote{margin:10pt 0;padding:2pt 12pt;border-left:3px solid #d0d7de;color:#5b6472}
 .paper mark{background:#fff0a6;color:inherit;padding:0 2px;border-radius:2px}
 .paper blockquote.alert{color:inherit}.paper .alert-title{font-weight:600;margin:4pt 0 2pt}

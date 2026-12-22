@@ -17,7 +17,7 @@ const site = createServer((req, res) => { hits++; res.writeHead(200, { 'Content-
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 const pic = `http://127.0.0.1:${site.address().port}/cat.png`;
 
-const vite = spawn(repo + '/node_modules/.bin/vite', ['--port', String(vitePort), '--strictPort', '--host', '127.0.0.1'], { cwd: repo, stdio: 'ignore' });
+const vite = spawn(repo + '/node_modules/.bin/vite', ['--port', String(vitePort), '--strictPort', '--host', '127.0.0.1'], { cwd: repo, stdio: 'ignore', env: { ...process.env, FORGEPAD_VITE_CACHE: S + '/vite' } });
 const ch = spawn(chrome, ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', '--user-data-dir=' + mkdtempSync(S + '/chrome-'), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let err = ''; ch.stderr.on('data', (d) => { err += d; });
 try {

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { chrome, repo, dir as S, port as vitePort } from './env.mjs';
 
 const until = async (f, what, ms = 10000) => { const end = Date.now() + ms; let last; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw Error('timeout: ' + what + (last ? ' ' + last.message : '')); await new Promise(r => setTimeout(r, 20)); } };
-const vite = spawn(repo + '/node_modules/.bin/vite', ['--port', String(vitePort), '--strictPort', '--host', '127.0.0.1'], { cwd: repo, stdio: 'ignore' });
+const vite = spawn(repo + '/node_modules/.bin/vite', ['--port', String(vitePort), '--strictPort', '--host', '127.0.0.1'], { cwd: repo, stdio: 'ignore', env: { ...process.env, FORGEPAD_VITE_CACHE: S + '/vite' } });
 const ch = spawn(chrome, ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', '--user-data-dir=' + mkdtempSync(S + '/chrome-'), '--window-size=1280,820', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 let err = ''; ch.stderr.on('data', d => err += d);
 let fails = 0; const ok = (n, v, info = '') => { if (!v) fails++; console.log(v ? 'PASS' : 'FAIL', n, v ? '' : info); };

@@ -255,8 +255,11 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .print-root { display: none; }
 @media print {
   @page { margin: 0.75in; }
+  /* The margins get the page's own colour, which is near black while the app is dark (WebView2). */
+  :root { color-scheme: light !important; }
   html, body { height: auto; overflow: visible; background: #fff !important; }
-  .app { display: none !important; }
+  /* Not the app, nor a dialog, menu or message on top of it. */
+  body > :not(.print-root) { display: none !important; }
   .print-root { display: block; color: #1f2328; font-family: var(--prose); }
   .print-root.code pre { white-space: pre-wrap; font-family: var(--mono); font-size: 10pt; line-height: 1.45; }
 }

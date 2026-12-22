@@ -27,6 +27,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - **Export as PDF** asks where to save and writes the file, instead of opening the print window. It uses
   the paper, margins and text size from Preferences › Printing (#49).
+- Code blocks have their language above them in print, PDF, HTML and Word, as in Rendered mode.
+- Print and PDF leave out any dialog, menu or message that's open over the note.
 - Numbered lists count up from their first number in Rendered mode, as they do in print, whatever the
   other items are typed as (1, 1, 1 shows as 1, 2, 3).
 - In Rendered mode, a backslash that escapes a character is hidden, `&copy;` and the like show as

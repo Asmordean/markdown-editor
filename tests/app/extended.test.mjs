@@ -100,6 +100,11 @@ try {
   ok('HTML: marks', out.includes('<s>x</s> <mark>y <strong>z</strong></mark> <s>w</s> ~a~~'), out);
   ok('HTML: a box with nothing in it', /alert-title">Tip<\/p>\s*<\/blockquote>/.test(await html('> [!TIP]')), await html('> [!TIP]'));
 
+  // ---- the language over code blocks
+  const code = '```Bash title\necho hi\n```\n\n```\nplain\n```\n\n    indented\n\n```math\nx^2\n```\n\n```<b>\nodd\n```';
+  const labels = [...(await html(code)).matchAll(/<pre><span class="code-lang">(.*?)<\/span><code/g)].map((m) => m[1]);
+  ok('HTML: code blocks have their language, as in Rendered mode', same(labels, ['bash', 'plain text', '&lt;b&gt;']), labels);
+
   // ---- Word
   const doc = await word(all);
   ok('Word: a box has its name and colour', part(doc, 'p', '>Warning<').includes('<w:b/>') && /w:left [^>]*w:color="B07A10"/i.test(part(doc, 'p', '>Careful<')) && !doc.includes('[!') && !/B07A10/i.test(part(doc, 'p', '>plain<')), part(doc, 'p', '>Careful<'));
@@ -109,6 +114,8 @@ try {
   ok('Word: a list in a box is indented', item.left - item.hanging > text.left && deep.left > item.left && item.hanging > 0, [text, item, deep]);
   ok('Word: and the bar stays in line', bar(text) === bar(item) && bar(text) === bar(deep), [text, item, deep]);
   ok('Word: other lists are as before', !/<w:left /.test(part(lists, 'p', '>outside<')) && !/<w:ind /.test(part(lists, 'p', '>outside<')), part(lists, 'p', '>outside<'));
+  const coded = await word(code);
+  ok('Word: code blocks too', ['>bash<', '>plain text<'].every((x) => part(coded, 'p', x).includes('F6F8FA')) && coded.indexOf('>bash<') < coded.indexOf('>echo hi<') && coded.match(/w:keepNext/g).length === 4, part(coded, 'p', '>bash<'));
   if (process.env.WORD_NOTE) await word(process.env.WORD_NOTE);
   ok('Word: marks', part(doc, 'r', '>x<').includes('<w:strike/>') && part(doc, 'r', '>y ').includes('FFF0A6') && part(doc, 'r', '>z<').includes('<w:b/>'), doc.slice(-3000));
 

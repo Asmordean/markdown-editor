@@ -10,7 +10,7 @@ import * as P from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
 import { ALERT_COLOURS } from './extended.js';
 import { hrefOf, imgTag, pictureOf, tagOf } from './html.js';
-import { clean, markdownTokens } from './print.js';
+import { clean, codeLabel, markdownTokens } from './print.js';
 import { mermaidSvg } from './mathdiag.js';
 
 const MONO = 'Consolas';
@@ -333,6 +333,11 @@ async function blocks(tokens, path, starts = [], notes = {}) {
           } catch { /* fall through: show the source */ }
         }
         const lines = t.content.replace(/\n$/, '').split('\n');
+        if (t.type === 'fence') out.push(new Paragraph({
+          children: [new TextRun({ text: codeLabel(t.info), size: 16, color: '5B6472' })],
+          shading: { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' },
+          spacing: { after: 0, line: 260 }, indent: { left: 120, right: 120 }, keepNext: true
+        }));
         lines.forEach((l, k) => out.push(new Paragraph({
           children: [new TextRun({ text: l || ' ', font: MONO, size: 19 })],
           shading: { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' },
