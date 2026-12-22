@@ -294,9 +294,10 @@ on this computer and on the backup server: the files themselves, their unsaved c
 
 ## Getting a build
 
-Every push to `main` builds installers in GitHub Actions (Actions tab → latest run →
-Artifacts): an `.msi` for Windows and an `.AppImage` for Linux. Push a
-`v*` tag (for example `v0.12.0`) to publish a Release with the same files.
+Every push to `main` builds ForgePad in GitHub Actions (Actions tab → latest run → Artifacts):
+`forgepad.exe` for Windows, to test without installing and with its own settings, and an `.AppImage` for
+Linux. Push a `v*` tag (for example `v0.12.0`) to publish a Release with the Windows installer
+(`.msi`) and the `.AppImage`.
 
 ## Updates
 
