@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.5.4 (2026-12-21)
+
 ### Added
 
 - **Footnotes**: `[^1]` in the text and `[^1]: what it says` anywhere in the note. They are
