@@ -3,6 +3,7 @@
 // loaded on demand, so unknown files still get highlighting when possible.
 import { StreamLanguage, LanguageDescription } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { extended } from './extended.js';
 import { footnotes } from './footnotes.js';
 import { javascript } from '@codemirror/lang-javascript';
 import { php } from '@codemirror/lang-php';
@@ -11,7 +12,7 @@ import { languages as extraLanguages } from '@codemirror/language-data';
 import { frontMatter } from './frontmatter.js';
 
 export const core = {
-  md: { name: 'Markdown', load: () => markdown({ base: markdownLanguage, codeLanguages: extraLanguages, extensions: [frontMatter, footnotes] }) },
+  md: { name: 'Markdown', load: () => markdown({ base: markdownLanguage, codeLanguages: extraLanguages, extensions: [frontMatter, footnotes, extended] }) },
   txt: { name: 'Plain text', load: () => [] },
   js: { name: 'JavaScript', load: () => javascript({ jsx: true }) },
   ts: { name: 'TypeScript', load: () => javascript({ typescript: true, jsx: true }) },

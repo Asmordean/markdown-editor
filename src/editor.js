@@ -12,6 +12,7 @@ import {
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { tags as t } from '@lezer/highlight';
+import { highlighted } from './extended.js';
 import { livePreview } from './livepreview.js';
 import { formatBar } from './formatbar.js';
 import { writingModes } from './focus.js';
@@ -77,7 +78,9 @@ export const highlight = HighlightStyle.define([
   { tag: [t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6, t.heading], color: 'var(--h)', fontWeight: '700' },
   { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword, t.definitionKeyword, t.modifier], color: 'var(--k)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: 'var(--s)' },
-  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment, t.quote], color: 'var(--c)', fontStyle: 'italic' },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--c)', fontStyle: 'italic' },
+  // Rendered mode sets these for text in a coloured box.
+  { tag: t.quote, color: 'var(--quote-text, var(--c))', fontStyle: 'var(--quote-style, italic)' },
   { tag: [t.number, t.bool, t.null, t.atom, t.literal], color: 'var(--n)' },
   { tag: [t.variableName, t.special(t.variableName), t.self], color: 'var(--v)' },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.function(t.definition(t.variableName))], color: 'var(--f)' },
@@ -87,6 +90,7 @@ export const highlight = HighlightStyle.define([
   { tag: t.strong, fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
+  { tag: highlighted, background: 'var(--hl-source, color-mix(in srgb, #f5c518 30%, transparent))' },
   { tag: [t.link, t.url], color: 'var(--ac)', textDecoration: 'underline' },
   { tag: t.monospace, color: 'var(--s)' },
   { tag: t.invalid, color: 'var(--v)' }

@@ -42,7 +42,7 @@ function read(parser, text, inCell) {
       if (m.length > 1) links.push({ from: n.from, to: n.to, inFrom: m[0].to, inTo: m[1].from, url: url && { from: url.from, to: url.to } });
       return;
     }
-    if (/^(Image|URL|Autolink|HTMLTag|LinkLabel|LinkTitle|Entity|FootnoteRef)$/.test(n.name)) { atoms.push({ from: n.from, to: n.to }); return false; }
+    if (/^(Image|URL|Autolink|HTMLTag|LinkLabel|LinkTitle|Entity|FootnoteRef|HighlightMark)$/.test(n.name)) { atoms.push({ from: n.from, to: n.to }); return false; }
   } });
   const inRaw = (p) => raw.some((r) => p >= r.from && p < r.to);
   for (const re of [WIKI_RE, INLINE_MATH]) for (const m of text.matchAll(re)) if (!inRaw(m.index)) atoms.push({ from: m.index, to: m.index + m[0].length });

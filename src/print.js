@@ -3,6 +3,7 @@
 import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import DOMPurify from 'dompurify';
+import { ALERT_COLOURS, extendedMarkdown } from './extended.js';
 import { plainNumbers } from './footnotes.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { dirName, isTauri, printPdf, printWindow, resolvePath } from './platform.js';
@@ -12,7 +13,7 @@ import { mathPlugin, finishHtml } from './mathdiag.js';
 import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true });
-md.use(mathPlugin).use(footnote).use(plainNumbers);
+md.use(mathPlugin).use(footnote).use(plainNumbers).use(extendedMarkdown);
 // [[Wiki links]] print as their text.
 md.core.ruler.after('inline', 'wikitext', (state) => {
   for (const tok of state.tokens) {
@@ -65,6 +66,9 @@ export const paperCss = `
 .paper pre{background:#f6f8fa;border:1px solid #e1e4e8;border-radius:5px;padding:8pt 10pt;white-space:pre-wrap;word-break:break-word;break-inside:avoid}
 .paper pre code{background:none;padding:0}
 .paper blockquote{margin:10pt 0;padding:2pt 12pt;border-left:3px solid #d0d7de;color:#5b6472}
+.paper mark{background:#fff0a6;color:inherit;padding:0 2px;border-radius:2px}
+.paper blockquote.alert{color:inherit}.paper .alert-title{font-weight:600;margin:4pt 0 2pt}
+${Object.entries(ALERT_COLOURS).map(([k, c]) => `.paper .alert-${k}{border-left-color:${c}}.paper .alert-${k} .alert-title{color:${c}}`).join('')}
 .paper table{border-collapse:collapse;margin:8pt 0;break-inside:avoid}
 .paper th,.paper td{border:1px solid #d0d7de;padding:4pt 10pt;text-align:left}.paper th{background:#f1f3f5}
 .paper [align=center]{text-align:center}.paper [align=right]{text-align:right}

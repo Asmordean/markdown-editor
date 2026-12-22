@@ -11,6 +11,7 @@ import { notes, WIKI_RE, TAG_RE, splitWiki } from './notes.js';
 import { listKeys } from './lists.js';
 import { mathHtml, loadKatex, mermaidSvg, INLINE_MATH } from './mathdiag.js';
 import { CodeHeader, LivePreview, codeBlocks, fenceInfo, inQuote, quoteMarks } from './codeblock.js';
+import { ALERTS, ALERT_COLOURS, alertKind, extendedMarkdown } from './extended.js';
 import { footnoteLabel } from './footnotes.js';
 import { TEXT_TAGS, blockHtml, htmlTags, imgTag, sizeStyle, tagOf } from './html.js';
 import { linkAt } from './links.js';
@@ -26,7 +27,9 @@ notes.onChange(() => { remoteGen++; for (const [file, abs] of rooted) lookFor(fi
 
 const md = new MarkdownIt({ html: false, linkify: true });
 setUnescape(md.utils.unescapeAll);
-md.use(htmlTags);
+md.use(htmlTags).use(extendedMarkdown);
+// Canvas cards take the boxes' colours from here too.
+document.head.append(Object.assign(document.createElement('style'), { textContent: Object.entries(ALERT_COLOURS).map(([k, c]) => `.alert-${k},.cm-lp-alert-${k}{--alert:${c}}`).join('') }));
 
 /** The address the window loads a picture from. `src` is the address in the note, `dir` the note's folder. */
 export function pictureSrc(src, dir) {
@@ -225,6 +228,22 @@ class MermaidWidget extends WidgetType {
     el.addEventListener('mousedown', (e) => toSource(view, el, e));
     return el;
   }
+  ignoreEvent() { return false; }
+}
+
+/** The name of a coloured box, in place of its "[!NOTE]". */
+class AlertTitle extends WidgetType {
+  constructor(kind) { super(); this.kind = kind; }
+  eq(o) { return o.kind === this.kind; }
+  toDOM() { return Object.assign(document.createElement('span'), { className: 'cm-lp-alerttitle', textContent: ALERTS[this.kind] }); }
+  ignoreEvent() { return false; }
+}
+
+/** The number an item of a list has, where it's typed as another. */
+class ListNumber extends WidgetType {
+  constructor(label) { super(); this.label = label; }
+  eq(o) { return o.label === this.label; }
+  toDOM() { return Object.assign(document.createElement('span'), { textContent: this.label }); }
   ignoreEvent() { return false; }
 }
 
@@ -563,6 +582,25 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
   // List items drawn with a ListPrefix: their marks need no decorations of their own.
   const prefixed = new Set();
   const itemHang = new Map();
+  // Lists count up from their first number, whatever the others are typed as, as in print.
+  const numbers = new Map();
+  const numberOf = (item) => {
+    if (!numbers.has(item.from)) {
+      let count = null, chars = 0;
+      const items = [];
+      for (let c = item.parent.firstChild; c; c = c.nextSibling) {
+        const m = c.name === 'ListItem' && c.firstChild;
+        if (m?.name !== 'ListMark') continue;
+        const typed = doc.sliceString(m.from, m.to);
+        count = count === null ? parseInt(typed, 10) : count + 1;
+        const label = count + typed.slice(-1);
+        chars = Math.max(chars, label.length);
+        items.push([c.from, label]);
+      }
+      for (const [from, label] of items) numbers.set(from, { label, chars });
+    }
+    return numbers.get(item.from);
+  };
 
   let range = null;
   const enter = (n) => {
@@ -584,7 +622,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           add(n.from, end, hide);
           return;
         }
-        case 'EmphasisMark': case 'StrikethroughMark':
+        case 'EmphasisMark': case 'StrikethroughMark': case 'HighlightMark':
           add(n.from, n.to, shows(n.node.parent.from, n.node.parent.to) ? syn : hide);
           return;
         case 'CodeMark': {
@@ -595,6 +633,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'StrongEmphasis': add(n.from, n.to, mark('cm-lp-strong')); return;
         case 'Emphasis': add(n.from, n.to, mark('cm-lp-em')); return;
         case 'Strikethrough': add(n.from, n.to, mark('cm-lp-strike')); return;
+        case 'Highlight': add(n.from, n.to, mark('cm-lp-hl')); return;
         case 'InlineCode': add(n.from, n.to, mark('cm-lp-code')); return;
         case 'Link': {
           // [[wiki links]] parse as a Link inside brackets: the wiki pass below draws them.
@@ -701,7 +740,14 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'Blockquote': {
           let depth = 1;
           for (let p = n.node.parent; p; p = p.parent) if (p.name === 'Blockquote') depth++;
-          const cls = depth === 1 ? line('cm-lp-quote') : Decoration.line({ class: 'cm-lp-quotein', attributes: { style: `--quotes:${depth}` } });
+          let alert = '';
+          if (n.node.parent?.name === 'Document') {
+            const ln = doc.lineAt(n.from), m = /^( {0,3}> ?)(\S.*)$/.exec(ln.text);
+            alert = m ? alertKind(m[2]) : '';
+            const from = ln.from + (m?.[1].length || 0);
+            if (alert && !shows(ln.from, ln.to)) add(from, ln.to, Decoration.replace({ widget: new AlertTitle(alert) }));
+          }
+          const cls = depth === 1 ? line('cm-lp-quote' + (alert && ` cm-lp-alert cm-lp-alert-${alert}`)) : Decoration.line({ class: 'cm-lp-quotein', attributes: { style: `--quotes:${depth}` } });
           for (let l = doc.lineAt(n.from).number; l <= doc.lineAt(n.to).number; l++) add(doc.line(l).from, doc.line(l).from, cls);
           return;
         }
@@ -730,13 +776,8 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             if (doc.sliceString(end, end + 1) === ' ') end++;
           }
           const depth = Math.max(0, listDepth);
-          const label = bullet ? '' : doc.sliceString(mk.from, mk.to);
           // Numbers line up on the right, sized for the longest in the list ("9." and "10.").
-          let chars = label.length;
-          if (!bullet) for (let c = n.node.parent.firstChild; c; c = c.nextSibling) {
-            const m2 = c.firstChild;
-            if (c.name === 'ListItem' && m2?.name === 'ListMark') chars = Math.max(chars, m2.to - m2.from);
-          }
+          const { label, chars } = bullet ? { label: '', chars: 0 } : numberOf(n.node);
           const kind = task && taskAt ? (bullet ? 'task' : 'otask') : bullet ? 'bullet' : 'num';
           const em = depth * LEVEL_EM + markerEm(kind, label, chars);
           itemHang.set(n.from, em);
@@ -782,6 +823,9 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
             let end = n.to;
             if (doc.sliceString(end, end + 1) === ' ') end++;
             add(n.from, end, task ? hide : Decoration.replace({ widget: new Bullet(Math.max(0, listDepth)) }));
+          } else if (n.node.parent?.name === 'ListItem') {
+            const { label } = numberOf(n.node.parent);
+            if (label !== doc.sliceString(n.from, n.to)) add(n.from, n.to, Decoration.replace({ widget: new ListNumber(label) }));
           }
           return;
         }
@@ -1098,6 +1142,8 @@ const theme = EditorView.theme({
   '.cm-lp-kbd, .cm-lp-block kbd': { fontFamily: 'var(--mono)', fontSize: '.82em', border: '1px solid var(--bd)', borderBottomWidth: '2px', borderRadius: '4px', padding: '1px 5px' },
   '.cm-lp-hl, .cm-lp-block mark': { background: 'color-mix(in srgb, #f5c518 38%, transparent)', color: 'inherit', borderRadius: '3px', padding: '0 2px' },
   // The editor keeps every space and line break; between tags they mean nothing.
+  // Its own colour, not the Source mode one on top of it; and readable in a grey quote.
+  '.cm-lp-hl': { '--hl-source': 'transparent', '--quote-text': 'var(--tx)' },
   '.cm-lp-html': { display: 'flow-root', whiteSpace: 'normal', padding: '0 6px' },
   '.cm-lp-html pre': { whiteSpace: 'pre-wrap' },
   '.cm-lp-html > :first-child, .cm-lp-html > div > :first-child': { marginTop: '0' },
@@ -1113,6 +1159,8 @@ const theme = EditorView.theme({
   '.cm-lp-fnnum, .cm-lp-fnraw': { display: 'inline-block', boxSizing: 'border-box', minWidth: 'calc(2.4 * var(--rd-size, 15.5px))', marginLeft: 'calc(-2.4 * var(--rd-size, 15.5px))', paddingRight: '.45em', textAlign: 'right', whiteSpace: 'pre' },
   '.cm-lp-fnback': { color: 'var(--ac)', cursor: 'pointer', marginLeft: '.35em' },
   '.cm-lp-quote': { borderLeft: '3px solid var(--bd)', paddingLeft: '14px !important', color: 'var(--mu)' },
+  '&.cm-rendered .cm-line.cm-lp-alert': { borderLeftColor: 'var(--alert) !important', color: 'var(--tx) !important', '--quote-text': 'var(--tx)', '--quote-style': 'normal' },
+  '.cm-lp-alerttitle': { color: 'var(--alert)', fontWeight: '600' },
   // A quote in a quote: a bar for each, 14px apart like the text.
   '.cm-lp-quotein': { paddingLeft: 'calc(14px * var(--quotes)) !important' },
   '.cm-lp-quotein::after': { content: '""', position: 'absolute', left: '11px', top: '0', bottom: '0', width: 'calc(14px * (var(--quotes) - 1))', background: 'repeating-linear-gradient(to right, var(--bd) 0 3px, transparent 3px 14px)', pointerEvents: 'none' },

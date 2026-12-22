@@ -15,6 +15,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   Whole blocks such as `<div align="center">` and `<details>` are drawn too; click one to edit its
   source. Scripts, styles, forms and embedded pages are never run and stay as text. Word exports
   have them too, where they were left out before: underlines, centring, pictures at their size.
+- **Coloured boxes** as on GitHub: a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or
+  `[!CAUTION]` on a line of its own.
+- **Highlight** with `==text==`, and strikethrough with one tilde (`~text~`) as well as two.
 - Pictures written in the other standard Markdown ways show in Rendered mode, tables, canvas cards,
   print and exports: with a title (shown on hover), by reference (`![alt][label]`, `![label][]`),
   and inside a link (Ctrl+click follows it).
@@ -24,12 +27,15 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - **Export as PDF** asks where to save and writes the file, instead of opening the print window. It uses
   the paper, margins and text size from Preferences › Printing (#49).
+- Numbered lists count up from their first number in Rendered mode, as they do in print, whatever the
+  other items are typed as (1, 1, 1 shows as 1, 2, 3).
 - In Rendered mode, a backslash that escapes a character is hidden, `&copy;` and the like show as
   their character, `<https://…>` shows without its brackets, and quotes inside quotes have a bar for
   each level.
 
 ### Fixed
 
+- Typing in a very long numbered list is no longer slow in Rendered mode.
 - The minimap no longer disappears on Windows after pasting more than about 120,000 lines at once.
 - Text in square brackets that isn't a link keeps its brackets in Rendered mode: `list[0]` was shown
   as "list0".

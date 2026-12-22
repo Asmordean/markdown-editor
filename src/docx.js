@@ -8,6 +8,7 @@ import {
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
+import { ALERT_COLOURS } from './extended.js';
 import { hrefOf, imgTag, pictureOf, tagOf } from './html.js';
 import { clean, markdownTokens } from './print.js';
 import { mermaidSvg } from './mathdiag.js';
@@ -122,6 +123,8 @@ async function inlineRuns(children, path, base = {}) {
       case 'em_close': st.italics = false; break;
       case 's_open': st.strike = true; break;
       case 's_close': st.strike = false; break;
+      case 'mark_open': tags.push('mark'); break;
+      case 'mark_close': tags.splice(tags.lastIndexOf('mark'), 1); break;
       case 'code_inline': push(new TextRun({ text: t.content, font: MONO, ...style(), shading: { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } })); break;
       case 'math_inline': push(new TextRun({ text: t.content, font: 'Cambria Math', ...style({ italics: true }) })); break;
       case 'softbreak': push(new TextRun({ text: ' ', ...style() })); break;
@@ -271,6 +274,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
   const lists = []; // stack of { ordered, ref }
   const aligns = []; // of the <div>s open around the text
   let quote = 0;
+  let box = null; // the colour of the "> [!NOTE]" box around the text
   let pendingCheck = null;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
@@ -283,11 +287,11 @@ async function blocks(tokens, path, starts = [], notes = {}) {
       }
       case 'paragraph_open': {
         const inline = tokens[i + 1];
-        const runs = await inlineRuns(inline.children, path, quote ? { color: '4A5260' } : {});
+        const runs = await inlineRuns(inline.children, path, t.meta?.alertTitle ? { bold: true, color: box } : quote && !box ? { color: '4A5260' } : {});
         const list = lists[lists.length - 1];
         const inItem = t.hidden || (list && tokens[i - 1]?.type === 'list_item_open');
         const opts = { children: runs, spacing: { after: list ? 60 : 160 }, alignment: aligns.at(-1) };
-        if (quote) Object.assign(opts, { indent: { left: 400 * quote }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: 'D0D7DE', space: 8 } } });
+        if (quote) Object.assign(opts, { indent: { left: 400 * quote }, border: { left: { style: BorderStyle.SINGLE, size: 12, color: box || 'D0D7DE', space: 8 } } });
         if (list && inItem) {
           const level = Math.min(lists.length - 1, 8);
           if (pendingCheck !== null) { opts.children = [new TextRun({ text: pendingCheck ? '☑ ' : '☐ ' }), ...runs]; }
@@ -295,6 +299,13 @@ async function blocks(tokens, path, starts = [], notes = {}) {
           pendingCheck = null;
         } else if (list) {
           opts.indent = { left: 720 * lists.length };
+        }
+        if (quote && list) {
+          // A list in a quote. Word draws the bar beside the bullet, so it's set further out by as much
+          // as the bullet is in (31 points at most), to stay in line with the rest of the quote's.
+          const start = 200 + 260 * (lists.length - 1), item = !!(opts.numbering || opts.bullet), text = start + 360;
+          opts.indent = { left: 400 * quote + text, ...(item ? { hanging: 360 } : {}) };
+          opts.border.left.space = Math.min(31, 8 + (item ? start : text) / 20);
         }
         out.push(new Paragraph(opts));
         i += 2;
@@ -310,8 +321,8 @@ async function blocks(tokens, path, starts = [], notes = {}) {
         if (first?.type === 'html_inline' && /checkbox/i.test(first.content)) { pendingCheck = /checked/i.test(first.content); inline.children.shift(); }
         break;
       }
-      case 'blockquote_open': quote++; break;
-      case 'blockquote_close': quote--; break;
+      case 'blockquote_open': quote++; if (t.meta?.alert) box = ALERT_COLOURS[t.meta.alert].slice(1); break;
+      case 'blockquote_close': if (!--quote) box = null; break;
       case 'fence': case 'code_block': {
         const info = (t.info || '').trim().split(/\s/)[0].toLowerCase();
         if (info === 'mermaid') {

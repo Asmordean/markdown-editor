@@ -9,11 +9,12 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
 import { cardEditor } from './cardeditor.js';
+import { extendedMarkdown } from './extended.js';
 import { htmlTags, sizeStyle } from './html.js';
 import { withoutProperties } from './frontmatter.js';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
-md.use(mathPlugin).use(footnote).use(htmlTags);
+md.use(mathPlugin).use(footnote).use(htmlTags).use(extendedMarkdown);
 // A card isn't a page to jump around in: its footnotes are numbered, without links.
 md.renderer.rules.footnote_ref = (tokens, i) => `<sup>${tokens[i].meta.id + 1}</sup>`;
 md.renderer.rules.footnote_anchor = () => '';

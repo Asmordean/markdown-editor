@@ -28,7 +28,9 @@ function escape(s) {
   }
   // Brackets only where they could make a link: [a](b), [a][b], [a]: b. A plain [1] stays.
   // A < that starts a tag is kept as text: print and export allow HTML, where <tab> would vanish.
-  return out.replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
+  return out.replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~')
+    // ==highlight== and ~one tilde~, where the symbols would count (see extended.js).
+    .replace(/(?<![\w=\\])==(?=[^\s=](?:.*?[^\s=])?==(?![\w=]))/g, '\\==').replace(/(?<![\w~\\])~(?=[^\s~/](?:.*?[^\s~\\])?~(?![\w~/]))/g, '\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
 }
 /** A paragraph's line that would start a heading, list or quote is escaped. */
 const escapeLineStart = (line) => line.replace(/^(\s*)(#{1,6}(?=\s|$)|>|[-+*](?=\s)|(\d+)([.)])(?=\s))/, (m, sp, all, num, dot) => (num ? sp + num + '\\' + dot : sp + '\\' + all));
