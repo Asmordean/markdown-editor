@@ -6,7 +6,8 @@ Each test makes its own settings folder and vault in a temporary folder, so your
 and vault are never touched.
 
 They run on Linux and need `WebKitWebDriver` (Arch: `webkit2gtk-4.1`; Debian and Ubuntu:
-`webkit2gtk-driver`). The dialogs test also needs Chromium or Chrome.
+`webkit2gtk-driver`). The dialogs test also needs Chromium or Chrome, and the PDF test needs
+poppler's tools (Arch: `poppler`; Debian and Ubuntu: `poppler-utils`).
 
 ```sh
 npm run tauri -- build --debug --no-bundle --config '{"identifier":"ca.forgepad.dev"}'

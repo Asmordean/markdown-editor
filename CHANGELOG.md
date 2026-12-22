@@ -17,6 +17,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
+- **Export as PDF** asks where to save and writes the file, instead of opening the print window. It uses
+  the paper, margins and text size from Preferences › Printing (#49).
 - In Rendered mode, a backslash that escapes a character is hidden, `&copy;` and the like show as
   their character, `<https://…>` shows without its brackets, and quotes inside quotes have a bar for
   each level.

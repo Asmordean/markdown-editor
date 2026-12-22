@@ -232,6 +232,11 @@ export async function printWindow() {
   if (!isTauri) { window.print(); return; }
   return invoke('print_window');
 }
+/** Writes what printing would give to a PDF file, without a print window. `page` in inches. */
+export async function printPdf(path, page) {
+  if (!isTauri) { window.print(); return; }
+  return invoke('print_pdf', { path, page });
+}
 export function setTitle(title) {
   document.title = title;
   if (isTauri) getCurrentWindow().setTitle(title).catch(() => {});

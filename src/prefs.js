@@ -150,7 +150,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <label class="fld"><span>Paper size</span>${sel('printPaper', [['letter', 'Letter (8.5 × 11 in)'], ['legal', 'Legal (8.5 × 14 in)'], ['a4', 'A4 (210 × 297 mm)'], ['a5', 'A5 (148 × 210 mm)']])}</label>
         <label class="fld"><span>Margins</span>${sel('printMargin', [['narrow', 'Narrow (0.5 in)'], ['normal', 'Normal (0.75 in)'], ['wide', 'Wide (1 in)']])}</label>
         <label class="fld"><span>Text size</span>${num('printSize', { min: 6, max: 24, step: 0.5, unit: 'pt' })}</label>
-        <p class="hint help" data-about="Printing">Used by File › Print and Export as PDF. The print dialog can still change the paper and margins for one print.</p>`)]] },
+        <p class="hint help" data-about="Printing">Used by File › Print and Export as PDF. The print window can still change the paper and margins for one print.</p>`)]] },
     { id: 'vault', name: 'Vault', tabs: [
       ['Vault', sec('Vault', `
         <label class="fld"><span>Vault folder</span><span class="inline wide"><input id="vault-path" class="grow" value="${esc(s.vault)}" readonly><button class="bt" data-act="changeVault">Change…</button></span></label>

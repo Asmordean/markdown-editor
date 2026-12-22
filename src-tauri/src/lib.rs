@@ -1,3 +1,4 @@
+mod pdf;
 mod backup;
 mod secure;
 mod sync;
@@ -1239,6 +1240,7 @@ pub fn run() {
             list_versions,
             startup_files,
             print_window,
+            pdf::print_pdf,
             list_notes,
             open_file_default,
             search_files,

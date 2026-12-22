@@ -633,10 +633,22 @@ async function clip(kind) {
 
 function cleanTitle(tab) { return tab.name.replace(/\.[^.]+$/, ''); }
 
-async function cmdPrint() {
+/** The print window, or with `pdf` a PDF file written there. */
+async function cmdPrint(pdf = '') {
   const tab = cur();
   if (!tab) return;
-  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab), { web: pictureRule(tab.path || '', 'web', '') === 'show', path: tab.path || '' });
+  await printDocument(view.state.doc.toString(), tab.lang, cleanTitle(tab), { web: pictureRule(tab.path || '', 'web', '') === 'show', path: tab.path || '', pdf });
+}
+
+async function cmdExportPdf() {
+  const tab = cur();
+  if (!tab) return;
+  const base = tab.path ? tab.path.replace(/\.[^.\\/]+$/, '') : cleanTitle(tab);
+  const path = await P.pickSavePath(base + '.pdf', [{ name: 'PDF', extensions: ['pdf'] }]);
+  if (!path) return;
+  flash('Making the PDF…');
+  try { await cmdPrint(path); flash('Saved ' + P.baseName(path)); }
+  catch (e) { P.showError('Could not export.\n\n' + (e?.message || e)); }
 }
 
 async function cmdExportWord() {
@@ -677,7 +689,7 @@ const commands = {
   'file.close': () => closeTab(),
   'file.closeOthers': () => closeOthers(),
   'file.print': cmdPrint,
-  'file.exportPdf': cmdPrint,
+  'file.exportPdf': cmdExportPdf,
   'file.exportHtml': cmdExportHtml,
   'file.exportWord': cmdExportWord,
   'file.history': showVersionHistory,
@@ -2842,4 +2854,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml };
+window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint };

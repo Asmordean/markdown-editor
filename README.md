@@ -79,8 +79,8 @@ editors I use into a single application without going too far overboard.
   margins and text size for printing, vault folder and version history.
 - **Recent files** and **Open files** lists under the File menu.
 - **Print and PDF** (`Ctrl+P`, `Ctrl+Shift+E`): prints a clean, light-themed render of
-  the document. Pick *Microsoft Print to PDF* (Windows) or *Print to File* (Linux) to
-  save a PDF. **Export as HTML** writes a standalone page.
+  the document, or saves it as a PDF file without the print window. Paper, margins and text size
+  are in Preferences › Printing. **Export as HTML** writes a standalone page.
 - **Themes as JSON**: Dark (default), Light and Forest, stored as
   `themes/<name>.json` in the settings folder. **Preferences › Appearance › Theme** lists them: click one
   to preview it, then Apply (or Cancel to go back). The same window imports, exports and

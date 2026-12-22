@@ -5,7 +5,7 @@ import footnote from 'markdown-it-footnote';
 import DOMPurify from 'dompurify';
 import { plainNumbers } from './footnotes.js';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { dirName, isTauri, printWindow, resolvePath } from './platform.js';
+import { dirName, isTauri, printPdf, printWindow, resolvePath } from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
 import { headingText, slug } from './links.js';
 import { mathPlugin, finishHtml } from './mathdiag.js';
@@ -78,13 +78,16 @@ export const paperCss = `
 `;
 
 // Preferences › Printing: paper size, margins and text size of printed notes and PDFs.
-const PAPER = { letter: 'letter', legal: 'legal', a4: 'A4', a5: 'A5' };
-const MARGIN = { narrow: '0.5in', normal: '0.75in', wide: '1in' };
+const PAPER = { letter: ['letter', 8.5, 11], legal: ['legal', 8.5, 14], a4: ['A4', 210 / 25.4, 297 / 25.4], a5: ['A5', 148 / 25.4, 210 / 25.4] };
+const MARGIN = { narrow: 0.5, normal: 0.75, wide: 1 };
 let pageEl;
+let pageSize = { width: 8.5, height: 11, margin: 0.75 }; // inches
 export function setPrintOptions({ paper = 'letter', margin = 'normal', size = 11 } = {}) {
   if (!pageEl) { pageEl = document.createElement('style'); pageEl.id = 'print-page'; document.head.appendChild(pageEl); }
+  const [name, width, height] = PAPER[paper] || PAPER.letter;
+  pageSize = { width, height, margin: MARGIN[margin] || MARGIN.normal };
   const pt = Math.min(24, Math.max(6, Number(size) || 11));
-  pageEl.textContent = `@page{size:${PAPER[paper] || 'letter'};margin:${MARGIN[margin] || MARGIN.normal}}`
+  pageEl.textContent = `@page{size:${name};margin:${pageSize.margin}in}`
     + `@media print{.print-root .paper{font-size:${pt}pt}.print-root .paper.code pre{font-size:${(pt * 0.86).toFixed(1)}pt}}`;
 }
 
@@ -166,22 +169,25 @@ const loaded = (root) => Promise.race([
   new Promise((r) => setTimeout(r, 5000))
 ]);
 
-export async function printDocument(text, lang, title, { web = true, path = '' } = {}) {
+/** Prints a document, or with `pdf` (a file's path) writes it there as a PDF. */
+export async function printDocument(text, lang, title, { web = true, path = '', pdf = '' } = {}) {
   ensureStyle();
   const root = document.getElementById('print-root');
   const { html, cls } = await renderBody(text, lang, { web, path });
   root.className = 'print-root';
   root.innerHTML = `<article class="${cls}">${html}</article>`;
   const oldTitle = document.title;
-  document.title = title; // used as the default PDF file name by most print dialogs
+  document.title = title; // the PDF's title, and its default file name in most print dialogs
+  const clear = () => { root.innerHTML = ''; document.title = oldTitle; };
   try {
     await loaded(root);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    await printWindow();
+    await (pdf ? printPdf(pdf, pageSize) : printWindow());
   } finally {
+    if (pdf) clear();
     // WebView2 and WebKitGTK return before the dialog finishes on some versions,
     // so clear the print copy a little later rather than immediately.
-    setTimeout(() => { root.innerHTML = ''; document.title = oldTitle; }, 1500);
+    else setTimeout(clear, 1500);
   }
 }
 
