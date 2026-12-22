@@ -4,6 +4,13 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **JPEG XL pictures** (`.jxl`) show in Rendered mode, tables, canvas cards, print and PDF, and can
+  be pasted or dropped into a note like other pictures. ForgePad decodes them itself, so they look
+  the same on Windows and Linux whatever the system's web view supports. HTML exports get a JPEG
+  copy in a folder beside the page (`note_files/cat.jpg`), and Word exports put them in as JPEG.
+
 ## 1.5.4 (2026-12-21)
 
 ### Added

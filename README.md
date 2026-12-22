@@ -129,6 +129,9 @@ editors I use into a single application without going too far overboard.
   address in the note.
   Pictures from outside the vault are asked about the same way, because they break when those
   files move; pictures beside a note outside the vault show as usual.
+  **JPEG XL** (`.jxl`) pictures show like any other, on Windows and Linux alike: ForgePad
+  decodes them itself. HTML and Word exports get JPEG copies, since many programs can't open
+  `.jxl`.
 - **Command palette** (`Ctrl+Shift+P`): fuzzy search for every menu action and open tab.
 - **Line tools** (Edit › Line operations, Convert case): sort, reverse, remove duplicate
   or empty lines, trim, tabs/spaces, join (`Ctrl+J`), duplicate (`Ctrl+D`), upper/lower
@@ -367,6 +370,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/languages.js` | File extension → language |
 | `src/outline.js` | Headings and code symbols for the side panel |
 | `src/print.js` | Print, PDF and HTML export |
+| `src-tauri/src/jxl.rs` | JPEG XL pictures, decoded for the page (the `fpimg` address) |
 | `src/frontmatter.js` | Properties at the top of a Markdown file |
 | `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |

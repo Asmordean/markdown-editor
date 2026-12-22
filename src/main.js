@@ -2573,7 +2573,7 @@ $('pane-b-close').addEventListener('click', closeSplit);
 
 // ---------------------------------------------------------------- images: paste and drop
 
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|jxl)$/i;
 const isImagePath = (p) => IMAGE_EXT.test(p);
 
 function assetsDir(tab) {
@@ -2699,7 +2699,7 @@ async function pasteAsImage(clip) {
   if (!pic) { // Windows: the web view reads the picture
     try {
       for (const item of await navigator.clipboard.read()) {
-        const type = item.types.find((t) => /^image\/(png|jpeg|gif|webp|bmp|avif|svg\+xml)$/.test(t));
+        const type = item.types.find((t) => /^image\/(png|jpeg|gif|webp|bmp|avif|jxl|svg\+xml)$/.test(t));
         if (type) { pic = { ext: pictureExt(type), data: await base64Of(await item.getType(type)) }; break; }
       }
     } catch { /* below */ }

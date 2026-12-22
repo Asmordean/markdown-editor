@@ -24,6 +24,8 @@ trash = "5"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
+jxl-oxide = { version = "0.12", default-features = false, features = ["rayon", "moxcms"] }
+png = "0.18"
 russh = { version = "0.66", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 tokio = { version = "1", features = ["io-util", "time"] }
 russh-sftp = "4"

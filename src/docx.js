@@ -5,7 +5,6 @@ import {
   Document, Packer, Paragraph, TextRun, HeadingLevel, ExternalHyperlink, Table, TableRow, TableCell,
   WidthType, BorderStyle, ImageRun, FootnoteReferenceRun, AlignmentType, LevelFormat, ShadingType
 } from 'docx';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import * as P from './platform.js';
 import { findPicture, waitReason } from './livepreview.js';
 import { ALERT_COLOURS } from './extended.js';
@@ -28,14 +27,16 @@ async function imageData(src, path) {
     if (P.isTauri && !inNote && (!file || waitReason(src, dir, path))) return null;
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = file && P.isTauri ? convertFileSrc(file) : src;
+    img.src = file && P.isTauri ? P.pictureUrl(file) : src;
     await img.decode();
     const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
     const shrink = Math.min(1, 2400 / Math.max(w, h)); // sharp enough for a page
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * shrink)); c.height = Math.max(1, Math.round(h * shrink));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const jpg = /\.jpe?g$/i.test(file || src);
+    const jpg = /\.(jpe?g|jxl)$/i.test(file || src); // JPEG XL goes in as JPEG: Word can't show it
+    const g = c.getContext('2d');
+    if (jpg) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } // JPEG has no transparency
+    g.drawImage(img, 0, 0, c.width, c.height);
     const b64 = c.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.92).split(',')[1];
     return { data: Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), type: jpg ? 'jpg' : 'png', ...fit(w, h) };
   } catch { return null; }

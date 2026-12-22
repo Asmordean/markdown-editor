@@ -1,3 +1,4 @@
+mod jxl;
 mod pdf;
 mod backup;
 mod secure;
@@ -962,7 +963,7 @@ fn set_picture_paste(on: bool) {
 }
 
 /// The picture types ForgePad's notes can show (main.js IMAGE_EXT).
-const PICTURE_TYPES: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+const PICTURE_TYPES: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif", "jxl"];
 
 /// Whether a file name or address ends in one of PICTURE_TYPES, ignoring ?query and #part.
 fn is_picture_name(name: &str) -> bool {
@@ -1211,6 +1212,11 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // JPEG XL pictures, decoded here for webviews that can't (see jxl.rs).
+        .register_asynchronous_uri_scheme_protocol("fpimg", |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || responder.respond(jxl::serve(&app, &req)));
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
@@ -1282,7 +1288,7 @@ mod tests {
     use super::*;
     #[test]
     fn picture_clipboard_text() {
-        assert!(is_picture_name("a/b/Cat.PNG") && is_picture_name("x.avif?w=200#top") && !is_picture_name(".png"));
+        assert!(is_picture_name("a/b/Cat.PNG") && is_picture_name("x.avif?w=200#top") && is_picture_name("c:\\p\\x.JXL") && !is_picture_name(".png"));
         assert!(!is_picture_name("notes.md") && !is_picture_name("https://example.com/png") && !is_picture_name("x.tiff"));
         assert_eq!(picture_url(" https://e.com/i/cat.webp?s=1 \n"), Some("https://e.com/i/cat.webp?s=1".into()));
         assert_eq!(picture_url("https://e.com/page"), None);
