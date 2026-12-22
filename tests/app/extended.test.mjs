@@ -123,7 +123,7 @@ try {
   writeFileSync(cv, JSON.stringify({ nodes: [{ id: 'a', type: 'text', x: 0, y: 0, width: 300, height: 200, text: '> [!TIP]\n> Try ==this== not ~that~' }], edges: [] }));
   await ev(`void window.forgePad.openPaths([arguments[0]])`, cv);
   const card = await until(() => ev(`const b=document.querySelector('[data-id=a] .cv-body');return b&&b.querySelector('.alert-title')&&{title:b.querySelector('.alert-title').textContent,mark:b.querySelector('mark')?.textContent,s:b.querySelector('s')?.textContent}`), 'card');
-  ok('canvas cards', same(card, { title: 'Tip', mark: 'this', s: 'that' }), card);
+  ok('canvas cards', card.title === 'Tip' && card.mark === 'this' && card.s === 'that', card);
 } catch (e) { fails++; console.log('FAIL', e.message); }
 finally { if (sid) await call('DELETE', `/session/${sid}`).catch(() => {}); const gone = new Promise((r) => drv.once('exit', r)); drv.kill(); await gone; }
 process.exit(fails ? 1 : 0);
