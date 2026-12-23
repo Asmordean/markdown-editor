@@ -8,6 +8,7 @@
 // small block at the line's end. A block widget (a table, a diagram) inside the selection is
 // covered whole.
 import { BlockType, Direction, EditorView, RectangleMarker, layer } from '@codemirror/view';
+import { blockFills } from './column.js';
 
 /** Where the layer's markers are measured from, as CodeMirror's own layers do it. */
 function base(view) {
@@ -98,7 +99,10 @@ function markers(view) {
           pos = block.to + 1;
           continue;
         }
-        const ln = doc.lineAt(pos), a = Math.max(from, ln.from), e = Math.min(to, ln.to);
+        const ln = doc.lineAt(pos);
+        // A block selection fills its whole rectangle itself (column.js).
+        if (blockFills(view, ln.number, block)) { pos = ln.to + 1; continue; }
+        const a = Math.max(from, ln.from), e = Math.min(to, ln.to);
         const el = view.domAtPos(ln.from).node;
         const line = (el.nodeType === 1 ? el : el.parentElement)?.closest('.cm-line');
         if (line && view.contentDOM.contains(line)) {

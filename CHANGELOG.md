@@ -10,10 +10,25 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   be pasted or dropped into a note like other pictures. ForgePad decodes them itself, so they look
   the same on Windows and Linux whatever the system's web view supports. HTML exports get a JPEG
   copy in a folder beside the page (`note_files/cat.jpg`), and Word exports put them in as JPEG.
+- **Drag a block selection to move it**: press inside the block and drag. Spaces fill the place it
+  leaves. On blank space it takes that space, and on text the text moves right to make room. Ctrl
+  copies it instead, and Escape cancels.
+
+### Changed
+
+- **Block selections go exactly where the mouse goes**, past the ends of lines too. The empty part is
+  copied as spaces, and the whole block is filled in. In block selection mode, a click past the end of
+  a line puts the caret there.
+- **A copied block pastes as a block** where the caret is, one row on each line from there down. Short
+  lines are padded and lines are added at the end of the file if needed. In block selection mode any
+  text of several lines pastes this way.
 
 ### Fixed
 
 - PDFs exported on Windows no longer have dark margins, whatever the theme.
+- Block selections on lines with tabs cover the columns you see.
+- Copy and Cut in the Edit menu and toolbar take the whole block, not only one of its lines.
+- Backspace and Delete on a block no longer take a character from lines that end before it.
 
 ## 1.5.4 (2026-12-21)
 

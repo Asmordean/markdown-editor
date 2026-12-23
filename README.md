@@ -99,6 +99,9 @@ editors I use into a single application without going too far overboard.
   plain drags and Shift+arrows make rectangular selections. The block gets a dashed border
   with eight handles; drag an edge or corner to grow or shrink it in that direction.
   `BLOCK` shows in the status bar while the mode is on.
+- Blocks can reach past the ends of lines; the empty part counts as spaces. Drag from inside a block to
+  move it (Ctrl copies it): spaces fill the place it leaves. A copied block pastes as a block, one row on
+  each line from the caret down.
 - Typing or pasting into a block lines the text up in the block's column: lines that are
   too short are padded with spaces first, as in Kate.
 - **Overwrite mode**: the Insert key (or the INS/OVR button in the status bar) switches

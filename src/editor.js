@@ -17,7 +17,7 @@ import { livePreview } from './livepreview.js';
 import { formatBar } from './formatbar.js';
 import { writingModes } from './focus.js';
 import { spellcheck } from './spell.js';
-import { columnKeys, overwriteKeys, columnClick, blockSelectionSupport, isBlockMode } from './column.js';
+import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBlockMode } from './column.js';
 import { showMinimap } from './minimap.js';
 import { rowSelection } from './selection.js';
 
@@ -44,7 +44,7 @@ export function minimap(on) {
 // While any text is selected, the current-line tint is switched off so every selected
 // line looks the same (the tint stacked on the selection made one line darker).
 const selectionClass = EditorView.editorAttributes.of((view) =>
-  view.state.selection.ranges.some((r) => !r.empty) ? { class: 'cm-hasSelection' } : null);
+  view.state.selection.ranges.some((r) => !r.empty) || blockHasWidth(view.state) ? { class: 'cm-hasSelection' } : null);
 
 const chrome = EditorView.theme({
   '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
@@ -169,7 +169,7 @@ export function createState(opts) {
       syntaxHighlighting(highlight),
       bracketMatching(),
       closeBrackets(),
-      rectangularSelection({ eventFilter: (e) => e.altKey || isBlockMode() }),
+      rectangularSelection({ eventFilter: (e) => e.button === 0 && (e.altKey || isBlockMode()) }),
       crosshairCursor(),
       blockSelectionSupport,
       dragGhost,
@@ -184,7 +184,6 @@ export function createState(opts) {
       spellConf.of(spellcheck(opts.spell, opts.langId)),
       diffConf.of([]),
       readOnlyConf.of(opts.readOnly ? [EditorState.readOnly.of(true)] : []),
-      columnClick,
       ...(opts.extensions || []),
       keymap.of([
         ...columnKeys,

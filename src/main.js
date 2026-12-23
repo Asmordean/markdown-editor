@@ -26,7 +26,7 @@ import * as O from './origins.js';
 import { findUpdate } from './updater.js';
 import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, wireBackupSettings } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
-import { openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
+import { blockColumn, copyBlock, deleteBlock, pasteBlock, openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
@@ -599,6 +599,7 @@ async function clip(kind) {
   const r = view.state.selection.main;
   if (kind === 'paste' || kind === 'pastePlain') {
     try {
+      if (!cellView(view) && pasteBlock(view, await navigator.clipboard.readText())) return;
       if (kind === 'paste' && !cellView(view)) {
         // Edit › Paste: web pages and documents as Markdown, as Ctrl+V does.
         const html = await navigator.clipboard.read().then(async (items) => {
@@ -623,9 +624,11 @@ async function clip(kind) {
     } catch { document.execCommand('paste'); }
     return;
   }
-  const text = view.state.sliceDoc(r.from, r.to);
+  const block = cellView(view) ? null : copyBlock(view);
+  const text = block ?? view.state.sliceDoc(r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
+  if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
   if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to } });
 }
 
@@ -1051,7 +1054,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }
@@ -1347,7 +1350,7 @@ function updateStatus() {
   const head = s.selection.main.head;
   const line = s.doc.lineAt(head);
   const sel = s.selection.main.to - s.selection.main.from;
-  $('st-pos').textContent = `Ln ${line.number}, Col ${head - line.from + 1}` + (sel ? ` (${sel} selected)` : '');
+  $('st-pos').textContent = `Ln ${line.number}, Col ${blockColumn(view.state) ?? head - line.from + 1}` + (sel ? ` (${sel} selected)` : '');
   $('st-lines').textContent = s.doc.lines + ' lines';
   updateWords(s);
   const kept = tabs.filter((t) => t.dirty).length;
