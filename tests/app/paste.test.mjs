@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { bin, dir as S, port } from './env.mjs';
@@ -54,6 +54,35 @@ try {
   await paste('<p><a href="/wiki/Markdown">Markdown</a>, <a href="page.html">page</a>, <a href="#top">top</a>, <b>and</b> <a href="https://example.org/x">full</a></p>', 'Markdown, page, top, and full', 'end'); await settled();
   a = await added(); ok('only full addresses stay links; partial ones keep their text', a.includes('Markdown, page, top,') && !/\]\((\/wiki|page\.html|#top)/.test(a) && a.includes('[full](https://example.org/x)'), a);
   await reset();
+  // A page copied in a real browser: the page's address is on the clipboard too, as Firefox and Chromium each write it.
+  const gtk = (code, ...args) => ['python3', ['-c', `import gi, sys\ngi.require_version('Gtk', '3.0')\nfrom gi.repository import Gtk, Gdk\n${code}`, ...args]];
+  if (spawnSync(...gtk('')).status === 0) {
+    const html = '<p><a href="/wiki/Markdown">Markdown</a>, <a href="page.html">page</a>, <a href="#top">top</a>, <a href="javascript:alert(1)">bad</a>, <a href="https://example.org/x">full</a></p>';
+    for (const [name, type, enc] of [['Firefox', 'text/x-moz-url-priv', 'utf-16-le'], ['Chromium', 'chromium/x-source-url', 'utf-8']]) {
+      for (const [address, want] of [['https://e.example/wiki/Main', '[Markdown](https://e.example/wiki/Markdown), [page](https://e.example/wiki/page.html), [top](https://e.example/wiki/Main#top), bad, [full](https://example.org/x)'], ['file:///home/me/page.html', 'Markdown, page, top, bad, [full](https://example.org/x)']]) {
+        const owner = spawn(...gtk(`html, kind, url = sys.argv[1], sys.argv[2], sys.argv[3].encode(sys.argv[4])
+w = Gtk.Invisible()
+def give(w, sel, info, time):
+    if info == 1: sel.set(Gdk.Atom.intern('text/html', False), 8, html.encode())
+    elif info == 2: sel.set(Gdk.Atom.intern(kind, False), 8, url)
+    else: sel.set_text('Markdown, page, top, bad, full', -1)
+w.connect('selection-get', give)
+a = Gdk.SELECTION_CLIPBOARD
+Gtk.selection_owner_set(w, a, 0)
+for t, i in (('text/html', 1), (kind, 2), ('UTF8_STRING', 3)): Gtk.selection_add_target(w, a, Gdk.Atom.intern(t, False), i)
+print('ready', flush=True)
+Gtk.main()`, html, type, address, enc), { stdio: ['ignore', 'pipe', 'inherit'] });
+        await new Promise((r) => { owner.stdout.once('data', r); owner.once('exit', r); });
+        await new Promise((r) => setTimeout(r, 200));
+        await ev(`const v=window.forgePad.view;v.focus();v.dispatch({selection:{anchor:v.state.doc.length}})`);
+        await call('POST', `/session/${sid}/actions`, { actions: [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'v' }, { type: 'keyUp', value: 'v' }, { type: 'keyUp', value: '\uE009' }] }] });
+        await until(async () => (await added()) !== '', 'pasted', 4000).catch(() => {}); await settled();
+        a = await added();
+        ok(`${name}: partial links ${address.startsWith('https') ? 'get the page’s address' : 'from a page on this computer stay text'}`, a.trim() === want, a);
+        owner.kill(); await reset();
+      }
+    }
+  } else console.log('(no python3 with GTK: the browser clipboard checks were left out)');
   ok('nothing was written to disk without saving', readFileSync(f, 'utf8') === T0);
 } catch (e) { fails++; console.log('FAIL', e.message); }
 finally { if (sid) await call('DELETE', `/session/${sid}`).catch(() => {}); const gone = new Promise((r) => drv.once('exit', r)); drv.kill(); await gone; }

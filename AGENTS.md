@@ -96,20 +96,15 @@ Only when the maintainer asks.
 
 Planned work that isn't started. Don't begin an item until the maintainer says so; remove it when done.
 
-- **Full addresses for pasted links.** Web pages copied on Windows carry the page's address on the
-  clipboard (`SourceURL` in the HTML format). Use it to turn partial links like `/wiki/Markdown`
-  into full ones instead of plain text.
 - **Markdown extensions ForgePad doesn't support.** Left until someone asks: heading IDs
   (`## Title {#id}`), definition lists, emoji codes (`:smile:`), sub/superscript (`H~2~O`, `x^2^`) and
   `[[toc]]`. Inline footnotes (`^[text]`) print but show as typed in Rendered mode, as do HTML
   comments and `<details>` with blank lines inside.
-- **Word export: code in lists.** A code block inside a list item starts at the left margin instead
-  of lining up under its step. In `blocks()` in `src/docx.js`, the `fence` case doesn't look at `lists`.
-- **Word export: web pictures.** They come out as `[image: …]` even when the note allows them,
-  because the page can't read their bytes (`imageData` in `src/docx.js`). They'd have to be downloaded
-  another way, and only when the note's answer allows web pictures.
 - **Word export: real equations.** Math goes in as its TeX source, but Word has its own equation
   format (OMML). KaTeX already gives MathML, which could be converted.
+- **A toolbar people can arrange** (possibly for 1.6). As in Kate's Configure Toolbars: choose which
+  buttons are shown and their order, the size of the icons, and where the toolbar sits (top, bottom,
+  left or right). Today the buttons are fixed in `index.html`, each with a `data-cmd` naming its command.
 - **A more comprehensive help section.** On hold until the basic features settle, so the help
   doesn't have to be rewritten as they change. Today there is only the Help panel in some dialogs, a
   list of shortcuts, and the README. Cover paste formatting, Tab in lists and the table toolbar too.

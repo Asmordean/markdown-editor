@@ -1,4 +1,5 @@
 mod jxl;
+mod web;
 mod pdf;
 mod backup;
 mod secure;
@@ -1101,6 +1102,85 @@ fn clipboard_picture(_read: bool) -> Option<PictureClip> {
     None
 }
 
+/// The page's address in the header of Windows' "HTML Format": lines of Name:value before the HTML.
+#[cfg(any(windows, test))]
+fn source_url(html_format: &[u8]) -> Option<String> {
+    let head = html_format.split(|&b| b == b'<').next()?;
+    let head = String::from_utf8_lossy(head);
+    let url = head.lines().find_map(|l| l.trim().strip_prefix("SourceURL:"))?;
+    web_address(url)
+}
+
+/// `text` when it's a web address, which is the only kind partial links are completed from.
+fn web_address(text: &str) -> Option<String> {
+    let t = text.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+    let url = tauri::Url::parse(t).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| t.to_string())
+}
+
+/// The web page the clipboard's HTML was copied from.
+#[derive(serde::Serialize)]
+struct ClipPage {
+    url: String,
+    /// The HTML as the browser wrote it. Only on Linux, where WebKitGTK takes the partial links out
+    /// of what it gives the page.
+    html: Option<String>,
+}
+
+/// Text from the clipboard: UTF-8, or UTF-16 where it starts with that mark (older Firefox).
+#[cfg(any(target_os = "linux", test))]
+fn clip_text(b: &[u8]) -> String {
+    match b.strip_prefix(b"\xff\xfe") {
+        Some(wide) => String::from_utf16_lossy(&wide.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+        None => String::from_utf8_lossy(b).into_owned(),
+    }
+}
+
+/// The web page the clipboard's HTML was copied from, when the browser gives its address:
+/// Windows has a place for it, and on Linux Firefox and Chromium each add their own type.
+#[tauri::command]
+fn clipboard_source() -> Option<ClipPage> {
+    #[cfg(target_os = "linux")]
+    {
+        let cb = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        let read = |name: &str| cb.wait_for_contents(&gtk::gdk::Atom::intern(name)).map(|d| d.data());
+        let address = match read("chromium/x-source-url") {
+            Some(b) => clip_text(&b),
+            // Firefox writes it as UTF-16, without a mark.
+            None => clip_text(&[b"\xff\xfe", read("text/x-moz-url-priv")?.as_slice()].concat()),
+        };
+        Some(ClipPage { url: web_address(&address)?, html: read("text/html").map(|b| clip_text(&b)) })
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+        // SAFETY: the clipboard is opened and closed here, and the handle read from it is used
+        // before CloseClipboard.
+        unsafe {
+            OpenClipboard(None).ok()?;
+            let found = (|| {
+                let format = RegisterClipboardFormatW(windows_core::w!("HTML Format"));
+                let g = HGLOBAL(GetClipboardData(format).ok()?.0);
+                let p = GlobalLock(g) as *const u8;
+                if p.is_null() {
+                    return None;
+                }
+                // The address is in the first lines; the page itself can be long.
+                let url = source_url(std::slice::from_raw_parts(p, GlobalSize(g).min(64 * 1024)));
+                let _ = GlobalUnlock(g);
+                url
+            })();
+            let _ = CloseClipboard();
+            found.map(|url| ClipPage { url, html: None })
+        }
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None
+}
+
 /// Adds "Paste as image" under Paste in the right-click menu, when a Markdown note is being edited
 /// and the clipboard holds a picture, a picture file or a picture's web address. Choosing it sends
 /// what the clipboard holds to the page ("paste-as-image"), which puts it in the note.
@@ -1230,6 +1310,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            web::fetch_picture,
+            clipboard_source,
             read_text,
             read_notes,
             write_text,
@@ -1288,6 +1370,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn clipboard_html_source() {
+        let clip = b"Version:0.9\r\nStartHTML:00000200\r\nEndHTML:00000300\r\nSourceURL:https://en.wikipedia.org/wiki/Main_Page\r\n<html><body>SourceURL:https://evil.example/</body></html>\0";
+        assert_eq!(source_url(clip).as_deref(), Some("https://en.wikipedia.org/wiki/Main_Page"));
+        assert_eq!(source_url(b"Version:0.9\r\nStartHTML:1\r\n<html>\r\nSourceURL:https://evil.example/"), None);
+        assert_eq!(source_url(b"Version:0.9\r\nSourceURL:file:///C:/page.html\r\n<html>"), None);
+        assert_eq!(source_url(b"Version:0.9\r\nSourceURL:about:blank\r\n<html>"), None);
+        assert_eq!(clip_text(b"\xff\xfea\0b\0"), "ab");
+        assert_eq!(clip_text("é".as_bytes()), "é");
+    }
+
     #[test]
     fn picture_clipboard_text() {
         assert!(is_picture_name("a/b/Cat.PNG") && is_picture_name("x.avif?w=200#top") && is_picture_name("c:\\p\\x.JXL") && !is_picture_name(".png"));

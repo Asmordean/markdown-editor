@@ -52,6 +52,20 @@ function code(s) {
 
 // Only full addresses: a pasted page's own links ("/wiki/Markdown", "page.html") would point at files on this computer.
 const usableUrl = (u) => /^(https?:|mailto:|tel:)/i.test(u || '');
+const isPartial = (u) => !!u && !/^\s*[a-z][\w+.-]*:/i.test(u);
+/** A page's partial link made full with the page's own address, when that's known. */
+function fullUrl(u, base) {
+  if (!base || !isPartial(u)) return u || '';
+  try { return new URL(u, base).href; } catch { return u; }
+}
+/**
+ * True when the clipboard's HTML has links or pictures whose addresses need the page's to be of use.
+ * A link with no address counts: WebKitGTK takes partial ones out.
+ */
+export function hasPartialLinks(html) {
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  return [...body.querySelectorAll('a, img')].some((e) => { const u = e.getAttribute(e.nodeName === 'A' ? 'href' : 'src'); return u === null || isPartial(u); });
+}
 
 // ---------------------------------------------------------------- inline
 
@@ -64,14 +78,14 @@ function inline(node, ctx, inCode = false) {
     const tag = n.nodeName;
     if (tag === 'BR') { out += '\\\n'; continue; }
     if (tag === 'IMG') {
-      const src = n.getAttribute('src') || '';
+      const src = fullUrl(n.getAttribute('src'), ctx.base);
       if (/^https?:/i.test(src)) { ctx.rich = true; out += `![${escape(n.getAttribute('alt') || '')}](${src.replace(/[()\s]/g, encodeURIComponent)})`; }
       continue;
     }
     if (inCode) { out += inline(n, ctx, true); continue; }
     if (tag === 'CODE' || tag === 'KBD' || tag === 'SAMP' || tag === 'TT') { const c = code(n.textContent); if (c.trim()) ctx.rich = true; out += c; continue; }
     if (tag === 'A') {
-      const href = n.getAttribute('href') || '', text = inline(n, ctx);
+      const href = fullUrl(n.getAttribute('href'), ctx.base), text = inline(n, ctx);
       if (!text.trim()) continue;
       if (!usableUrl(href)) { out += text; continue; }
       ctx.rich = true;
@@ -274,13 +288,16 @@ function looksLikeCode(body) {
   return pre || !!body.querySelector('pre');
 }
 
-/** Markdown for the clipboard's HTML, or null when the plain text is the better paste. */
-export function htmlToMarkdown(html) {
+/**
+ * Markdown for the clipboard's HTML, or null when the plain text is the better paste. `base` is the
+ * address of the page it was copied from, if known.
+ */
+export function htmlToMarkdown(html, base = null) {
   if (!html || !/<[a-z]/i.test(html)) return null;
   const body = new DOMParser().parseFromString(html, 'text/html').body;
   if (!body || looksLikeCode(body)) return null;
   clean(body);
-  const ctx = { rich: false };
+  const ctx = { rich: false, base };
   const md = blocks(body, ctx).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
   return ctx.rich && md ? md : null;
 }

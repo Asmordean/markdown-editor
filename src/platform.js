@@ -107,6 +107,10 @@ export async function listVersions(dir, stem, original) {
 export function pictureUrl(file) {
   return convertFileSrc(file, /\.jxl$/i.test(file) ? 'fpimg' : 'asset');
 }
+/** A picture from the web as { mime, data } (base64). Only for notes that may show web pictures. */
+export const fetchPicture = (url) => invoke('fetch_picture', { url });
+/** The web page the clipboard's HTML came from, { url, html }, or null. `html` is null where the paste itself has it in full. */
+export const clipboardSource = () => (isTauri ? invoke('clipboard_source').catch(() => null) : Promise.resolve(null));
 /** A file address from pictureUrl(), from either scheme. */
 export const isFileUrl = (url) => /^(https?:\/\/(asset|fpimg)\.localhost\/|(asset|fpimg):)/i.test(url || '');
 

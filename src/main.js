@@ -3,7 +3,7 @@
 import { EditorView } from '@codemirror/view';
 import { EditorSelection, Prec, Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
+import { hasPartialLinks, htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
 import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
@@ -606,7 +606,7 @@ async function clip(kind) {
           const it = items.find((i) => i.types.includes('text/html'));
           return it ? (await it.getType('text/html')).text() : '';
         }).catch(() => '');
-        const md = html && markdownPaste(view, html);
+        const md = html && await completePaste(view, html);
         if (md) { insertPasted(view, md, true); return; }
       }
       const text = await navigator.clipboard.readText();
@@ -2601,12 +2601,18 @@ function insertLinks(v, links) {
 
 // ---------------------------------------------------------------- paste web pages and documents as Markdown
 
-/** Markdown for pasted HTML in a Markdown note, or null when the plain text should go in as it is. */
-function markdownPaste(v, html) {
+/** Whether pasted HTML becomes Markdown where the caret is. */
+function takesMarkdown(v) {
   const tab = tabOfView(v);
-  if (!tab || !L.isMarkdown(tab.lang) || settings.pasteMarkdown === false) return null;
-  if (v.state.selection.ranges.length > 1 || inCodeAt(syntaxTree(v.state), v.state.selection.main.from)) return null;
-  return htmlToMarkdown(html);
+  return !!tab && L.isMarkdown(tab.lang) && settings.pasteMarkdown !== false
+    && v.state.selection.ranges.length === 1 && !inCodeAt(syntaxTree(v.state), v.state.selection.main.from);
+}
+/** Markdown for pasted HTML in a Markdown note, or null when the plain text should go in as it is. */
+const markdownPaste = (v, html, base) => (takesMarkdown(v) ? htmlToMarkdown(html, base) : null);
+/** markdownPaste with the page's partial links made full, when the clipboard says which page it was. */
+async function completePaste(v, html) {
+  const page = hasPartialLinks(html) ? await P.clipboardSource() : null;
+  return page ? markdownPaste(v, page.html || html, page.url) : markdownPaste(v, html);
 }
 /** Puts pasted text in place of the selection. A heading, list or table pasted into the middle of a line gets lines of its own. */
 function insertPasted(v, text, markdown = false) {
@@ -2626,6 +2632,13 @@ const htmlPaste = Prec.high(EditorView.domEventHandlers({
     if (!html) return false;
     if (text && pasteLink(v, text)) { e.preventDefault(); return true; }
     const md = markdownPaste(v, html);
+    // Links such as "/wiki/Markdown" need the page's address, which only the Rust side can read. They can
+    // be all the formatting there is, so this comes before deciding on plain text.
+    if (text.trim() && takesMarkdown(v) && hasPartialLinks(html)) {
+      e.preventDefault();
+      completePaste(v, html).then((full) => insertPasted(v, full || text.replace(/\r\n?/g, '\n'), !!full));
+      return true;
+    }
     if (md) { e.preventDefault(); insertPasted(v, md, true); return true; }
     // Not converted, but text with a picture of itself (Word, Excel): the text, not the picture.
     const pictured = [...(e.clipboardData?.items || [])].some((i) => i.kind === 'file' && i.type.startsWith('image/'));

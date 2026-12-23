@@ -4,6 +4,18 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Pictures from the web in Word exports**, when the note shows its web pictures. ForgePad downloads
+  them for the export. Otherwise their description goes in, as before.
+- **Links pasted from web pages are complete**: a link such as `/wiki/Markdown` gets the address of the
+  page it was copied from. Works when the browser puts that address on the clipboard.
+
+### Fixed
+
+- Word exports: code inside a list item or a quote lines up with the text around it, and a list item
+  that starts with code keeps its number or bullet.
+
 ## 1.5.5 (2026-12-23)
 
 ### Added

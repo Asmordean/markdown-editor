@@ -16,30 +16,53 @@ const MONO = 'Consolas';
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
 
 /**
- * Picture bytes and size for an address in the note at `path` (local files the note may show).
+ * Picture bytes and size for an address in the note at `path`, when the note may show it.
  * It's drawn and read back: the app's content policy doesn't let a page read files itself, and
  * Word doesn't take every format (SVG, WebP).
  */
 async function imageData(src, path) {
-  if (/^(https?:)?\/\//i.test(src)) return null; // the app can't fetch from the internet
   try {
+    if (/^(https?:)?\/\//i.test(src)) return await webImage(src, path);
     const dir = path && P.dirName(path), file = await findPicture(src, dir), inNote = /^data:/i.test(src);
     if (P.isTauri && !inNote && (!file || waitReason(src, dir, path))) return null;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = file && P.isTauri ? P.pictureUrl(file) : src;
-    await img.decode();
-    const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
-    const shrink = Math.min(1, 2400 / Math.max(w, h)); // sharp enough for a page
-    const c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * shrink)); c.height = Math.max(1, Math.round(h * shrink));
-    const jpg = /\.(jpe?g|jxl)$/i.test(file || src); // JPEG XL goes in as JPEG: Word can't show it
-    const g = c.getContext('2d');
-    if (jpg) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } // JPEG has no transparency
-    g.drawImage(img, 0, 0, c.width, c.height);
-    const b64 = c.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.92).split(',')[1];
-    return { data: Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), type: jpg ? 'jpg' : 'png', ...fit(w, h) };
+    // JPEG XL goes in as JPEG: Word can't show it.
+    return await drawn(file && P.isTauri ? P.pictureUrl(file) : src, /\.(jpe?g|jxl)$/i.test(file || src));
   } catch { return null; }
+}
+
+// Web pictures already asked for in this export, and the sites that didn't answer: a note with many
+// pictures from a site that's down shouldn't wait for each of them.
+let webDone = new Map(), webDown = new Set();
+
+/** A picture from the web, downloaded by ForgePad, when the note may show those. */
+async function webImage(src, path) {
+  if (!P.isTauri || waitReason(src, path && P.dirName(path), path)) return null;
+  const url = new URL(src, 'https://x/').href, { host } = new URL(url);
+  if (!webDone.has(url)) {
+    if (webDown.has(host)) return null;
+    webDone.set(url, await P.fetchPicture(url).then(
+      ({ mime, data }) => drawn(`data:${mime};base64,${data}`, mime === 'image/jpeg'),
+      (e) => { if (/error sending request|timed out/i.test(String(e))) webDown.add(host); return null; }
+    ).catch(() => null));
+  }
+  return webDone.get(url);
+}
+
+/** The picture at an address the page can read, as JPEG or PNG. */
+async function drawn(address, jpg) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = address;
+  await img.decode();
+  const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
+  const shrink = Math.min(1, 2400 / Math.max(w, h)); // sharp enough for a page
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * shrink)); c.height = Math.max(1, Math.round(h * shrink));
+  const g = c.getContext('2d');
+  if (jpg) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } // JPEG has no transparency
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const b64 = c.toDataURL(jpg ? 'image/jpeg' : 'image/png', 0.92).split(',')[1];
+  return { data: Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)), type: jpg ? 'jpg' : 'png', ...fit(w, h) };
 }
 
 /** Scales to at most 6 inches wide (576 px at 96 dpi). */
@@ -277,6 +300,8 @@ async function blocks(tokens, path, starts = [], notes = {}) {
   let quote = 0;
   let box = null; // the colour of the "> [!NOTE]" box around the text
   let pendingCheck = null;
+  // Where the text of the quote or list item around a block starts.
+  const textStart = () => (lists.length ? (quote ? 400 * quote + 200 + 260 * (lists.length - 1) + 360 : 720 * lists.length) : 400 * quote);
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     switch (t.type) {
@@ -334,16 +359,22 @@ async function blocks(tokens, path, starts = [], notes = {}) {
           } catch { /* fall through: show the source */ }
         }
         const lines = t.content.replace(/\n$/, '').split('\n');
+        const left = textStart() + 120, list = lists.at(-1);
+        // An item that starts with code has no paragraph to carry its number or bullet: the first line does.
+        const level = Math.min(lists.length - 1, 8);
+        let item = list && tokens[i - 1]?.type === 'list_item_open'
+          ? { ...(list.ordered ? { numbering: { reference: list.ref, level } } : { bullet: { level } }), indent: { left, right: 120, hanging: 480 } } : {};
         if (t.type === 'fence') out.push(new Paragraph({
           children: [new TextRun({ text: codeLabel(t.info), size: 16, color: '5B6472' })],
           shading: { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' },
-          spacing: { after: 0, line: 260 }, indent: { left: 120, right: 120 }, keepNext: true
+          spacing: { after: 0, line: 260 }, indent: { left, right: 120 }, keepNext: true, ...item
         }));
+        if (t.type === 'fence') item = {};
         lines.forEach((l, k) => out.push(new Paragraph({
           children: [new TextRun({ text: l || ' ', font: MONO, size: 19 })],
           shading: { type: ShadingType.CLEAR, fill: 'F6F8FA', color: 'auto' },
           spacing: { after: k === lines.length - 1 ? 160 : 0, line: 260 },
-          indent: { left: 120, right: 120 }
+          indent: { left, right: 120 }, ...(k ? {} : item)
         })));
         break;
       }
@@ -390,6 +421,7 @@ async function blocks(tokens, path, starts = [], notes = {}) {
 
 /** A .docx file (as bytes) for a note. */
 export async function markdownToDocx(text, { title = '', path = '' } = {}) {
+  webDone = new Map(); webDown = new Set();
   const { body, starts, notes } = await blocks(markdownTokens(text), path);
   const levels = (start) => Array.from({ length: 9 }, (_, l) => ({
     level: l, start, format: [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][l % 3],
