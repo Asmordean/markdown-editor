@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.5.6 (2026-12-23)
+
 ### Added
 
 - **Pictures from the web in Word exports**, when the note shows its web pictures. ForgePad downloads
