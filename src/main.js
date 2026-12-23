@@ -26,7 +26,7 @@ import * as O from './origins.js';
 import { findUpdate } from './updater.js';
 import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, wireBackupSettings } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
-import { blockColumn, copyBlock, deleteBlock, pasteBlock, openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
+import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock, openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { openPalette } from './palette.js';
@@ -55,6 +55,7 @@ const settings = {
   zoom: 100, vault: null, defaultMode: 'rendered', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
   uiFont: '', editorFont: '', proseFont: '', uiSize: 9.75, lineGap: 6, sideGap: 2.25, recentLimit: 10,
+  newFileType: 'md', newFileExt: '',
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
@@ -273,8 +274,19 @@ function onEditorUpdate(tab, u) {
   }
 }
 
+/** The extension new files get (Preferences › General). */
+function newFileExt() {
+  if (settings.newFileType !== 'custom') return settings.newFileType === 'txt' ? 'txt' : 'md';
+  return String(settings.newFileExt || '').replace(/[\\/:*?"<>|\s]/g, '').replace(/^\.+|\.+$/g, '') || 'txt';
+}
+/** The language that goes with it. An empty canvas is made with File › New canvas instead. */
+function newFileLang() {
+  const lang = L.detect('new.' + newFileExt());
+  return L.isCanvas(lang) ? 'txt' : lang;
+}
+
 async function newTab(opts = {}) {
-  const tab = await makeTab({ lang: 'md', ...opts });
+  const tab = await makeTab({ lang: newFileLang(), ...opts });
   tabs.splice(active + 1, 0, tab);
   activate(active + 1);
   return tab;
@@ -323,6 +335,7 @@ function suggestedName(tab) {
     if (clean) base = clean;
   }
   const hasExt = /\.\w+$/.test(base) && !/^new \d+$/.test(base);
+  if (!hasExt && tab.lang === newFileLang()) return base + '.' + newFileExt();
   return hasExt ? base : base + (tab.lang === 'txt' ? '.txt' : L.isMarkdown(tab.lang) ? '.md' : '');
 }
 
@@ -588,6 +601,22 @@ function setSetting(k, v) {
   if (k === 'side' || k === 'sideTab') refreshSide();
   scheduleSettings();
 }
+
+// Ctrl+mouse wheel zooms, as in a browser. A canvas board has a zoom of its own.
+let wheelZoom = 0;
+document.addEventListener('wheel', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.target.closest?.('.cv')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.target.closest?.('.modal-wrap')) return;
+  // A wheel's click is one step. A touchpad sends many small movements, which add up to steps.
+  const move = e.deltaY * (e.deltaMode ? 40 : 1);
+  wheelZoom = Math.sign(move) === Math.sign(wheelZoom) ? wheelZoom + move : move;
+  if (Math.abs(wheelZoom) < 30) return;
+  zoom(wheelZoom < 0 ? 10 : -10);
+  wheelZoom = 0;
+}, { passive: false, capture: true });
+$('st-zoom').addEventListener('dblclick', () => zoom(0));
 
 function zoom(d) { setSetting('zoom', d === 0 ? 100 : Math.min(300, Math.max(50, settings.zoom + d))); }
 
@@ -1054,7 +1083,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+mouse wheel', 'Zoom'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }
@@ -1314,12 +1343,14 @@ function refreshChrome() {
   document.querySelector('[data-cmd="view.sidebar"]').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
   document.querySelector('[data-cmd="view.minimap"]').classList.toggle('on', settings.minimap);
   $('st-lang').textContent = L.displayName(t.lang);
-  $('st-mode').textContent = isMd ? (t.mode === 'rendered' ? 'Rendered · editing' : 'Source mode') : L.isCanvas(t.lang) ? (t.mode === 'rendered' ? 'Canvas' : 'Canvas JSON') : 'Source';
   $('st-eol').textContent = t.eol;
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
   updateStatus();
 }
+
+/** The selected text: a block's lines (with the spaces past the ends of lines), or each selection's. */
+const selectedTexts = (s) => blockText(s) ?? s.selection.ranges.filter((r) => !r.empty).map((r) => s.sliceDoc(r.from, r.to));
 
 // Word count for Markdown and plain text (selection too). Counted at most every
 // 300 ms on big files.
@@ -1332,10 +1363,9 @@ function updateWords(s) {
   el.hidden = !prose;
   if (!prose) return;
   const show = () => {
-    const r = s.selection.main;
     const total = wordsN;
-    const sel = r.empty ? 0 : countWords(s.sliceDoc(r.from, r.to));
-    el.textContent = sel ? `${sel.toLocaleString()} of ${total.toLocaleString()} words` : `${total.toLocaleString()} words`;
+    const sel = selectedTexts(s).reduce((n, x) => n + countWords(x), 0);
+    el.textContent = sel ? `${sel.toLocaleString()} of ${total.toLocaleString()} words` : `${total.toLocaleString()} ${total === 1 ? 'word' : 'words'}`;
     const chars = s.doc.length;
     el.title = `${chars.toLocaleString()} characters · about ${Math.max(1, Math.round(total / 230))} min to read`;
   };
@@ -1349,12 +1379,16 @@ function updateStatus() {
   const s = view.state;
   const head = s.selection.main.head;
   const line = s.doc.lineAt(head);
-  const sel = s.selection.main.to - s.selection.main.from;
-  $('st-pos').textContent = `Ln ${line.number}, Col ${blockColumn(view.state) ?? head - line.from + 1}` + (sel ? ` (${sel} selected)` : '');
-  $('st-lines').textContent = s.doc.lines + ' lines';
+  $('st-pos').textContent = `Ln ${line.number}, Col ${blockColumn(s) ?? head - line.from + 1}`;
+  const block = blockText(s), el = $('st-sel');
+  const chars = block ? block.reduce((n, x) => n + x.length, 0) : s.selection.ranges.reduce((n, r) => n + r.to - r.from, 0);
+  el.textContent = block ? `(Selected: ${block.length}:${blockWidth(s)}:${chars})` : chars ? `(Selected: ${chars})` : '';
+  el.title = block ? 'Lines : columns : characters selected' : 'Characters selected';
+  $('st-lines').textContent = s.doc.lines + (s.doc.lines === 1 ? ' line' : ' lines');
   updateWords(s);
   const kept = tabs.filter((t) => t.dirty).length;
-  $('st-session').textContent = kept ? `${kept} unsaved kept between sessions` : '';
+  $('st-session').textContent = kept ? `${kept} unsaved` : '';
+  $('st-session').title = kept ? 'Unsaved text is kept between sessions' : '';
 }
 
 // ---------------------------------------------------------------- outline
@@ -2063,7 +2097,7 @@ async function restoreSession() {
     }
   }
   const files = await P.startupFiles();
-  if (!tabs.length && !files.length) tabs.push(await makeTab({ lang: 'md' }));
+  if (!tabs.length && !files.length) tabs.push(await makeTab({ lang: newFileLang() }));
   if (tabs.length) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
   if (files.length) await openPaths(files);
   refreshSide();
@@ -2459,7 +2493,7 @@ onOverwriteChange((on) => {
 });
 
 onBlockModeChange((on) => {
-  $('st-block').hidden = !on;
+  $('st-block').classList.toggle('on', on);
   $('tb-block').classList.toggle('on', on);
   appEl.classList.toggle('block-mode', on);
   flash(on ? 'Block selection mode on: drag or Shift+arrows select a block (Ctrl+Shift+B to turn off)' : 'Block selection mode off');
@@ -2490,6 +2524,7 @@ function replaceDoc(tab, text) {
 function flash(msg) {
   const el = $('st-session');
   el.textContent = msg;
+  el.title = msg;
   el.classList.add('flash');
   clearTimeout(flash.t);
   flash.t = setTimeout(() => { el.classList.remove('flash'); updateStatus(); }, 5000);
@@ -2870,4 +2905,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint };
+window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint, suggestedName: () => suggestedName(cur()) };

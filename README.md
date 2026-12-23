@@ -71,10 +71,11 @@ editors I use into a single application without going too far overboard.
   the Vault title to move them to the top level. Files dropped from your file manager onto
   the Vault panel are copied into that folder (and remember where they came from).
 - **Preferences** (`Ctrl+,`), laid out like KDE's settings windows: a search box and the
-  categories (Appearance with its Theme page, Markdown, Pictures, Templates, Writing, Printing,
+  categories (General, Appearance with its Theme page, Markdown, Pictures, Templates, Writing, Printing,
   Vault with a Remote Vault tab, Updates) on the left, the page on the right, and
   OK / Apply / Cancel. Changes wait for Apply or OK. Interface font and size, line spacing and
-  left panel spacing in points, recent file limit, Markdown text font, size and maximum width,
+  left panel spacing in points, default type for new files (Markdown, plain text or any extension),
+  recent file limit, Markdown text font, size and maximum width,
   default display mode (Rendered or Source), automatic spell check and dictionary, paper size,
   margins and text size for printing, vault folder and version history.
 - **Recent files** and **Open files** lists under the File menu.
@@ -101,7 +102,8 @@ editors I use into a single application without going too far overboard.
   `BLOCK` shows in the status bar while the mode is on.
 - Blocks can reach past the ends of lines; the empty part counts as spaces. Drag from inside a block to
   move it (Ctrl copies it): spaces fill the place it leaves. A copied block pastes as a block, one row on
-  each line from the caret down.
+  each line from the caret down. A line that word wrap breaks counts as one line: the block covers the
+  columns it would have without wrapping.
 - Typing or pasting into a block lines the text up in the block's column: lines that are
   too short are padded with spaces first, as in Kate.
 - **Overwrite mode**: the Insert key (or the INS/OVR button in the status bar) switches
@@ -142,7 +144,8 @@ editors I use into a single application without going too far overboard.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
-  zoom, word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
+  zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
+  word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
 ## Notes: links, tags, templates and daily notes

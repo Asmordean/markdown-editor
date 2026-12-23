@@ -69,6 +69,7 @@ export function chooseVaultFirstRun(defaultVault) {
 
 // Category icons (stroke icons, like the rest of the app).
 const ICONS = {
+  general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   appearance: '<path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/>',
   theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/>',
   markdown: '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 15V9l2.5 3L11 9v6M15.5 9v6M13.5 13l2 2 2-2"/>',
@@ -80,7 +81,7 @@ const ICONS = {
   updates: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'
 };
 
-let lastPage = 'appearance';
+let lastPage = 'general';
 
 /**
  * Preferences, laid out like KDE's settings windows: a search box and the categories on
@@ -100,6 +101,11 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
   const sel = (k, opts) => `<select data-k="${k}">${opts.map(([v, t]) => `<option value="${v}"${(s[k] ?? '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
   const bk = actions.backupHtml?.() || { tools: '', help: '', body: '' };
   const PAGES = [
+    { id: 'general', name: 'General', tabs: [['', sec('General', `
+        <label class="fld"><span>Default text file type</span>${sel('newFileType', [['md', 'Markdown (.md)'], ['txt', 'Plain text (.txt)'], ['custom', 'Custom extension']])}</label>
+        <label class="fld"><span>Custom extension</span><input data-k="newFileExt" value="${esc(s.newFileExt)}" placeholder="log" maxlength="40" spellcheck="false"></label>
+        <p class="hint help" data-about="Default text file type">What File › New starts, and the extension offered when you first save it. A custom extension can be any, such as log, ini or js; ForgePad colours the code of the ones it knows. Notes made in the vault panel are always Markdown unless you type another extension.</p>
+        <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>`)]] },
     { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Size</span>${num('uiSize', { min: 7, max: 18, step: 0.25, unit: 'pt' })}</label>
@@ -110,7 +116,6 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <p class="hint help" data-about="Spacing">Space added between the lines of a note, in Source and Rendered mode.</p>
         <label class="fld"><span>Left panel spacing</span>${num('sideGap', { min: 0, max: 12, step: 0.25, unit: 'pt' })}</label>
         <p class="hint help" data-about="Left panel spacing">Space above and below each line of the Outline and Vault lists.</p>
-        <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
         <label class="chk"><input type="checkbox" data-k="stayRendered"${s.stayRendered !== false ? ' checked' : ''}> Stay rendered while editing</label>
         <p class="hint help">Markdown symbols show only around the caret, tables are edited cell by cell, and selected text gets a formatting toolbar. When off, the whole line you’re on shows its symbols, and clicking a table shows its Markdown.</p>
         <label class="chk"><input type="checkbox" data-k="highlightOnNavigate"${s.highlightOnNavigate !== false ? ' checked' : ''}> Highlight the heading after following a link</label>`)]] },
@@ -171,7 +176,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
   // `page` may name a tab too, as 'vault/1'.
   const [pageId, startTab] = String(page).split('/');
   page = pageId;
-  if (!PAGES.some((p) => p.id === page)) page = 'appearance';
+  if (!PAGES.some((p) => p.id === page)) page = 'general';
   // The help texts move to the help panel when the dialog opens, so their words are kept here.
   const helpWords = new Map();
   for (const p of PAGES) p.tabs.forEach(([, html], i) => {
@@ -269,7 +274,9 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
     dirty();
   };
   const refreshWidth = () => { $('[data-k=rdWidth]').disabled = !!val('rdFill'); };
+  const refreshExt = () => { $('[data-k=newFileExt]').disabled = val('newFileType') !== 'custom'; };
   refreshWidth();
+  refreshExt();
   all('[data-k]').forEach((inp) => {
     const k = inp.dataset.k;
     const ev = inp.type === 'text' || inp.tagName === 'INPUT' && inp.type !== 'checkbox' ? 'input' : 'change';
@@ -282,6 +289,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
       pending.set(k, v);
       dirty();
       if (k === 'rdFill') refreshWidth();
+      if (k === 'newFileType') refreshExt();
     });
   });
   // Theme: picking one shows it straight away; it's kept with Apply / OK, and Cancel puts the old one back.

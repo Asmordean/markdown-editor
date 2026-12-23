@@ -4,6 +4,25 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Ctrl+mouse wheel zooms**, as in a browser. A double-click on the percentage in the status bar goes
+  back to 100%.
+- **Preferences › General**, with the **default text file type**: new files start as, and are saved as,
+  Markdown, plain text or an extension of your own. The recent file limit has moved there.
+
+### Changed
+
+- The status bar shows what's selected as `(Selected: 29)` characters, or for a block selection
+  `(Selected: 10:12:120)`: lines, columns and characters.
+- The status bar's texts keep their places as their values change. “Source mode” is gone from it (the
+  toolbar shows the mode), and “unsaved kept between sessions” is now just “unsaved”.
+
+### Fixed
+
+- With word wrap on, a block selection over a wrapped line no longer takes in the whole line. It covers
+  the columns the line would have without wrapping.
+
 ## 1.5.6 (2026-12-23)
 
 ### Added

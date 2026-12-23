@@ -99,6 +99,15 @@ export function blockColumn(state) {
   return b && !b.derived ? b.headCol + 1 : null;
 }
 
+/** The selected block's text, a string for each line, or null when no block with width is selected. */
+export const blockText = (state) => (blockHasWidth(state) ? blockRows(state, state.field(blockField)) : null);
+
+/** How many columns the selected block is wide. */
+export function blockWidth(state) {
+  const [l, r] = blockCols(state.field(blockField));
+  return r - l;
+}
+
 function applyBlock(view, b, userEvent = 'select', scrollIntoView = true) {
   const { doc, tabSize } = view.state;
   // One caret inside a line's text needs no block.
@@ -166,14 +175,16 @@ function pointAt(view, e, beyond = false) {
     const below = e.clientY - view.documentTop - block.bottom;
     if (below > 0) number += Math.ceil(below / view.defaultLineHeight);
   }
+  // A wrapped line has the columns it would have without wrapping: on its later rows, the pointer
+  // is still at the column it's at on the first.
   const byWidth = Math.max(0, Math.round((x - lineStartX(view)) / view.defaultCharacterWidth));
-  if (number > line.number || (!wraps(view, block) && /^[\t -~\u00a0-\u024f]*$/.test(line.text))) return { line: number, col: byWidth };
-  // A wrapped line, or characters of other widths: go by the character under the pointer.
-  const y = Math.max(block.top + 2, Math.min(block.bottom - 2, e.clientY - view.documentTop)) + view.documentTop;
+  if (number > line.number || (/^[\t -~\u00a0-\u024f]*$/.test(line.text))) return { line: number, col: byWidth };
+  // Characters of other widths: go by the one under the pointer, on the line's first row.
+  const y = view.documentTop + block.top + view.defaultLineHeight / 2;
   const pos = Math.max(line.from, Math.min(line.to, view.posAtCoords({ x, y }, false)));
   let col = countColumn(line.text, tab, pos - line.from);
-  const end = pos === line.to && view.coordsAtPos(pos, -1);
-  if (end) col += Math.max(0, Math.round((x - end.right) / view.defaultCharacterWidth));
+  const end = view.coordsAtPos(pos, -1);
+  if (end && (pos === line.to || view.coordsAtPos(pos, 1)?.top > end.top + 2)) col += Math.max(0, Math.round((x - end.right) / view.defaultCharacterWidth));
   return { line: number, col };
 }
 
@@ -249,8 +260,6 @@ function blockUnder(view, e) {
   const top = view.lineBlockAt(view.state.doc.line(b.top).from).top, bottom = view.lineBlockAt(view.state.doc.line(b.bottom).from).bottom;
   const y = e.clientY - view.documentTop;
   if (y < top || y > bottom) return null;
-  const line = lineAtY(view, e.clientY);
-  if (wraps(view, view.lineBlockAt(line.from))) { const p = pointAt(view, e); return p.col >= l && p.col <= r ? b : null; }
   const x = (e.clientX - lineStartX(view)) / view.defaultCharacterWidth;
   return x >= l && x <= r ? b : null;
 }
@@ -366,11 +375,20 @@ function startResize(view, dir, e) {
   followMouse(view, move, () => {});
 }
 
-/** Whether the block's fill covers a line. A wrapped line has its selected text drawn instead (selection.js). */
+/**
+ * Whether the block's fill covers a line. On a wrapped line it covers the first row; when the block's
+ * columns go on to the next row, the selected text is drawn instead (selection.js).
+ */
 export function blockFills(view, number, block) {
   const b = view.state.field(blockField, false);
-  return !!b && !isRendered(view) && number >= b.top && number <= b.bottom && !wraps(view, block);
+  if (!b || isRendered(view) || number < b.top || number > b.bottom) return false;
+  if (!wraps(view, block)) return true;
+  const line = view.state.doc.line(number), r = blockCols(b)[1];
+  const end = view.coordsAtPos(line.from + findColumn(line.text, r, view.state.tabSize), -1);
+  return !!end && end.top < view.documentTop + block.top + view.defaultLineHeight * 0.9;
 }
+/** The bottom of a line's first row. */
+const rowBottom = (view, block) => (wraps(view, block) ? block.top + view.defaultLineHeight : block.bottom);
 
 const redraw = (u) => u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.transactions.length > 0;
 
@@ -398,8 +416,9 @@ const fillLayer = layer({
       const from = doc.line(n).from, block = view.lineBlockAt(from);
       if (block.from !== from || !blockFills(view, n, block)) continue;
       const run = runs.at(-1);
-      if (run && Math.abs(run.bottom - block.top) < 1) run.bottom = block.bottom;
-      else runs.push({ top: block.top, bottom: block.bottom });
+      const bottom = rowBottom(view, block);
+      if (run && Math.abs(run.bottom - block.top) < 1) run.bottom = bottom;
+      else runs.push({ top: block.top, bottom });
     }
     return runs.map((q) => new BlockRect('cm-selectionBackground', at.x(l), at.y(q.top), at.y(q.bottom) - at.y(q.top), at.x(r) - at.x(l)));
   }
@@ -420,7 +439,7 @@ const blockLayer = layer({
     if (l !== r || b.top !== b.bottom) out.push(new BlockBox(view, at.x(l), top, at.x(r) - at.x(l), height));
     if (overwrite && r > l) out.push(new BlockRect('cm-blockCaret', at.x(blockCur(b)), top, height, Math.max(2, Math.round(view.defaultCharacterWidth))));
     else if (l === r) out.push(new BlockRect('cm-blockBar', at.x(l), top, height, 2));
-    else { const h = spot(b.headLine ?? b.bottom); out.push(new BlockRect('cm-blockBar', at.x(b.headCol), at.y(h.top), at.y(h.bottom) - at.y(h.top), 2)); }
+    else { const h = spot(b.headLine ?? b.bottom); out.push(new BlockRect('cm-blockBar', at.x(b.headCol), at.y(h.top), at.y(rowBottom(view, h)) - at.y(h.top), 2)); }
     const ghost = view.state.field(ghostField, false);
     if (ghost) {
       const over = ghost.top - doc.lines;

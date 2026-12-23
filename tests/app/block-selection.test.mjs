@@ -61,6 +61,7 @@ try {
     return [!!b && getComputedStyle(b).borderTopStyle, b?.querySelectorAll('.cm-bh').length, c.length, Math.round(c[0]?.getBoundingClientRect().width)].join(' ')`), 'dashed 8 1 2');
   same('the current line’s tint doesn’t cover it', await ev(`return getComputedStyle(document.querySelector('.cm-activeLine')).backgroundColor`), 'rgba(0, 0, 0, 0)');
   same('the status bar has the caret’s column', await ev(`return document.querySelector('#st-pos').textContent`), 'Ln 3, Col 31');
+  same('and the lines, columns and characters selected', await ev(`return document.querySelector('#st-sel').textContent`), '(Selected: 3:10:30)');
   await keys('c', [CTRL]);
   same('column 20 to 30 of a 10-character line copies 10 spaces', await clipboard(), Array(3).fill(' '.repeat(10)).join('\n'));
 
@@ -155,6 +156,22 @@ try {
   await drag([1, 5], [1, 10]);
   await keys('c', [CTRL]);
   same('a long line that wraps selects what’s under the mouse', await clipboard(), long.slice(5, 10));
+
+  // Down over the later rows of a wrapped line, and on past it.
+  await set([ten, long, ten].join('\n'));
+  await drag([1, 2], [1, 6], []);
+  const rows = await ev(`const v = window.forgePad.view, b = v.lineBlockAt(v.state.doc.line(2).from); return Math.round(b.height / v.defaultLineHeight)`);
+  const p1 = await at(1, 6), rowH = await ev(`return window.forgePad.view.defaultLineHeight`);
+  await mouse([move({ x: p1.x, y: Math.round(p1.y + rowH * rows) })]); await settled();
+  const mid = await ev(`return document.querySelector('#st-sel').textContent`);
+  const lit = await ev(`const v = window.forgePad.view, top = v.documentTop + v.lineBlockAt(v.state.doc.line(2).from).top;
+    return [...document.querySelectorAll('.cm-selectionBackground')].filter((m) => m.offsetParent).map((m) => m.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => [Math.round(r.width / v.defaultCharacterWidth), Math.round((r.bottom - top) / v.defaultLineHeight)].join(':')).join(' ')`);
+  await mouse([move(await at(3, 6)), up]); await settled();
+  ok('the line wraps over several rows', rows >= 3, rows);
+  same('over a wrapped line’s last row, the block is as wide as the mouse made it', mid, '(Selected: 2:4:8)');
+  same('and only the line’s first row is filled', lit, '4:1');
+  await keys('c', [CTRL]);
+  same('the copy has the same columns of each line', await clipboard(), ['2345', long.slice(2, 6), '2345'].join('\n'));
 
   // Outside block mode.
   await ev(`document.querySelector('#tb-block').click()`);

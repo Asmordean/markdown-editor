@@ -249,7 +249,20 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .cm-minimap-overlay { background: var(--minimapPosition, var(--mu)) !important; }
 
 /* Block mode indicator */
-.st-block { color: var(--n); font-weight: 700; }
+.st-block { color: var(--n); font-weight: 700; visibility: hidden; }
+.st-block.on { visibility: visible; }
+/* Room for the values to change without moving what's beside them. The selection comes last on the left. */
+.status { font-variant-numeric: tabular-nums; }
+.status > * { flex-shrink: 0; }
+#st-ovr { min-width: 28px; text-align: left; }
+#st-lines { min-width: 66px; }
+#st-words { min-width: 140px; }
+#st-pos { min-width: 104px; }
+#st-sel { margin-left: -10px; }
+#st-sel:empty { display: none; }
+#st-eol { min-width: 30px; }
+#st-zoom { min-width: 34px; text-align: right; cursor: default; }
+#st-session { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 
 /* Print: only the rendered document, always light. */
 .print-root { display: none; }
