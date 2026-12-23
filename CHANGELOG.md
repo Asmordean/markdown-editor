@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.5.5 (2026-12-23)
+
 ### Added
 
 - **JPEG XL pictures** (`.jxl`) show in Rendered mode, tables, canvas cards, print and PDF, and can
