@@ -1673,7 +1673,7 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "forgepad"
-version = "1.5.6"
+version = "1.5.7"
 dependencies = [
  "age",
  "base64 0.22.1",

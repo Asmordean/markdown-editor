@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.5.7 (2026-12-23)
+
 ### Added
 
 - **Ctrl+mouse wheel zooms**, as in a browser. A double-click on the percentage in the status bar goes
