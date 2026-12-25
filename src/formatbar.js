@@ -73,7 +73,7 @@ function selectionBox(view) {
 
 const refused = () => window.dispatchEvent(new CustomEvent('fp-flash', { detail: 'That formatting doesn’t fit the symbols already there' }));
 
-/** Formats the selected text ('strong', 'em', 'strike', 'code' or 'clear'). False where this doesn't apply: not Rendered mode, or nothing selected. */
+/** Formats the selected text ('strong', 'em', 'strike', 'sub', 'sup', 'code' or 'clear'). False where this doesn't apply: not Rendered mode, or nothing selected. */
 export function formatSelection(view, kind) {
   const { state } = view, cell = state.facet(cellMode);
   if (!canFormat(state) || state.selection.ranges.every((r) => r.empty) || !formatsIn(state, cell)) return false;
@@ -124,6 +124,7 @@ export function pasteLink(view, text) {
 const svg = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const BUTTONS = [
   ['strong', 'Bold (Ctrl+B)', '<b>B</b>'], ['em', 'Italic (Ctrl+I)', '<i>I</i>'], ['strike', 'Strikethrough (Ctrl+Shift+X)', '<s>S</s>'],
+  ['sub', 'Subscript', 'x<sub>2</sub>'], ['sup', 'Superscript', 'x<sup>2</sup>'],
   ['code', 'Code (Ctrl+`)', svg('<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>')],
   ['link', 'Link (Ctrl+K)', svg('<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.6-5.6L12 7.2M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.6 5.6l1.4-1.4"/>')],
   ['clear', 'Clear formatting', svg('<path d="M6 5h12M12 5l-2.5 9M4 20L20 4M8 19h4"/>')]
@@ -152,7 +153,7 @@ function toolbar(view) {
   }
   const refresh = (state) => {
     const now = formats(state) || {}, m = state.selection.main;
-    for (const k of ['strong', 'em', 'strike', 'code']) all[k].setAttribute('aria-pressed', String(!!now[k]));
+    for (const k of ['strong', 'em', 'strike', 'sub', 'sup', 'code']) all[k].setAttribute('aria-pressed', String(!!now[k]));
     all.link.setAttribute('aria-pressed', String(!!linkPartsAt(state, m.from, m.to)));
   };
   refresh(view.state);

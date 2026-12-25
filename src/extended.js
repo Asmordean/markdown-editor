@@ -1,9 +1,10 @@
 // Markdown beyond the standard that other tools read too: ==highlight==, ~one tilde~ for
-// strikethrough, and GitHub's coloured boxes ("> [!NOTE]"). For the editor's Markdown parser, and
+// strikethrough, H~2~O and x^2^, and GitHub's coloured boxes ("> [!NOTE]"). For the editor's Markdown parser, and
 // for markdown-it (print, PDF, HTML, Word, tables and canvas cards), by the same rules.
 import { Tag, tags } from '@lezer/highlight';
+import { INLINE_MATH } from './mathdiag.js';
 
-// "x==1 && y==2", "H~2~O" and "~/bin:~/lib" are left alone: the symbols have to stand at the edge of
+// "x==1 && y==2" and "~/bin:~/lib" are left alone: the symbols have to stand at the edge of
 // a word, and a ~ in front of a / is a folder. Letters outside English count as edges, since
 // Chinese and Japanese don't put spaces between words.
 const word = (c) => /\w/.test(c), space = (c) => !c || /\s/.test(c);
@@ -23,15 +24,46 @@ function symbols(at, pos) {
   return s.open || s.close ? { size, ...s } : null;
 }
 
+// Sub- and superscript have no space inside, as in Pandoc. A ~ is subscript only right after a letter, a
+// number or a bracket: elsewhere "~word~" is strikethrough, as on GitHub. Chinese and Japanese text
+// stays with strikethrough. "](" and "][" are where a link's text ends, which the symbols can't reach across.
+const SCRIPT = { '~': /~(?![/~])((?:(?!\][([])[^\s~`])+)~(?!~)/y, '^': /\^(?![[^])((?:(?!\][([])[^\s^`])+)\^(?!\^)/y };
+const BASE = { '~': /[\w\p{Script=Greek})\]]/u, '^': /[^[#^\\]/ };
+
+/** The sub- or superscript starting at `pos` of a piece of text: { name, end }, or null. */
+function script(text, pos) {
+  const ch = text[pos], re = SCRIPT[ch], before = text[pos - 1];
+  if (!re || (before ? !BASE[ch].test(before) : ch === '~')) return null;
+  re.lastIndex = pos;
+  const m = re.exec(text);
+  if (!m) return null;
+  for (const x of text.includes('$') ? text.matchAll(INLINE_MATH) : []) if (pos > x.index && pos < x.index + x[0].length) return null; // $a^2+b^2$
+  return { name: ch === '~' ? 'sub' : 'sup', end: pos + m[0].length };
+}
+
 // ---------------------------------------------------------------- the editor's parser
 
 export const highlighted = Tag.define(tags.content);
 const DELIM = { '~': { resolve: 'Strikethrough', mark: 'StrikethroughMark' }, '=': { resolve: 'Highlight', mark: 'HighlightMark' } };
 
-/** Markdown parser extension: Highlight with its HighlightMarks, and Strikethrough with one tilde. */
+const NODES = { sub: ['Subscript', 'SubscriptMark'], sup: ['Superscript', 'SuperscriptMark'] };
+
+/** Markdown parser extension: Highlight with its HighlightMarks, Strikethrough with one tilde, Subscript and Superscript. */
 export const extended = {
   defineNodes: [{ name: 'Highlight', style: { 'Highlight/...': highlighted } }, { name: 'HighlightMark', style: tags.processingInstruction }],
+  // The parser comes with these two, by other rules.
+  remove: ['Subscript', 'Superscript'],
   parseInline: [{
+    name: 'Script',
+    before: 'Emphasis',
+    parse(cx, next, pos) {
+      if (next !== 94 && next !== 126) return -1;
+      const s = script(cx.slice(cx.offset, cx.end), pos - cx.offset);
+      if (!s) return -1;
+      const [node, mark] = NODES[s.name], end = cx.offset + s.end;
+      return cx.addElement(cx.elt(node, pos, end, [cx.elt(mark, pos, pos + 1), ...cx.parser.parseInline(cx.slice(pos + 1, end - 1), pos + 1), cx.elt(mark, end - 1, end)]));
+    }
+  }, {
     name: 'Highlight',
     after: 'Emphasis',
     parse(cx, next, pos) {
@@ -53,7 +85,7 @@ export const alertKind = (text) => ALERT.exec(text)?.[1].toLowerCase() || '';
 
 // ---------------------------------------------------------------- markdown-it
 
-/** The same for markdown-it: <mark>, <s>, and quotes with the classes "alert alert-note". */
+/** The same for markdown-it: <mark>, <s>, <sub>, <sup>, and quotes with the classes "alert alert-note". */
 export function extendedMarkdown(md) {
   // Its own markers, so "~a~~" doesn't pair one tilde with two.
   const OPEN = { '~': 0xe07e, '=': 0xe03d }, TAG = { 0xe07e: 's', 0xe03d: 'mark' };
@@ -65,6 +97,20 @@ export function extendedMarkdown(md) {
     state.push('text', '', 0).content = ch.repeat(s.size);
     state.delimiters.push({ marker: OPEN[ch], length: 0, token: state.tokens.length - 1, end: -1, open: s.open, close: s.close });
     state.pos += s.size;
+    return true;
+  });
+  md.inline.ruler.before('strikethrough', 'script', (state, silent) => {
+    const from = state.pos, max = state.posMax, s = script(state.src.slice(0, max), from);
+    if (!s) return false;
+    if (!silent) {
+      state.push(s.name + '_open', s.name, 1).markup = state.src[from];
+      state.pos = from + 1;
+      state.posMax = s.end - 1;
+      state.md.inline.tokenize(state);
+      state.posMax = max;
+      state.push(s.name + '_close', s.name, -1).markup = state.src[from];
+    }
+    state.pos = s.end;
     return true;
   });
   const pair = (state, delimiters) => {

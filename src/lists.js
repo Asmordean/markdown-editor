@@ -1,9 +1,10 @@
-// Tab and Shift+Tab in a list, in Rendered mode: Tab puts an item under the one above it,
-// Shift+Tab moves it back out. What belongs to the item goes along, numbers are kept in
-// order, and where a step makes no sense nothing changes.
+// Tab and Shift+Tab in a list: Tab puts an item under the one above it, Shift+Tab moves it back
+// out. What belongs to the item goes along and numbers are kept in order. Where a step makes no
+// sense nothing changes in Rendered mode; in Source mode Tab then indents, as elsewhere.
+// Backspace after an empty item's marker takes the marker away.
 import { Prec } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
 
 const isList = (n) => n?.name === 'BulletList' || n?.name === 'OrderedList';
 const getTree = (state) => ensureSyntaxTree(state, state.doc.length, 200) || syntaxTree(state);
@@ -125,7 +126,8 @@ export function moveItems(state, dir) {
       col = like.col;
     }
     const markFor = (it) => (!like || (like.ordered === it.ordered && (it.ordered || like.mark === it.mark)) ? it.mark : like.mark);
-    for (const it of items) edits.item(it, col - it.col, markFor(it));
+    // A numbered list that starts here starts at 1, whatever number the item had.
+    items.forEach((it, i) => edits.item(it, col - it.col, dir > 0 && !like && it.ordered ? it.mark.replace(/^\d+/, i + 1) : markFor(it)));
     if (dir < 0) {
       // The items after it in its old list are now under it.
       const last = items[items.length - 1], text = col + markFor(last).length + last.gap;
@@ -158,12 +160,33 @@ export function moveItems(state, dir) {
   return { changes: all, selection: state.selection.map(all, 1), scrollIntoView: true, userEvent: dir > 0 ? 'input.indent' : 'delete.dedent' };
 }
 
-const press = (dir) => (view) => {
-  if (view.state.readOnly) return false;
+const isMarkdown = (state) => state.facet(language)?.name === 'markdown';
+
+const press = (dir, source) => (view) => {
+  if (view.state.readOnly || !isMarkdown(view.state)) return false;
   const tr = moveItems(view.state, dir);
   if (tr === null) return false;
   if (tr) view.dispatch(tr);
-  return true;
+  return !!tr || !source;
 };
 
-export const listKeys = Prec.high(keymap.of([{ key: 'Tab', run: press(1), shift: press(-1) }]));
+/**
+ * Backspace in an item with nothing in it yet: the marker goes, and what is typed next starts where it
+ * was. (CodeMirror's own leaves spaces as wide as the marker, so a bullet typed there went one level in.)
+ */
+function removeMarker(view) {
+  const { state } = view, { main, ranges } = state.selection;
+  if (state.readOnly || ranges.length > 1 || !main.empty || !isMarkdown(state)) return false;
+  const ln = state.doc.lineAt(main.head), before = ln.text.slice(0, main.head - ln.from);
+  const m = /^([\s>]*)(?:[-*+]|\d{1,9}[.)])[ \t]+$/.exec(before);
+  if (!m || ln.text.slice(before.length).trim()) return false;
+  for (let n = syntaxTree(state).resolveInner(main.head, -1); n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') return false;
+  view.dispatch({ changes: { from: ln.from + m[1].length, to: ln.to }, scrollIntoView: true, userEvent: 'delete.backward' });
+  return true;
+}
+
+/** The keys for Rendered mode, or for Source mode. */
+export const listKeys = (source = false) => Prec.high(keymap.of([
+  { key: 'Tab', run: press(1, source), shift: press(-1, source) },
+  { key: 'Backspace', run: removeMarker }
+]));

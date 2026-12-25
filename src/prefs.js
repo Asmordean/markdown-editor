@@ -107,7 +107,11 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <p class="hint help" data-about="Default text file type">What File › New starts, and the extension offered when you first save it. A custom extension can be any, such as log, ini or js; ForgePad colours the code of the ones it knows. Notes made in the vault panel are always Markdown unless you type another extension.</p>
         <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
         <label class="chk"><input type="checkbox" data-k="restoreWindows"${s.restoreWindows !== false ? ' checked' : ''}> Restore previous windows on launch</label>
-        <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under File › Recently closed windows.</p>`)]] },
+        <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under File › Recently closed windows.</p>
+        <label class="chk"><input type="checkbox" data-k="splitOther"${s.splitOther !== false ? ' checked' : ''}> Split view shows the other display mode</label>
+        <p class="hint help">Splitting a Markdown file that is Rendered shows its Source beside it, and the other way round. When off, both sides open in the same mode.</p>
+        <label class="chk"><input type="checkbox" data-k="autoClose"${s.autoClose !== false ? ' checked' : ''}> Close brackets and quotes automatically</label>
+        <p class="hint help">Typing ( [ { or a quotation mark also puts in the closing one after the caret.</p>`)]] },
     { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Size</span>${num('uiSize', { min: 7, max: 18, step: 0.25, unit: 'pt' })}</label>
@@ -149,10 +153,12 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
     { id: 'writing', name: 'Writing', tabs: [['', sec('Writing', `
         <label class="chk"><input type="checkbox" data-k="spell"${s.spell ? ' checked' : ''}> Automatic spell check</label>
         <p class="hint help" data-about="Spell check">Checks Markdown and plain text as you type. Code is skipped.</p>
-        <label class="fld"><span>Dictionary</span>${sel('spellLang', [['', 'System default'], ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)']])}</label>
+        <label class="fld"><span>Dictionary</span>${sel('spellLang', [...(P.isWindows ? [['', 'System default']] : [['', 'Automatic']]), ['en_CA', 'English (Canada)'], ['en_GB', 'English (UK)'], ['en_US', 'English (US)'], ...(P.isWindows ? [] : [['system', 'The system’s']])])}</label>
         <p class="hint help" data-about="Dictionary">${P.isWindows
-          ? 'Windows supplies the dictionaries: add the language under Settings › Time &amp; language › Language &amp; region. The spell checker uses the languages installed there.'
-          : 'Uses Hunspell dictionaries. On Arch / CachyOS: <code>sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us</code>, then restart ForgePad.'}</p>`)]] },
+          ? 'The English dictionaries come with ForgePad. For other languages choose System default, and add the language in Windows under Settings › Time &amp; language › Language &amp; region.'
+          : 'The English dictionaries come with ForgePad, and Automatic picks the one for your system’s language. For other languages, Automatic and The system’s use the Hunspell dictionaries installed on your computer; restart ForgePad after adding one.'}</p>
+        <div class="fld"><span>Your dictionary</span><span class="inline"><button class="bt" id="edit-words">Edit words…</button></span></div>
+        <p class="hint help" data-about="Your dictionary">Words that are never marked as misspelled. Right-click a marked word to add it, or use Edit › Add Word to Dictionary.</p>`)]] },
     { id: 'printing', name: 'Printing', tabs: [['', sec('Printing', `
         <label class="fld"><span>Paper size</span>${sel('printPaper', [['letter', 'Letter (8.5 × 11 in)'], ['legal', 'Legal (8.5 × 14 in)'], ['a4', 'A4 (210 × 297 mm)'], ['a5', 'A5 (148 × 210 mm)']])}</label>
         <label class="fld"><span>Margins</span>${sel('printMargin', [['narrow', 'Narrow (0.5 in)'], ['normal', 'Normal (0.75 in)'], ['wide', 'Wide (1 in)']])}</label>
@@ -316,6 +322,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
   forgetLabel();
   $('#forget-pictures').onclick = async () => { await actions.forgetPictures(); forgetLabel(); };
   $('#manage-pictures').onclick = () => managePictures(actions, forgetLabel);
+  $('#edit-words').onclick = () => editWords(s.dictionary || [], (list) => apply('dictionary', list));
   all('[data-act]').forEach((b) => {
     b.onclick = async () => {
       const act = b.dataset.act;
@@ -331,6 +338,22 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
   show(page);
   setTimeout(() => $('.pf-search').focus(), 0);
   return m;
+}
+
+/** The user's own spelling dictionary: one word a line. */
+function editWords(words, save) {
+  const m = modal(`
+    <h2>Your dictionary</h2>
+    <p class="hint">Words that are never marked as misspelled, one on each line. A word in lower case also counts with a capital.</p>
+    <textarea class="dict-words" rows="14" spellcheck="false" aria-label="Words">${esc(words.join('\n'))}</textarea>
+    <div class="modal-actions"><button class="bt" id="dw-cancel">Cancel</button><button class="bt primary" id="dw-save">Save</button></div>`);
+  const box = m.el.querySelector('textarea');
+  m.el.querySelector('#dw-cancel').onclick = m.close;
+  m.el.querySelector('#dw-save').onclick = () => {
+    save([...new Set(box.value.split(/\s+/).filter(Boolean))].sort((a, b) => a.localeCompare(b)));
+    m.close();
+  };
+  setTimeout(() => box.focus(), 0);
 }
 
 /**

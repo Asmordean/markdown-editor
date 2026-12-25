@@ -29,7 +29,8 @@ function escape(s) {
   // Brackets only where they could make a link: [a](b), [a][b], [a]: b. A plain [1] stays.
   // A < that starts a tag is kept as text: print and export allow HTML, where <tab> would vanish.
   return out.replace(/\[(?=[^\]]*\]\s*[(\[:])|\](?=\s*[(\[:])/g, '\\$&').replace(/~~/g, '\\~\\~')
-    // ==highlight== and ~one tilde~, where the symbols would count (see extended.js).
+    // ==highlight==, ~one tilde~, H~2~O and x^2^, where the symbols would count (see extended.js).
+    .replace(/(?<=[\w)\]])([~^])(?=(?![/[])((?!\1)\S)+\1(?!\1))/g, '\\$1')
     .replace(/(?<![\w=\\])==(?=[^\s=](?:.*?[^\s=])?==(?![\w=]))/g, '\\==').replace(/(?<![\w~\\])~(?=[^\s~/](?:.*?[^\s~\\])?~(?![\w~/]))/g, '\\~').replace(/<(?=[A-Za-z/!?])/g, '\\<');
 }
 /** A paragraph's line that would start a heading, list or quote is escaped. */
@@ -98,6 +99,9 @@ function inline(node, ctx, inCode = false) {
     const italic = ((tag === 'I' || tag === 'EM' || tag === 'CITE') && fontStyle !== 'normal') || fontStyle === 'italic';
     const strike = tag === 'S' || tag === 'DEL' || tag === 'STRIKE' || /line-through/.test(deco);
     if (/monospace|consolas|courier/i.test(style(n, 'font-family')) && !s.includes('\n')) { const c = code(n.textContent); if (c.trim()) { ctx.rich = true; out += c; } continue; }
+    const script = tag === 'SUB' || style(n, 'vertical-align') === 'sub' ? '~' : tag === 'SUP' || style(n, 'vertical-align') === 'super' ? '^' : '';
+    // Only a plain word or number: a footnote's link isn't one.
+    if (script && /^[\p{L}\p{N}+\-−.,=()]+$/u.test(s) && (script === '^' ? /\S$/ : /[\w)]$/).test(out)) { ctx.rich = true; out += script + s + script; continue; }
     if (strike && s.trim()) { ctx.rich = true; s = wrap('~~', s); }
     if (italic && s.trim()) { ctx.rich = true; s = wrap('*', s); }
     if (bold && s.trim()) { ctx.rich = true; s = wrap('**', s); }

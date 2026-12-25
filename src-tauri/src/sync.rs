@@ -136,7 +136,7 @@ fn syncable(rel: &str) -> bool {
         return false;
     }
     if let Some(rest) = rel.strip_prefix(".forgepad/").or_else(|| rel.strip_prefix(".forgenotes/")) {
-        return rest == "secure-key.age"; // the secure-folder key is needed everywhere; origins are per computer
+        return rest == "secure-key.age" || rest == "colours.json"; // needed everywhere; origins are per computer
     }
     true
 }
@@ -764,6 +764,7 @@ mod tests {
         let r = Rules { pats: vec![glob_to_regex("node_modules").unwrap()], include_history: false };
         assert!(wanted("a/b.md", &r));
         assert!(!wanted(".temp/x.md", &r));
+        assert!(wanted(".forgepad/colours.json", &r) && !wanted(".forgepad/origins.json", &r));
         assert!(!wanted(".versionhistory/a_1.gz", &r));
         assert!(!wanted("x/node_modules/y.js", &r));
         assert!(wanted(".forgepad/secure-key.age", &r));

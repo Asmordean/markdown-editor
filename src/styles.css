@@ -28,8 +28,15 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .mi { all: unset; box-sizing: border-box; cursor: default; display: flex; justify-content: space-between; gap: 28px; padding: 6px 12px; border-radius: 5px; font-size: 13px; white-space: nowrap; }
 .mi:hover, .mi:focus-visible { background: var(--sel); }
 .mi .k { color: var(--mu); }
-.mi.checked::before { content: "✓"; position: absolute; margin-left: -12px; color: var(--ac); }
-.mi.checked { padding-left: 22px; }
+/* The label comes first in the page, then the shortcut and the icon: the icon is only drawn first. */
+.mi > span:first-child { flex: 1; }
+.mi > svg { order: -1; width: 16px; height: 16px; margin-right: -18px; color: var(--mu); flex-shrink: 0; }
+.popup.icons .mi:not(:has(> svg)) { padding-left: 38px; }
+.mi.checked:not(:has(> svg))::before { content: "✓"; position: absolute; margin-left: -12px; color: var(--ac); }
+.mi.checked:not(:has(> svg)) { padding-left: 22px; }
+.popup.icons .mi.checked:not(:has(> svg)) { padding-left: 38px; }
+.popup.icons .mi.checked:not(:has(> svg))::before { margin-left: -24px; }
+.mi.checked > svg { color: var(--ac); background: var(--sel); border-radius: 4px; box-shadow: 0 0 0 3px var(--sel), 0 0 0 4px var(--ac); }
 .mi:disabled { opacity: .45; }
 .msep { height: 1px; background: var(--bd); margin: 5px 4px; }
 
@@ -40,8 +47,6 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .ib.on { color: var(--ac); background: var(--sel); }
 .ib:focus-visible, .seg:focus-visible, .tab:focus-visible, .ol:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 .sep { width: 1px; height: 20px; background: var(--bd); margin: 0 6px; display: inline-block; }
-.md-only { display: inline-flex; align-items: center; gap: 1px; }
-.segs { display: flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--bd); border-radius: 7px; margin-right: 6px; }
 .seg { all: unset; box-sizing: border-box; cursor: default; padding: 5px 12px; font-size: 12.5px; font-weight: 500; border-radius: 5px; color: var(--mu); }
 .seg.on { background: var(--sel); color: var(--tx); }
 .seg:disabled { opacity: .45; }
@@ -117,10 +122,15 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .pane-ed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane-b { border-left: 1px solid var(--bd); }
 .editor-host.split .pane.focused { box-shadow: inset 0 2px 0 var(--ac); }
-.pane-head { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: var(--ch); border-bottom: 1px solid var(--bd); flex-shrink: 0; }
-.pane-head select { flex: 1; min-width: 0; padding: 4px 6px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 5px; font: inherit; }
-.segs.small { margin: 0; } .segs.small .seg { padding: 3px 9px; font-size: 12px; }
-.pane-head .ib { width: 26px; height: 26px; }
+/* Source / Rendered, and in split view the file and Close: over the top right corner of each pane, beside
+   the minimap (--tools-right is set in main.js), so they take no room from the text. */
+.pane { position: relative; }
+.pane-tools { position: absolute; z-index: 6; top: 6px; right: calc(var(--tools-right, 0px) + 8px); display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 7px; background: var(--ch); border: 1px solid var(--bd); opacity: .7; transition: opacity .12s; user-select: none; }
+.pane-tools:hover, .pane-tools:focus-within { opacity: 1; }
+.pane-tools .ib { width: 26px; height: 24px; border-radius: 5px; }
+.pane-file { all: unset; box-sizing: border-box; cursor: default; max-width: 180px; padding: 3px 8px; border-radius: 5px; font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-file:hover { background: var(--sel); color: var(--tx); }
+.pane-file:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 
 /* Status bar */
 .status { display: flex; align-items: center; gap: 18px; padding: 0 12px; height: 26px; background: var(--pn); border-top: 1px solid var(--bd); font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; user-select: none; }
@@ -508,3 +518,42 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .app.no-side .side-tabs { padding: 8px 6px; border-bottom: 0; }
 .app.no-side .side-tabs > :not(.side-toggle), .app.no-side .side > :not(.side-tabs) { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+
+/* Settings › Configure Toolbar */
+.modal.tbc-modal { width: min(720px, 94vw); }
+.tbc { display: flex; gap: 12px; height: min(420px, 52vh); }
+.tbc-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tbc-col > label { font-size: 12px; font-weight: 600; color: var(--mu); }
+.tbc-mid { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.tbc-list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 4px; background: var(--bg); border: 1px solid var(--bd); border-radius: 6px; user-select: none; }
+.tbc-list:focus-visible { outline: 2px solid var(--ac); outline-offset: -1px; }
+.tbc-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 5px; font-size: 13px; cursor: default; white-space: nowrap; }
+.tbc-row span:first-of-type { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.tbc-row svg { flex-shrink: 0; color: var(--mu); }
+.tbc-row .k { color: var(--mu); font-size: 12px; }
+.tbc-row.extra { color: var(--mu); font-style: italic; }
+.tbc-row:hover { background: var(--ch); }
+.tbc-row.on { background: var(--sel); }
+.tbc-line { position: absolute; left: 4px; right: 4px; height: 2px; margin-top: -1px; background: var(--ac); pointer-events: none; }
+
+/* Spelling: the wavy line, drawn by us or by the webview's own checker. */
+.cm-misspelled { text-decoration: underline wavy #e5484d 1px; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+::spelling-error { text-decoration: underline wavy #e5484d 1px; }
+.dict-words { width: 100%; box-sizing: border-box; padding: 8px 10px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: 13px/1.6 var(--mono); resize: vertical; }
+
+/* Colour codes in Source mode (colourcodes.js). The card stays white in every theme, as paper is. */
+.cm-colours .cm-gutterElement { display: flex; align-items: center; }
+.colour-square { width: 11px; height: 11px; margin: 0 5px 0 2px; border-radius: 2px; cursor: pointer; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tx) 35%, transparent); }
+.colour-cards { position: fixed; z-index: 9998; display: flex; flex-direction: column; gap: 8px; }
+.colour-card { display: flex; align-items: center; gap: 12px; padding: 6px 10px 5px 6px; background: #fff; color: #222; border-radius: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); text-align: center; font-family: var(--mono); font-size: 13px; }
+.colour-swatch { width: 8em; height: 3em; margin-bottom: 4px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.colour-code { user-select: text; }
+.colour-sliders { display: grid; gap: 5px; }
+.colour-sliders label { display: flex; align-items: center; gap: 8px; }
+.colour-sliders output { width: 3ch; text-align: right; }
+.colour-sliders input { -webkit-appearance: none; appearance: none; width: 150px; height: 16px; margin: 0; background: none; cursor: pointer; }
+.colour-sliders input:disabled { cursor: default; opacity: .6; }
+.colour-sliders input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--track); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.colour-sliders input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -3px; border-radius: 50%; background: #fff; border: 1px solid #777; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.colour-sliders input:focus-visible { outline: 2px solid #1b6ac9; outline-offset: 1px; border-radius: 4px; }
+.mi > svg.swatch rect { stroke: color-mix(in srgb, var(--tx) 30%, transparent); }

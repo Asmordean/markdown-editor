@@ -8,8 +8,13 @@ const KEYS = {
   accent: 'ac', selection: 'sel', currentLine: 'cur',
   heading: 'h', keyword: 'k', string: 's', comment: 'c', number: 'n', variable: 'v', function: 'f',
   renderedMdBackground: 'mdmb', renderedMdForeground: 'mdmf', canvasNoteBackground: 'cvbg', alertBackground: 'alert',
-  minimapPosition: 'mmpos'
+  minimapPosition: 'mmpos',
+  vaultColor1: 'vc1', vaultColor2: 'vc2', vaultColor3: 'vc3', vaultColor4: 'vc4', vaultColor5: 'vc5', vaultColor6: 'vc6'
 };
+// For files and folders in the Vault list: red, orange, yellow, green, blue and purple, to read on dark and on light.
+const vaultColours = (...c) => Object.fromEntries(c.map((v, i) => ['vaultColor' + (i + 1), v]));
+const VAULT_DARK = vaultColours('#f0787f', '#f0a45d', '#e3c65b', '#7fc98a', '#6cb6ff', '#c49bf0');
+const VAULT_LIGHT = vaultColours('#c22f3a', '#b35900', '#8a6a00', '#1a7f37', '#0b62c4', '#7c3aed');
 
 /** Mixes a #rrggbb colour toward white (amt > 0) or black (amt < 0). */
 export function shade(hex, amt) {
@@ -27,10 +32,11 @@ function derived(c, dark) {
     renderedMdForeground: c.muted,
     canvasNoteBackground: shade(c.background, dark ? 0.15 : -0.15),
     alertBackground: dark ? '#4a3a12' : '#ffe9b0',
-    minimapPosition: c.muted
+    minimapPosition: c.muted,
+    ...(dark ? VAULT_DARK : VAULT_LIGHT)
   };
 }
-const NEW_KEYS = ['renderedMdBackground', 'renderedMdForeground', 'canvasNoteBackground', 'alertBackground', 'minimapPosition'];
+const NEW_KEYS = ['renderedMdBackground', 'renderedMdForeground', 'canvasNoteBackground', 'alertBackground', 'minimapPosition', ...Object.keys(VAULT_DARK)];
 
 export const builtinThemes = {
   dark: {
@@ -40,7 +46,8 @@ export const builtinThemes = {
       accent: '#6cb6ff', selection: '#2a3446', currentLine: '#21242b',
       heading: '#6cb6ff', keyword: '#c792ea', string: '#a5d6a7', comment: '#7f8794', number: '#f2a65a', variable: '#f07178', function: '#82aaff',
       renderedMdBackground: '#333333', renderedMdForeground: '#777777', canvasNoteBackground: '#3d3f44', alertBackground: '#4a3a12',
-      minimapPosition: '#8b93a1'
+      minimapPosition: '#8b93a1',
+      ...VAULT_DARK
     }
   },
   light: {
@@ -50,7 +57,8 @@ export const builtinThemes = {
       accent: '#0b62c4', selection: '#dbe8fb', currentLine: '#f3f6fb',
       heading: '#0b62c4', keyword: '#7c3aed', string: '#1a7f37', comment: '#6a737d', number: '#b35900', variable: '#b42318', function: '#0b62c4',
       renderedMdBackground: '#e8eaee', renderedMdForeground: '#6e7681', canvasNoteBackground: '#d9d9d9', alertBackground: '#ffe9b0',
-      minimapPosition: '#5b6472'
+      minimapPosition: '#5b6472',
+      ...VAULT_LIGHT
     }
   },
   forest: {
@@ -60,7 +68,8 @@ export const builtinThemes = {
       accent: '#8fd19e', selection: '#2c3a30', currentLine: '#222824',
       heading: '#8fd19e', keyword: '#e0a8d8', string: '#d8c58a', comment: '#7c877f', number: '#f2a65a', variable: '#f0918b', function: '#9fc4f0',
       renderedMdBackground: '#353b36', renderedMdForeground: '#7c877f', canvasNoteBackground: '#3f4240', alertBackground: '#4a4018',
-      minimapPosition: '#8e9a91'
+      minimapPosition: '#8e9a91',
+      ...VAULT_DARK
     }
   }
 };

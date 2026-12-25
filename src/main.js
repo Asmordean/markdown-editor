@@ -20,9 +20,13 @@ import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit } from './editor.js';
 import { writingModes } from './focus.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
-import { spellcheck } from './spell.js';
+import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
+import { autoCloseChanged, setAutoClose } from './brackets.js';
+import { icon } from './icons.js';
+import { DEFAULT_TOOLBAR, configureToolbar, drawToolbar, showToolbarFor } from './toolbar.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
+import * as VC from './vaultcolours.js';
 import { findUpdate } from './updater.js';
 import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, backupSettingsChanged, wireBackupSettings } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
@@ -58,7 +62,8 @@ const settings = {
   uiFont: '', editorFont: '', proseFont: '', uiSize: 9.75, lineGap: 6, sideGap: 2.25, recentLimit: 10, restoreWindows: true,
   newFileType: 'md', newFileExt: '',
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
-  spell: true, spellLang: '', remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
+  spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
+  autoClose: true, splitOther: true, toolbar: null,
   focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
@@ -161,7 +166,8 @@ function activate(i, { focus = true } = {}) {
       wrapConf.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : []),
       minimapConf.reconfigure(minimap(settings.minimap)),
-      spellConf.reconfigure(spellcheck(settings.spell, tab.lang))
+      spellConf.reconfigure(spellcheck(settings.spell, tab.lang)),
+      autoCloseChanged()
     ]
   });
   cancelAnimationFrame(scrollRestore);
@@ -522,7 +528,10 @@ function reconfigureDocDir(tab) {
   setLanguage(tab, tab.lang, tab.langLocked);
 }
 
+/** The mode of the pane being worked in. */
+const modeNow = () => (focusB && viewB ? modeB : cur()?.mode);
 function setMode(mode) {
+  if (focusB && viewB) { setModeB(mode); return; }
   const tab = cur();
   if (!tab || !L.hasRendered(tab.lang) || tab.mode === mode) return;
   if (tab.readOnly && L.isCanvas(tab.lang)) { flash('A read-only canvas shows only its source'); return; }
@@ -537,7 +546,7 @@ function setMode(mode) {
 
 // ---------------------------------------------------------------- formatting (Markdown)
 
-const MARK_KIND = { '**': 'strong', '*': 'em', '~~': 'strike', '`': 'code' };
+const MARK_KIND = { '**': 'strong', '*': 'em', '~~': 'strike', '~': 'sub', '^': 'sup', '`': 'code' };
 function wrapSelection(mark, view = ev()) {
   const tab = tabOfView(view);
   if (!tab || !L.isMarkdown(tab.lang)) return false;
@@ -649,6 +658,7 @@ function applySettings() {
   root.setProperty('--prose', fontStack(settings.proseFont, FONT_DEFAULTS.prose));
   appEl.classList.toggle('no-side', !settings.side);
   setStayRendered(settings.stayRendered !== false);
+  setAutoClose(settings.autoClose !== false);
   if (emojiMenu !== !!settings.emojiMenu) P.setEmojiMenu(emojiMenu = !!settings.emojiMenu);
   view.requestMeasure();
   refreshChrome();
@@ -670,9 +680,11 @@ function settingChanged(k) {
     for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: writingConf.reconfigure(writingModes(writingOpts())) });
     for (const t of tabs) if (t !== cur()) t.state = t.state.update({ effects: writingConf.reconfigure(writingModes(writingOpts())) }).state;
   }
-  if (k === 'spell' && cur()) view.dispatch({ effects: spellConf.reconfigure(spellcheck(v, cur().lang)) });
-  if (k === 'spell' || k === 'spellLang') applySpellLang();
+  if (k === 'spell') for (const v2 of [view, viewB]) if (v2 && tabOfView(v2)) v2.dispatch({ effects: spellConf.reconfigure(spellcheck(v, tabOfView(v2).lang)) });
+  if (k === 'spell' || k === 'spellLang' || k === 'dictionary') applySpellLang();
+  if (k === 'toolbar') renderToolbar();
   applySettings();
+  if (k === 'autoClose') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: autoCloseChanged() });
   if (k === 'remoteImages' || k === 'pictureChoices') redrawPictures();
   if (k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
   if (k === 'lineGap' || k === 'uiSize') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
@@ -814,6 +826,9 @@ const commands = {
   'file.clearRecent': () => { settings.recent = []; scheduleSettings(); },
   'settings.prefs': () => showPreferences(),
   'settings.remoteVault': () => showPreferences('vault/1'),
+  'settings.toolbar': () => configureToolbar(settings.toolbar, toolbarCommands(), (list) => setSetting('toolbar', list)),
+  'settings.spell': () => setSetting('spell', !settings.spell),
+  'settings.keepHistory': () => setSetting('historyEnabled', !settings.historyEnabled),
   'theme.edit': editTheme,
   'settings.theme': showThemeWindow,
   'theme.new': newTheme,
@@ -827,6 +842,7 @@ const commands = {
   'edit.pastePlain': () => clip('pastePlain'),
   'edit.selectAll': () => { selectAll(ev()); ev().focus(); },
   'edit.columnEditor': () => openColumnEditor(ev(), modal),
+  'edit.addWord': () => addWord(wordAt((cellView(ev()) || ev()).state)),
   'edit.blockMode': () => setBlockMode(!isBlockMode()),
   'edit.overwrite': () => { setOverwrite(!isOverwrite()); ev().focus(); },
   'view.minimap': () => setSetting('minimap', !settings.minimap),
@@ -847,7 +863,8 @@ const commands = {
   'file.compareWith': () => compareWith(),
   'view.focus': () => setSetting('focusMode', !settings.focusMode),
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
-  'table.insert': () => { tableCommands.insert(view); view.focus(); },
+  ...Object.fromEntries(['insert', 'format', 'rowAbove', 'rowBelow', 'colLeft', 'colRight', 'deleteRow', 'deleteCol'].map((k) => ['table.' + k, () => { tableCommands[k](ev()); ev().focus(); }])),
+  ...Object.fromEntries([['alignLeft', 'l'], ['alignCentre', 'c'], ['alignRight', 'r']].map(([k, to]) => ['table.' + k, () => { tableCommands.align(ev(), to); ev().focus(); }])),
   'note.today': () => NU.openDaily(),
   'note.prevDay': () => NU.openDailyBeside(-1),
   'note.nextDay': () => NU.openDailyBeside(1),
@@ -870,7 +887,7 @@ const commands = {
   'view.whitespace': () => setSetting('whitespace', !settings.whitespace),
   'view.source': () => setMode('source'),
   'view.rendered': () => setMode('rendered'),
-  'view.toggleMode': () => setMode(cur()?.mode === 'rendered' ? 'source' : 'rendered'),
+  'view.toggleMode': () => setMode(modeNow() === 'rendered' ? 'source' : 'rendered'),
   'view.sidebar': () => setSetting('side', !settings.side),
   'view.theme': () => setSetting('theme', settings.theme === 'light' ? 'dark' : 'light'),
   'view.nextTab': () => cycleTab(1),
@@ -883,6 +900,8 @@ const commands = {
   'fmt.bold': () => wrapSelection('**'),
   'fmt.italic': () => wrapSelection('*'),
   'fmt.strike': () => wrapSelection('~~'),
+  'fmt.sub': () => wrapSelection('~'),
+  'fmt.sup': () => wrapSelection('^'),
   'fmt.code': () => wrapSelection('`'),
   'fmt.clear': () => { if (!formatSelection(cellView(ev()) || ev(), 'clear')) flash('Select the text to clear, in Rendered mode'); },
   'fmt.heading': () => cycleHeading(),
@@ -904,6 +923,9 @@ function run(name) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-cmd]');
   if (!b || b.closest('.popup')) return;
+  // A toolbar button for something its menu has greyed out.
+  const it = b.closest('.toolbar') && menuItems().find((x) => x.cmd === b.dataset.cmd);
+  if (it?.disabled) { flash(`${it.label.replace(/…$/, '')} can’t be used here`); return; }
   run(b.dataset.cmd);
 });
 
@@ -954,6 +976,7 @@ const menus = {
     ['Block selection mode', 'edit.blockMode', 'Ctrl+Shift+B', isBlockMode()],
     ['Overwrite mode', 'edit.overwrite', 'Insert', isOverwrite()],
     ['Column Editor…', 'edit.columnEditor', 'Alt+C'], '-',
+    ['Add Word to Dictionary', 'edit.addWord', ''], '-',
     ['Multi-edit: add next occurrence', 'edit.addNext', 'Ctrl+Alt+D'],
     ['Multi-edit: select all occurrences', 'edit.selectAllMatches', 'Ctrl+Alt+A'],
     ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
@@ -963,7 +986,7 @@ const menus = {
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
-    ['Source mode', 'view.source', 'Ctrl+/', cur()?.mode !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', cur()?.mode === 'rendered', !L.hasRendered(cur()?.lang)], '-',
+    ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(etab()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
     ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', settings.minimap], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
@@ -973,16 +996,16 @@ const menus = {
   Format: () => {
     const off = !L.isMarkdown(cur()?.lang);
     return [['Bold', 'fmt.bold', 'Ctrl+B', false, off], ['Italic', 'fmt.italic', 'Ctrl+I', false, off], ['Strikethrough', 'fmt.strike', 'Ctrl+Shift+X', false, off],
+      ['Subscript', 'fmt.sub', '', false, off], ['Superscript', 'fmt.sup', '', false, off],
       ['Inline code', 'fmt.code', 'Ctrl+`', false, off], ['Link', 'fmt.link', 'Ctrl+K', false, off], ['Clear formatting', 'fmt.clear', '', false, off], '-',
       ['Heading level', 'fmt.heading', 'Ctrl+Shift+H', false, off], ['Bulleted list', 'fmt.list', '', false, off], ['Task list', 'fmt.task', '', false, off], ['Quote', 'fmt.quote', '', false, off], '-',
       ['Table', { sub: () => {
-        const t = !off && inTable(view.state);
-        const c = (name, label, keys = '', needs = true) => [label, () => { tableCommands[name](view); view.focus(); }, keys, null, off || (needs && !t)];
+        const t = !off && inTable(ev().state);
+        const c = (name, label, keys = '', needs = true) => [label, 'table.' + name, keys, null, off || (needs && !t)];
         return [c('insert', 'Insert table', '', false), '-', c('format', 'Tidy table (line up columns)', 'Tab'),
           c('rowAbove', 'Add row above'), c('rowBelow', 'Add row below', 'Enter at row end'), c('colLeft', 'Add column left'), c('colRight', 'Add column right'), '-',
           c('deleteRow', 'Delete row'), c('deleteCol', 'Delete column'), '-',
-          ['Align column left', () => { tableCommands.align(view, 'l'); view.focus(); }, '', null, !t], ['Align column centre', () => { tableCommands.align(view, 'c'); view.focus(); }, '', null, !t],
-          ['Align column right', () => { tableCommands.align(view, 'r'); view.focus(); }, '', null, !t],
+          c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }]];
   },
@@ -1002,9 +1025,9 @@ const menus = {
     ];
   },
   Settings: () => [
-    ['Preferences…', 'settings.prefs', 'Ctrl+,'], '-',
-    ['Spell check', () => setSetting('spell', !settings.spell), '', settings.spell],
-    ['Keep version history', () => setSetting('historyEnabled', !settings.historyEnabled), '', settings.historyEnabled],
+    ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Configure Toolbar…', 'settings.toolbar', ''], '-',
+    ['Spell check', 'settings.spell', '', settings.spell],
+    ['Keep version history', 'settings.keepHistory', '', settings.historyEnabled],
     // Not a switch: shows whether sync is on (#11). Opens Preferences › Vault › Remote Vault.
     [syncActive() ? 'Remote Sync: on' : 'Remote Sync: off', 'settings.remoteVault', '', syncActive()]
   ],
@@ -1047,9 +1070,10 @@ let subPopup = null;
 function fillPopup(el, items) {
   el.innerHTML = '';
   el.setAttribute('role', 'menu');
+  el.classList.toggle('icons', items.some((it) => it[5] || (typeof it[1] === 'string' && icon(it[1]))));
   for (const it of items) {
     if (it === '-') { el.appendChild(Object.assign(document.createElement('div'), { className: 'msep' })); continue; }
-    const [label, cmd, keys, checked, disabled] = it;
+    const [label, cmd, keys, checked, disabled, swatch] = it;
     const b = document.createElement('button');
     b.className = 'mi' + (checked ? ' checked' : '');
     b.setAttribute('role', checked != null ? 'menuitemcheckbox' : 'menuitem');
@@ -1071,6 +1095,8 @@ function fillPopup(el, items) {
       b.addEventListener('click', () => { closePopup(); typeof cmd === 'function' ? cmd() : run(cmd); });
       if (el === popup) b.addEventListener('mouseenter', closeSub);
     }
+    if (typeof cmd === 'string') b.insertAdjacentHTML('beforeend', icon(cmd));
+    if (swatch) b.insertAdjacentHTML('beforeend', `<svg class="swatch" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" fill="${swatch}"/></svg>`);
     el.appendChild(b);
   }
 }
@@ -1500,22 +1526,90 @@ async function newCanvas(dir = settings.vault) {
   vaultChanged();
 }
 
+const toolbarEl = $('toolbar');
+/** Commands that are on or off, shown on their buttons. */
+const TOGGLES = {
+  'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': () => settings.minimap,
+  'view.split': () => !!viewB, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
+  'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
+  'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
+};
+function refreshToggles() {
+  for (const b of document.querySelectorAll('.toolbar [data-cmd], .side-toggle')) {
+    const on = TOGGLES[b.dataset.cmd];
+    if (on) { b.classList.toggle('on', !!on()); b.setAttribute('aria-pressed', String(!!on())); }
+  }
+}
+
+/** What can go on the toolbar: every command of the menus, and a few that are only buttons. */
+function toolbarCommands() {
+  const all = new Map();
+  for (const { cmd, label, keys, menu } of menuItems()) if (typeof cmd === 'string' && !all.has(cmd)) all.set(cmd, { label, keys, group: menu });
+  const also = (cmd, label, group, keys = '') => all.set(cmd, { label, keys: all.get(cmd)?.keys || keys, group });
+  also('view.toggleMode', 'Source or Rendered', 'View', 'Ctrl+/');
+  also('view.theme', 'Light or dark theme', 'View');
+  also('file.lockSecure', 'Lock secure folders', 'File');
+  also('file.backup', 'Sync with Remote Vault now', 'File');
+  // These menu labels change with what they'd do.
+  also('macro.record', 'Record a macro', 'Macro');
+  also('settings.remoteVault', 'Remote Sync settings', 'Settings');
+  return all;
+}
+function renderToolbar() {
+  drawToolbar(toolbarEl, settings.toolbar, toolbarCommands());
+  showToolbarFor(toolbarEl, L.isMarkdown(cur()?.lang));
+  refreshToggles();
+}
+toolbarEl.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const b = e.target.closest('.ib'), items = [['Configure Toolbar…', 'settings.toolbar', '']];
+  if (b) {
+    items.unshift([`Remove “${b.getAttribute('aria-label')}”`, () => {
+      const list = [...(settings.toolbar || DEFAULT_TOOLBAR)];
+      list.splice(list.indexOf(b.dataset.cmd), 1);
+      setSetting('toolbar', list);
+    }, '']);
+  }
+  showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
+});
+
+/** The button that switches a pane between Source and Rendered: it shows what a click gives. */
+function modeButton(b, mode, can = true) {
+  const to = mode === 'rendered' ? 'source' : 'rendered', name = to === 'source' ? 'Show the source' : 'Show it rendered';
+  b.innerHTML = icon('view.' + to);
+  b.dataset.to = to;
+  b.title = name + ' (Ctrl+/)';
+  b.setAttribute('aria-label', name);
+  b.disabled = !can;
+}
+/** Keeps the panes' buttons beside the minimap, whose width depends on the window's and is only known once it's drawn. */
+const minimapSize = new ResizeObserver(() => placeTools(false));
+function placeTools(watch = true) {
+  if (watch) minimapSize.disconnect();
+  for (const v of [view, viewB]) {
+    if (!v) continue;
+    const gutter = v.dom.querySelector('.cm-minimap-gutter');
+    if (watch && gutter) minimapSize.observe(gutter);
+    v.requestMeasure({
+      key: 'tools',
+      read: () => { const s = v.scrollDOM, m = v.dom.querySelector('.cm-minimap-gutter'); return (m?.offsetWidth || 0) + s.offsetWidth - s.clientWidth; },
+      write: (w) => v.dom.closest('.pane').style.setProperty('--tools-right', w + 'px')
+    });
+  }
+}
+
 function refreshChrome() {
   const t = cur();
   if (!t) return;
   const isMd = L.isMarkdown(t.lang);
   const hasR = L.hasRendered(t.lang);
-  $('md-tools').hidden = !isMd;
-  $('seg-source').classList.toggle('on', t.mode !== 'rendered');
-  $('seg-rendered').classList.toggle('on', t.mode === 'rendered');
-  $('seg-rendered').disabled = !hasR;
-  $('seg-source').parentElement.hidden = !hasR;
+  showToolbarFor(toolbarEl, isMd);
+  modeButton($('pane-a-mode'), t.mode, hasR && !(t.readOnly && L.isCanvas(t.lang)));
+  $('pane-a-mode').parentElement.hidden = !hasR;
+  placeTools();
   syncCanvas();
-  document.querySelector('[data-cmd="view.wrap"]').classList.toggle('on', settings.wrap);
-  document.querySelector('[data-cmd="view.whitespace"]').classList.toggle('on', settings.whitespace);
-  document.querySelector('[data-cmd="view.sidebar"]').classList.toggle('on', settings.side);
-  document.querySelector('[data-cmd="view.sidebar"]').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
-  document.querySelector('[data-cmd="view.minimap"]').classList.toggle('on', settings.minimap);
+  refreshToggles();
+  document.querySelector('.side-toggle').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
   $('st-lang').textContent = L.displayName(t.lang);
   $('st-eol').textContent = t.eol;
   $('st-zoom').textContent = settings.zoom + '%';
@@ -1822,7 +1916,7 @@ async function refreshVault() {
   $('vault-label').textContent = 'Vault · ' + P.baseName(settings.vault);
   $('vault-label').title = settings.vault + ' (right-click for options)';
   let entries = [];
-  try { entries = await P.listNotes(settings.vault); } catch (e) { console.warn(e); }
+  try { [entries] = await Promise.all([P.listNotes(settings.vault), VC.load(settings.vault)]); } catch (e) { console.warn(e); }
   const walk = (all, depth) => {
     // Regular items first, then secure ones below a thin divider (#7).
     const plain = all.filter((it) => !it.secure), sec = all.filter((it) => it.secure);
@@ -1839,6 +1933,8 @@ async function refreshVault() {
       b.style.paddingLeft = 8 + depth * 16 + 'px';
       const open = !!settings.vaultOpen[it.path];
       b.textContent = it.dir ? (open ? '▾ ' : '▸ ') + it.name : it.name.replace(/\.(md|markdown)$/i, '');
+      const colour = VC.get(it.path);
+      if (colour) b.style.color = `var(--vc${colour})`;
       if (it.secure) { b.insertAdjacentHTML('beforeend', SEC.LOCK_ICON); b.classList.add('secure'); }
       if (it.dir) b.title = it.path;
       else attachFileTip(b, it.path);
@@ -1865,6 +1961,12 @@ async function refreshVault() {
 
 const pointAt = (e) => ({ getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
 
+/** The Colour submenu: the theme's colours for the Vault list. */
+function colourItem(path) {
+  const now = VC.get(path), pick = (n) => async () => { await VC.set(path, n); vaultChanged(); };
+  return ['Colour', { sub: () => [['Default', pick(0), '', now === 0, false, 'var(--tx)'], ...VC.COLOURS.map((n) => [`Colour ${n}`, pick(n), '', now === n, false, `var(--vc${n})`])] }];
+}
+
 function folderMenu(dir) {
   const isRoot = P.samePath(dir, settings.vault);
   return [
@@ -1876,6 +1978,7 @@ function folderMenu(dir) {
     ...(isRoot ? [] : [['Make Folder Secure…', () => makeFolderSecure(dir)]]),
     ['Rename Folder…', () => renameVaultPath(dir, true), '', null, isRoot],
     ['Delete Folder…', () => deleteVaultPath(dir, true), '', null, isRoot],
+    ...(isRoot ? [] : [colourItem(dir)]),
     '-',
     [P.isWindows ? 'Show in Explorer' : 'Show in file manager', () => P.revealPath(dir).catch((e) => P.showError(String(e)))],
     ['Copy folder path', () => navigator.clipboard.writeText(dir).catch(() => {})],
@@ -1893,6 +1996,7 @@ function vaultFileMenu(path) {
     '-',
     ['Rename…', () => renameVaultPath(path, false)],
     ['Delete…', () => deleteVaultPath(path, false)],
+    colourItem(path),
     '-',
     ['New Note…', () => newVaultNote(dir)],
     ['New Note from Template…', () => NU.newFromTemplate(dir)],
@@ -2008,6 +2112,7 @@ async function renameVaultPath(path, isDir) {
 async function moveVaultPath(path, to, isDir, verb = 'move') {
   try { await P.renamePath(path, to); } catch (e) { P.showError(`Could not ${verb}.\n\n` + e); return false; }
   await O.move(path, to);
+  await VC.move(path, to);
   // Moving into or out of a secure folder encrypts or decrypts the files.
   try { await SEC.withUnlock(() => P.secureFix(to), 'Moving files into or out of a secure folder needs it unlocked.'); }
   catch (e) { P.showError('The move worked, but the files could not be encrypted or decrypted to match the folder.\n\n' + e); }
@@ -2124,6 +2229,7 @@ async function deleteVaultPath(path, isDir) {
   if (!(await P.confirm(`Move ${what} to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}?`, 'Delete'))) return;
   try { await P.trashPath(path); } catch (e) { P.showError('Could not delete.\n\n' + e); return; }
   await O.remove(path);
+  await VC.move(path, null);
   if (isDir) { delete settings.vaultOpen[path]; scheduleSettings(); }
   vaultChanged();
 }
@@ -2767,6 +2873,7 @@ async function start() {
   const paths = await P.appPaths();
   configDir = paths.config;
   await loadSettings();
+  renderToolbar();
   initBackup({
     settings, configDir: () => configDir, saveSettings: scheduleSettings, flash,
     afterSync: () => { reloadNotesSoon(); if (settings.sideTab === 'vault') refreshVault(); checkDisk(); },
@@ -2790,7 +2897,7 @@ async function start() {
   MAC.initMacros({
     view: () => view,
     isGlobalShortcut: (e) => !!shortcuts[(e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + (e.key.length === 1 ? e.key.toLowerCase() : e.key)],
-    onChange: () => { $('st-rec').hidden = !MAC.isRecording(); },
+    onChange: () => { $('st-rec').hidden = !MAC.isRecording(); refreshToggles(); },
     flash
   });
   LK.initLinks({ settings, openPaths, cur, view: () => view, tabs: () => tabs, activate, flash });
@@ -2821,10 +2928,12 @@ async function start() {
   if (settings.checkUpdates) setTimeout(() => checkForUpdates(true), 5000);
 }
 
-/** Spelling language: Linux sets WebKitGTK's dictionaries; the lang attribute helps elsewhere. */
+/** Spelling: our own dictionary for English, else the webview's. Linux sets WebKitGTK's language; the lang attribute helps elsewhere. */
 function applySpellLang() {
-  document.documentElement.lang = settings.spellLang ? settings.spellLang.replace('_', '-') : 'en';
-  P.setSpellLanguages(settings.spell, settings.spellLang ? [settings.spellLang] : []).catch((e) => console.warn('spell languages', e));
+  const ours = dictionaryFor(settings.spellLang, P.isWindows);
+  document.documentElement.lang = ours ? ours.replace('_', '-') : settings.spellLang === 'system' ? navigator.language : 'en';
+  setSpelling(settings.spell, ours, Array.isArray(settings.dictionary) ? settings.dictionary : [], () => [view, viewB]);
+  P.setSpellLanguages(settings.spell && !ours, []).catch((e) => console.warn('spell languages', e));
 }
 
 // ---------------------------------------------------------------- updates
@@ -2870,6 +2979,26 @@ async function checkForUpdates(silent = false) {
   return false;
 }
 
+function addWord(word) {
+  if (!word) { flash('Put the caret in a word first'); return; }
+  const words = Array.isArray(settings.dictionary) ? settings.dictionary : [];
+  if (!words.includes(word)) setSetting('dictionary', [...words, word].sort((a, b) => a.localeCompare(b)));
+  flash(`“${word}” is in your dictionary`);
+}
+// A right-click on a misspelled word (see spell.js).
+window.addEventListener('fp-spell', ({ detail }) => {
+  const { view: v, word, was, x, y } = detail;
+  const list = v.state.readOnly ? [] : suggestions(word), sel = v.state.selection.main;
+  const items = list.map((s) => [s, () => {
+    replaceWord(v, detail, word.includes('’') ? s.replace(/'/g, '’') : s);
+    v.focus();
+  }, '']);
+  if (!list.length) items.push(['No suggestions', () => {}, '', null, true]);
+  items.push('-', ['Add to Dictionary', () => { v.dispatch({ selection: was }); addWord(word); }, '']);
+  if (v === ev() && !v.state.readOnly) items.push('-', ['Cut', 'edit.cut', 'Ctrl+X', null, sel.empty], ['Copy', 'edit.copy', 'Ctrl+C', null, sel.empty], ['Paste', 'edit.paste', 'Ctrl+V']);
+  showPopup(items, { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) });
+});
+
 // The webview's own right-click menu (Back, Forward, Stop, Reload) means nothing in an
 // app, so it only stays where text is edited (spelling suggestions, cut/copy/paste).
 document.addEventListener('contextmenu', (e) => {
@@ -2885,13 +3014,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && !re
 onOverwriteChange((on) => {
   $('st-ovr').textContent = on ? 'OVR' : 'INS';
   $('st-ovr').classList.toggle('on', on);
+  refreshToggles();
   appEl.classList.toggle('overwrite', on);
   for (const v of [view, viewB]) if (v) v.dispatch({}); // redraw block carets and classes
 });
 
 onBlockModeChange((on) => {
   $('st-block').classList.toggle('on', on);
-  $('tb-block').classList.toggle('on', on);
+  refreshToggles();
   appEl.classList.toggle('block-mode', on);
   flash(on ? 'Block selection mode on: drag or Shift+arrows select a block (Ctrl+Shift+B to turn off)' : 'Block selection mode off');
 });
@@ -2963,7 +3093,9 @@ async function openSplit(tab) {
     paneB.hidden = false;
     $('editor-host').classList.add('split');
   }
-  await showInB(tab, tab.mode);
+  // The same file twice is most useful as Source beside Rendered.
+  await showInB(tab, settings.splitOther !== false && tab === cur() ? (tab.mode === 'rendered' ? 'source' : 'rendered') : tab.mode);
+  refreshToggles();
   viewB.focus();
 }
 
@@ -2982,6 +3114,7 @@ function closeSplit() {
   paneB.hidden = true;
   $('editor-host').classList.remove('split');
   setFocusB(false);
+  refreshToggles();
   view.focus();
 }
 
@@ -2991,20 +3124,27 @@ function setFocusB(b) {
   paneB.classList.toggle('focused', focusB);
 }
 
-function renderPaneB() {
-  if (!viewB) return;
-  const sel = $('pane-b-tab');
-  sel.innerHTML = tabs.map((t, i) => `<option value="${i}"${t === tabB ? ' selected' : ''}>${(t.dirty ? '● ' : '') + t.name.replace(/[<&]/g, '')}</option>`).join('');
-  const md = L.isMarkdown(tabB?.lang);
-  $('pane-b-src').classList.toggle('on', modeB !== 'rendered');
-  $('pane-b-rd').classList.toggle('on', modeB === 'rendered');
-  $('pane-b-rd').disabled = !md;
-  $('pane-b-src').parentElement.hidden = !md;
+function setModeB(mode) {
+  if (!viewB || !L.isMarkdown(tabB?.lang)) return;
+  modeB = mode;
+  viewB.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)) });
+  viewB.dispatch({ effects: EditorView.scrollIntoView(viewB.state.selection.main.head, { y: 'center' }) });
+  renderPaneB();
+  viewB.focus();
 }
 
-$('pane-b-tab').addEventListener('change', (e) => showInB(tabs[+e.target.value]).then(() => viewB?.focus()));
-$('pane-b-src').addEventListener('click', () => { modeB = 'source'; viewB?.dispatch({ effects: modeConf.reconfigure(modeExtensions('source')) }); renderPaneB(); viewB?.focus(); });
-$('pane-b-rd').addEventListener('click', () => { modeB = 'rendered'; viewB?.dispatch({ effects: modeConf.reconfigure(modeExtensions('rendered')) }); renderPaneB(); viewB?.focus(); });
+function renderPaneB() {
+  if (!viewB) return;
+  $('pane-b-file').textContent = (tabB?.dirty ? '● ' : '') + (tabB?.name || '');
+  $('pane-b-mode').hidden = !L.isMarkdown(tabB?.lang);
+  modeButton($('pane-b-mode'), modeB);
+  placeTools();
+}
+
+$('pane-a-mode').addEventListener('click', (e) => { setFocusB(false); setMode(e.currentTarget.dataset.to); });
+$('pane-b-mode').addEventListener('click', (e) => setModeB(e.currentTarget.dataset.to));
+$('pane-b-file').addEventListener('click', (e) => showPopup(tabs.map((t) => [(t.dirty ? '● ' : '') + t.name, () => showInB(t).then(() => viewB?.focus()), '', t === tabB]), e.currentTarget));
+new ResizeObserver(() => placeTools()).observe($('editor-host'));
 $('pane-b-close').addEventListener('click', closeSplit);
 
 // ---------------------------------------------------------------- images: paste and drop
@@ -3234,22 +3374,27 @@ window.addEventListener('focus', () => checkDisk());
 
 // ---------------------------------------------------------------- command palette
 
-function paletteItems() {
+/** Every item of the menus: { menu, prefix (of its submenu), label, cmd, keys, disabled }. */
+function menuItems() {
   const out = [];
-  const add = (prefix, items) => {
+  const walk = (menu, prefix, items) => {
     for (const it of items) {
       if (it === '-' || !Array.isArray(it)) continue;
       const [label, cmd, keys, , disabled] = it;
-      if (disabled) continue;
       if (cmd && typeof cmd === 'object' && cmd.sub) {
-        const sub = cmd.sub();
-        if (Array.isArray(sub)) add(prefix + label + ' › ', sub);
-        continue;
-      }
-      out.push({ label: prefix + label, keys, run: () => (typeof cmd === 'function' ? cmd() : run(cmd)) });
+        const sub = disabled ? null : cmd.sub();
+        if (Array.isArray(sub)) walk(menu, prefix + label + ' › ', sub);
+      } else out.push({ menu, prefix, label, cmd, keys, disabled });
     }
   };
-  for (const [name, m] of Object.entries(menus)) add(name + ': ', typeof m === 'function' ? m() : m);
+  for (const [name, m] of Object.entries(menus)) walk(name, '', typeof m === 'function' ? m() : m);
+  return out;
+}
+
+function paletteItems() {
+  const go = (cmd) => () => (typeof cmd === 'function' ? cmd() : run(cmd));
+  const out = menuItems().filter((it) => !it.disabled).map((it) => ({ label: it.menu + ': ' + it.prefix + it.label, keys: it.keys, run: go(it.cmd) }));
+  const add = (prefix, items) => { for (const [label, cmd, keys] of items) out.push({ label: prefix + label, keys, run: go(cmd) }); };
   add('Remote Vault Sync: ', [['Sync now', 'file.backup', ''], ['Browse server…', 'file.browseServer', '']]);
   add('Theme: ', Object.entries(T.themes).map(([id, t]) => [t.name, () => setSetting('theme', id), '']));
   tabs.forEach((t, i) => out.push({ label: 'Go to tab: ' + t.name, keys: t.path ? P.dirName(t.path) : '', run: () => activate(i) }));

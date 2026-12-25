@@ -6,7 +6,8 @@ import { Annotation, EditorSelection, EditorState, Facet, Prec, StateEffect, Sta
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, runScopeHandlers } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { isolateHistory, selectAll, standardKeymap } from '@codemirror/commands';
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { autoClose, autoCloseKeys } from './brackets.js';
+import { spellcheckLike } from './spell.js';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { extended } from './extended.js';
 import { footnotes } from './footnotes.js';
@@ -585,12 +586,12 @@ const tableEditor = ViewPlugin.fromClass(class {
         cellMode.of(true), startPressed.of(pressed),
         docDir.of(outer.facet(docDir)), docPath.of(outer.facet(docPath)), outerReferences.of(references(outer)),
         cellLanguage(), syntaxHighlighting(highlight), livePreview(),
-        drawSelection(), closeBrackets(), oneCell, breaks,
+        drawSelection(), autoClose(), oneCell, breaks,
         wikiExtension(), formatBar(),
-        EditorView.contentAttributes.of({ spellcheck: view.contentDOM.getAttribute('spellcheck') || 'false', 'aria-label': 'Table cell' }),
+        spellcheckLike(outer), EditorView.contentAttributes.of({ 'aria-label': 'Table cell' }),
         Prec.highest(EditorView.domEventHandlers({ keydown: (e) => this.backspaceHeld(e) })),
         Prec.high(keymap.of(this.keys())),
-        keymap.of([...closeBracketsKeymap, ...standardKeymap]),
+        keymap.of([...autoCloseKeys, ...standardKeymap]),
         Prec.lowest(EditorView.domEventHandlers({ keydown: (e) => this.otherKey(e) })),
         Prec.high(EditorView.domEventHandlers({ paste: (e) => this.pasteFiles(e) })),
         EditorView.domEventHandlers({

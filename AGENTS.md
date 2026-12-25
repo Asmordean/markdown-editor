@@ -97,14 +97,16 @@ Only when the maintainer asks.
 Planned work that isn't started. Don't begin an item until the maintainer says so; remove it when done.
 
 - **Markdown extensions ForgePad doesn't support.** Left until someone asks: heading IDs
-  (`## Title {#id}`), definition lists, emoji codes (`:smile:`), sub/superscript (`H~2~O`, `x^2^`) and
-  `[[toc]]`. Inline footnotes (`^[text]`) print but show as typed in Rendered mode, as do HTML
-  comments and `<details>` with blank lines inside.
+  (`## Title {#id}`), definition lists, emoji codes (`:smile:`) and `[[toc]]`. Inline footnotes
+  (`^[text]`) print but show as typed in Rendered mode, as do HTML comments and `<details>` with blank
+  lines inside.
 - **Word export: real equations.** Math goes in as its TeX source, but Word has its own equation
   format (OMML). KaTeX already gives MathML, which could be converted.
-- **A toolbar people can arrange** (possibly for 1.6). As in Kate's Configure Toolbars: choose which
-  buttons are shown and their order, the size of the icons, and where the toolbar sits (top, bottom,
-  left or right). Today the buttons are fixed in `index.html`, each with a `data-cmd` naming its command.
+- **More toolbar choices.** People can pick and order the buttons (`src/toolbar.js`). Still missing, as in
+  Kate's Configure Toolbars: the size of the icons, and where the toolbar sits (top, bottom, left or right).
+- **Custom icons in themes.** A theme's JSON could bring its own SVG icons for the commands in
+  `src/icons.js`. Themes get shared, so the SVG has to be made safe first.
+- **Linters people can install** for file types such as YAML and JSON. Low priority.
 - **A more comprehensive help section.** On hold until the basic features settle, so the help
   doesn't have to be rewritten as they change. Today there is only the Help panel in some dialogs, a
   list of shortcuts, and the README. Cover paste formatting, Tab in lists and the table toolbar too.

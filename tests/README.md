@@ -30,7 +30,8 @@ and Rendered mode. It reports numbers rather than passing or failing.
 
 ## Writing a test
 
-Copy one of the files in `tests/app`. A test prints a `PASS` or `FAIL` line for each check and
+Copy one of the files in `tests/app`. The shortest start is `tests/app/app.mjs`, which starts the app with
+your settings and files and has helpers for keys, menus and checks (`lists.test.mjs` shows how). A test prints a `PASS` or `FAIL` line for each check and
 exits with 1 if any failed. `tests/app/env.mjs` gives it the debug build (`bin`), a folder of
 its own (`dir`) and a free port (`port`). Before checking anything, make sure the app is using
 the test's vault (the existing tests stop if `settings.vault` isn't theirs).

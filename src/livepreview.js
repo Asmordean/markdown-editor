@@ -623,7 +623,7 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
           add(n.from, end, hide);
           return;
         }
-        case 'EmphasisMark': case 'StrikethroughMark': case 'HighlightMark':
+        case 'EmphasisMark': case 'StrikethroughMark': case 'HighlightMark': case 'SubscriptMark': case 'SuperscriptMark':
           add(n.from, n.to, shows(n.node.parent.from, n.node.parent.to) ? syn : hide);
           return;
         case 'CodeMark': {
@@ -634,6 +634,8 @@ function collect(state, tree, { active, carets, spans }, ranges = null) {
         case 'StrongEmphasis': add(n.from, n.to, mark('cm-lp-strong')); return;
         case 'Emphasis': add(n.from, n.to, mark('cm-lp-em')); return;
         case 'Strikethrough': add(n.from, n.to, mark('cm-lp-strike')); return;
+        case 'Subscript': add(n.from, n.to, mark('cm-lp-sub')); return;
+        case 'Superscript': add(n.from, n.to, mark('cm-lp-sup')); return;
         case 'Highlight': add(n.from, n.to, mark('cm-lp-hl')); return;
         case 'InlineCode': add(n.from, n.to, mark('cm-lp-code')); return;
         case 'Link': {
@@ -1210,5 +1212,5 @@ const theme = EditorView.theme({
 });
 
 export function livePreview({ tables = false } = {}) {
-  return [tables ? tableEditing() : [], listKeys, field, codeBlocks(), pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
+  return [tables ? tableEditing() : [], listKeys(), field, codeBlocks(), pressing, theme, EditorView.lineWrapping, EditorView.editorAttributes.of({ class: 'cm-rendered' })];
 }

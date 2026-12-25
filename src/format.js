@@ -8,9 +8,9 @@ import { ensureSyntaxTree, language, syntaxTree } from '@codemirror/language';
 import { WIKI_RE } from './notes.js';
 import { INLINE_MATH } from './mathdiag.js';
 
-const NODE = { strong: 'StrongEmphasis', em: 'Emphasis', strike: 'Strikethrough', code: 'InlineCode' };
+const NODE = { strong: 'StrongEmphasis', em: 'Emphasis', strike: 'Strikethrough', sub: 'Subscript', sup: 'Superscript', code: 'InlineCode' };
 const KIND = Object.fromEntries(Object.entries(NODE).map(([k, n]) => [n, k]));
-const MARKS = { strong: ['**', '__'], em: ['*', '_'], strike: ['~~'] };
+const MARKS = { strong: ['**', '__'], em: ['*', '_'], strike: ['~~'], sub: ['~'], sup: ['^'] };
 export const KINDS = Object.keys(NODE);
 /** What holds text with inline formatting. Each is worked on by itself. */
 const HOLDERS = /^(Paragraph|ATXHeading\d|SetextHeading\d|Task|TableCell)$/;
@@ -333,7 +333,7 @@ export function clearFormat(view, cell) {
   if (!formatsIn(view.state, cell)) return false;
   return dispatch(view, change(view.state, cell, (h, p) => {
     let { text, a, b } = h, all = ChangeSet.empty(text.length);
-    for (const k of ['code', 'strong', 'em', 'strike']) {
+    for (const k of ['code', 'strong', 'em', 'strike', 'sub', 'sup']) {
       const edits = formatEdits(p, text, a, b, k, false, h.inCell);
       if (!edits?.length) continue;
       const set = ChangeSet.of(edits, text.length);

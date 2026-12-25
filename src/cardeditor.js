@@ -5,7 +5,9 @@ import { EditorView, keymap, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { syntaxHighlighting } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { closeBrackets, closeBracketsKeymap, completionStatus, closeCompletion } from '@codemirror/autocomplete';
+import { completionStatus, closeCompletion } from '@codemirror/autocomplete';
+import { autoClose, autoCloseKeys } from './brackets.js';
+import { spellOn, spellcheck } from './spell.js';
 import { Prec } from '@codemirror/state';
 import { docDir, docPath, livePreview } from './livepreview.js';
 import { dirName } from './platform.js';
@@ -48,12 +50,12 @@ export function cardEditor(parent, text, path, onDone, at = null, hint = null) {
     state: EditorState.create({
       doc: text,
       extensions: [
-        history(), drawSelection(), closeBrackets(),
+        history(), drawSelection(), autoClose(),
         markdown({ base: markdownLanguage, extensions: [footnotes, extended] }),
         syntaxHighlighting(highlight),
         livePreview(), docDir.of(dirName(path)), docPath.of(path),
         wikiExtension(),
-        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'on' }),
+        spellcheck(spellOn(), 'md'),
         // Esc closes an open suggestion list first, otherwise finishes the card.
         Prec.highest(EditorView.domEventHandlers({
           keydown: (e, v) => {
@@ -66,7 +68,7 @@ export function cardEditor(parent, text, path, onDone, at = null, hint = null) {
         keymap.of([
           { key: 'Mod-Enter', run: () => { finish(); return true; } },
           { key: 'Mod-b', run: wrap('**') }, { key: 'Mod-i', run: wrap('*') }, { key: 'Mod-`', run: wrap('`') },
-          ...tableKeys, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap
+          ...tableKeys, ...autoCloseKeys, ...defaultKeymap, ...historyKeymap
         ]),
         cardTheme,
         EditorView.domEventHandlers({

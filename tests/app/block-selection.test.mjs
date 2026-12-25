@@ -49,7 +49,7 @@ try {
   };
 
   // Block mode is on from here; the button is what a person clicks.
-  await ev(`document.querySelector('#tb-block').click()`);
+  await ev(`document.querySelector('#toolbar [data-cmd="edit.blockMode"]').click()`);
   const ten = '0123456789', three = [ten, ten, ten].join('\n');
 
   await set(three);
@@ -174,7 +174,7 @@ try {
   same('the copy has the same columns of each line', await clipboard(), ['2345', long.slice(2, 6), '2345'].join('\n'));
 
   // Outside block mode.
-  await ev(`document.querySelector('#tb-block').click()`);
+  await ev(`document.querySelector('#toolbar [data-cmd="edit.blockMode"]').click()`);
   await set(three);
   await drag([1, 2], [2, 5]);
   same('without block mode a drag selects text as usual', await ev(`const s = window.forgePad.view.state.selection; return s.ranges.length + ' ' + s.main.from + ' ' + s.main.to`), '1 2 16');

@@ -41,6 +41,13 @@ def table(pkgs):
     return '\n'.join(rows)
 
 
+def dictionary_licence():
+    # The word lists ask for their notices in every copy. The three files differ only in name and date.
+    with open('node_modules/dictionary-en/license') as f:
+        text = f.read()
+    return text[text.index('COPYRIGHT, SOURCES, and CREDITS:'):text.index('Build Date:')].rstrip()
+
+
 def main():
     npm, cargo = npm_packages(), cargo_packages()
     flagged = [f'{n} {v}: {l}' for (n, v), l in {**npm, **cargo}.items()
@@ -66,6 +73,15 @@ requires.
 ## Rust crates (compiled into the app)
 
 {table(cargo)}
+
+## English dictionaries
+
+The spelling dictionaries (`dictionary-en`, `dictionary-en-ca` and `dictionary-en-gb`) are made from SCOWL,
+<http://wordlist.sourceforge.net>, and come with these notices:
+
+```text
+{dictionary_licence()}
+```
 
 ## Adapted code
 

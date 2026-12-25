@@ -147,8 +147,8 @@ async function inlineRuns(children, path, base = {}) {
       case 'em_close': st.italics = false; break;
       case 's_open': st.strike = true; break;
       case 's_close': st.strike = false; break;
-      case 'mark_open': tags.push('mark'); break;
-      case 'mark_close': tags.splice(tags.lastIndexOf('mark'), 1); break;
+      case 'mark_open': case 'sub_open': case 'sup_open': tags.push(t.tag); break;
+      case 'mark_close': case 'sub_close': case 'sup_close': tags.splice(tags.lastIndexOf(t.tag), 1); break;
       case 'code_inline': push(new TextRun({ text: t.content, font: MONO, ...style(), shading: { type: ShadingType.CLEAR, fill: 'F1F3F5', color: 'auto' } })); break;
       case 'math_inline': push(new TextRun({ text: t.content, font: 'Cambria Math', ...style({ italics: true }) })); break;
       case 'softbreak': push(new TextRun({ text: ' ', ...style() })); break;

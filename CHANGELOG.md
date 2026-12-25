@@ -17,9 +17,26 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   windows on launch* turns that off.
 - **Read-only copies.** Opening a file that another window has open asks whether to go to that window or
   to open a read-only copy, which follows what is saved there and can be saved under another name.
+- **A toolbar you can arrange.** Right-click it, or use Settings › Configure Toolbar…, to add, remove and
+  reorder buttons. Nearly every menu command can be on it, and the menus show the same icons.
+- **Spell check with English dictionaries of its own** (Canada, UK and US), so nothing has to be installed.
+  Misspelled words get a wavy line, and a right-click on one gives suggestions.
+- **Your own dictionary**: *Add to Dictionary* in that menu, or Edit › Add Word to Dictionary. Preferences ›
+  Writing › *Edit words…* shows the list.
+- **Subscript and superscript**: `H~2~O` and `m^2^`, in Rendered mode, print, PDF, HTML and Word, with
+  buttons on the toolbar over selected text. `~text~` after a space is still strikethrough, as on GitHub.
+- **Colours in the Vault list**: right-click a file or folder › Colour. The six colours are the theme's
+  (`vaultColor1` to `vaultColor6` in its JSON). Remote Sync takes your choices along.
+- **Colour codes show their colour** in Source mode: a small square beside the line number for codes such as
+  `#1b6ac9`. Click it for a larger swatch, with red, green and blue sliders that change the code.
+- **Preferences › General › *Close brackets and quotes automatically***, to turn that off.
 
 ### Changed
 
+- **The Source / Rendered switch is an icon inside the note**, at its top right, and only Markdown files
+  have it. In split view each side has its own, and the extra bar above the second side is gone.
+- **Split view shows the other display mode**: a note you see rendered opens as source beside it, and the
+  other way round. Preferences › General turns that off.
 - Settings changed in one window apply in the others straight away. The zoom and the side panel are each
   window's own.
 - A file opened from the file manager goes to the window that has it open, or to the one used last.
@@ -27,6 +44,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Fixed
 
+- Tab on a numbered list item starts the new level at 1.
+- In a list, Backspace on an empty item leaves the caret where the number or bullet was, so a new bullet
+  typed there stays on the same level.
 - Changing the vault takes the unsaved text of open tabs along to the new vault. Before, a restart could
   leave those tabs out, with their text still in the old vault's `.temp` folder.
 

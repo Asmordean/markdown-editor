@@ -10,12 +10,14 @@ import {
   HighlightStyle, syntaxHighlighting, indentOnInput, bracketMatching, foldGutter, foldKeymap
 } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { autoClose, autoCloseKeys } from './brackets.js';
 import { tags as t } from '@lezer/highlight';
 import { highlighted } from './extended.js';
 import { livePreview } from './livepreview.js';
 import { formatBar } from './formatbar.js';
 import { writingModes } from './focus.js';
+import { colourCodes } from './colourcodes.js';
+import { listKeys } from './lists.js';
 import { spellcheck } from './spell.js';
 import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBlockMode } from './column.js';
 import { showMinimap } from './minimap.js';
@@ -147,7 +149,7 @@ const dragGhost = EditorView.domEventHandlers({
   }
 });
 
-const sourceMode = [lineNumbers(), foldGutter(), highlightActiveLineGutter()];
+const sourceMode = [lineNumbers(), colourCodes, foldGutter(), highlightActiveLineGutter(), listKeys(true)];
 
 /** Extensions for the given view mode. */
 export function modeExtensions(mode) {
@@ -173,7 +175,7 @@ export function createState(opts) {
       indentOnInput(),
       syntaxHighlighting(highlight),
       bracketMatching(),
-      closeBrackets(),
+      autoClose(),
       rectangularSelection({ eventFilter: (e) => e.button === 0 && (e.altKey || isBlockMode()) }),
       crosshairCursor(),
       blockSelectionSupport,
@@ -194,7 +196,7 @@ export function createState(opts) {
         ...columnKeys,
         ...overwriteKeys,
         ...(opts.extraKeys || []),
-        ...closeBracketsKeymap,
+        ...autoCloseKeys,
         ...defaultKeymap,
         ...searchKeymap,
         ...historyKeymap,

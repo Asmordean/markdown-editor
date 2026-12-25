@@ -85,11 +85,30 @@ try {
   ok('the caret shows the symbols', (await lines())[0].startsWith('a ~gone~ b also'), await lines());
   await show('日本==語==です');
   ok('without spaces, where there are none', (await lines())[0] === '日本語です', await lines());
-  const plain = ['x==1 && y==2', 'a == b == c', 'H~2~O', 'PATH=~/bin:~/lib', 'from ~5 to ~10', '=== three ===', '`==code==`', '\\==no\\=='];
+  const plain = ['x==1 && y==2', 'a == b == c', '日本~語 ~です', 'PATH=~/bin:~/lib', 'from ~5 to ~10', '=== three ===', '`==code==`', '\\==no\\=='];
   await show(plain.join('\n\n'));
   ok('text that only looks like them stays', (await q('.cm-lp-strike')).length === 0 && (await q('.cm-lp-hl')).length === 0, await lines());
   const page = await html(plain.join('\n\n'));
   ok('in HTML too', !/<s>|<mark>/.test(page), page);
+
+  // ---- sub- and superscript
+  await show('H~2~O, x^2^ and 2^**nd**^, not ~gone~ or ~~this~~');
+  ok('H~2~O and x^2^', (await lines())[0] === 'H2O, x2 and 2nd, not gone or this' && same([await q('.cm-lp-sub'), (await q('.cm-lp-sup')).join('|'), await q('.cm-lp-strike')], [['2'], '2|nd', ['gone', 'this']]), [await lines(), await q('.cm-lp-sup')]);
+  await caret(2);
+  ok('the caret shows their symbols', (await lines())[0].startsWith('H~2~O, x2 and'), await lines());
+  const noScript = ['$a^2+b^2$ and $x~1~y$', '2 ^ 3 ^ 4', 'a^b c^d', 'x\\^2^', '[a^b](u^c)', '`x^2^`', '10~20', 'a~/b~c', 'x[^1][^2]'];
+  await show(noScript.join('\n\n'));
+  ok('formulas, links and code keep their symbols', (await q('.cm-lp-sub')).length === 0 && (await q('.cm-lp-sup')).length === 0, await lines());
+  const noPage = await html(noScript.join('\n\n')); ok('in HTML too', !/<su[bp]>(?!<a)/.test(noPage.replace(/<(math|span)[\s\S]*?<\/\1>/g, '')), noPage);
+  await show('| A |\n|---|\n| H~2~O x^2^ |'); ok('in tables', same([await q('td sub'), await q('td sup')], [['2'], ['2']]), await q('table', 'innerHTML'));
+  ok('HTML: sub and sup', (await html('H~2~O x^2^ y^*n*^')).includes('H<sub>2</sub>O x<sup>2</sup> y<sup><em>n</em></sup>'), await html('H~2~O x^2^ y^*n*^'));
+  const scripts = await word('H~2~O x^3^'); ok('Word: sub and sup', part(scripts, 'r', '>2<').includes('w:val="subscript"') && part(scripts, 'r', '>3<').includes('w:val="superscript"'), part(scripts, 'r', '>2<'));
+  await show('x2 y'); await ev(`const v=window.forgePad.view;v.focus();v.dispatch({selection:{anchor:1,head:2},userEvent:'select'});window.forgePad.run('fmt.sup')`); await nap(80);
+  const doc1 = () => ev(`return window.forgePad.view.state.doc.line(1).text`);
+  ok('Format › Superscript', (await doc1()) === 'x^2^ y', await doc1());
+  await ev(`window.forgePad.run('fmt.sup')`); await nap(80); ok('and off again', (await doc1()) === 'x2 y', await doc1());
+  await ev(`window.forgePad.run('view.source')`); await nap(80); await ev(`const v=window.forgePad.view;v.dispatch({selection:{anchor:1,head:2}});window.forgePad.run('fmt.sub')`); ok('in Source mode', (await doc1()) === 'x~2~ y', await doc1());
+  await ev(`window.forgePad.run('view.rendered')`); await nap(80);
 
   // ---- tables, HTML and print
   await show('| A |\n|---|\n| ~x~ ==y== |');

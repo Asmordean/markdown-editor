@@ -51,7 +51,7 @@ editors I use into a single application without going too far overboard.
 - **Version history** (Preferences): every save also writes
   `<vault>/.versionhistory/<name>_<yyyy-mm-dd-hh-mm-ss>.gz`, keeping the last *X*
   versions of each file. File › Version history opens an old version in a new tab.
-- **Source / Rendered toggle** for Markdown (`Ctrl+/`). Rendered mode is editable:
+- **Source / Rendered toggle** for Markdown (`Ctrl+/`, or the icon at the top right of the note). Rendered mode is editable:
   markup hides and styles itself, and reappears just for the bold text, link or code the caret is
   in (or on the whole line, with Preferences › *Stay rendered while editing* off). Tables,
   rules, images and task boxes render in place. Click a table cell to type in it (below);
@@ -61,7 +61,7 @@ editors I use into a single application without going too far overboard.
   more loaded on demand. Override any tab from the Language menu or the status bar.
 - **Outline panel** (`Ctrl+Shift+L`): Markdown headings, or functions and classes in
   JS, PHP and shell files. Click to jump; the current section is highlighted.
-- **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
+- **Vault browser** in the side panel lists every file and folder in the vault (hidden ones such as `.temp` are skipped); binary files open in the hex view. Right-click for New Note, New Folder, Rename, Delete (to the Recycle Bin / Trash), Colour, Save to Original and Show in file manager. Hovering a file shows where it came from and that file's date and size.
 - **Where vault files came from**: *Save to Vault* remembers the original location in `<vault>/.forgepad/origins.json`. *Save to Original…* (vault or tab right-click menu) writes the file back there after showing the size and date difference. Vault files show a small green vault icon on their tab.
 - **Side panel button** at the end of the panel's tab row (`Ctrl+Shift+L`) folds the panel down to just that button and back. The toolbar button with the same icon turned around shows or hides the minimap.
 - **JSON outline**: JSON files list their keys in the side panel, nested as in the file.
@@ -79,6 +79,11 @@ editors I use into a single application without going too far overboard.
   default display mode (Rendered or Source), automatic spell check and dictionary, paper size,
   margins and text size for printing, vault folder and version history.
 - **Recent files** and **Open files** lists under the File menu.
+- **Your own toolbar**: right-click it (or Settings › Configure Toolbar…) to add, remove and reorder buttons.
+- **Spell check** for notes and plain text, with English dictionaries (Canada, UK, US) built in. Right-click a
+  marked word for suggestions or to add it to your own dictionary.
+- **Colour codes** such as `#1b6ac9` get a small square of their colour beside the line number in Source mode.
+  Click it for a larger swatch with sliders to change the colour.
 - **Print and PDF** (`Ctrl+P`, `Ctrl+Shift+E`): prints a clean, light-themed render of
   the document, or saves it as a PDF file without the print window. Paper, margins and text size
   are in Preferences › Printing. **Export as HTML** writes a standalone page.
@@ -89,7 +94,8 @@ editors I use into a single application without going too far overboard.
   also set the colours of Markdown symbols on the line you're editing
   (`renderedMdBackground`, `renderedMdForeground`) of canvas cards (`canvasNoteBackground`) and
   of the bar shown while editing a template or theme (`alertBackground`), and of the box in the
-  minimap that shows which part of the note is on screen (`minimapPosition`).
+  minimap that shows which part of the note is on screen (`minimapPosition`), and the six colours for
+  files and folders in the Vault list (`vaultColor1` to `vaultColor6`).
 - **Markdown appearance as JSON**: `markdown-style.json` in the settings folder sets
   CSS for headings, code, quotes, links, tables and so on in Rendered mode.
 - **Column editing like Notepad++**: Alt+drag, Alt+Shift+click or Alt+Shift+arrows for a
@@ -124,6 +130,7 @@ editors I use into a single application without going too far overboard.
   folder, with match case, whole word and regex, optional file types; click a result to
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
 - **Split view** (`Ctrl+\`): a second pane with its own file and Source/Rendered mode.
+  A note opens there in the other mode, unless Preferences › General says otherwise.
   The same file in both panes stays in sync. Right-click a tab › Open in split view.
 - **Several windows**: right-click a tab › Open in New Window, or drag the tab away from the tab bar,
   to give a file a window of its own. Drop it on another window (or use Move to Window) to move it
@@ -220,6 +227,8 @@ editors I use into a single application without going too far overboard.
   drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
   shows under it (or above it, for inline math) and follows your typing.
 - **GitHub's extras**: coloured boxes (`> [!NOTE]`), `==highlight==` and `~strikethrough~`, in Rendered mode and every export.
+- **Subscript and superscript**: `H~2~O` and `m^2^`. The `~` is subscript right after a letter, number or
+  closing bracket, and strikethrough elsewhere.
 - **HTML in notes**: simple tags (`<br>`, `<sub>`, `<kbd>`, `<mark>`, `<img width="200">` and so on) and
   blocks such as `<div align="center">` and `<details>` are drawn in Rendered mode. Scripts and styles never run.
 - **Diagrams**: a ```` ```mermaid ```` code block is drawn as a flowchart, sequence diagram,
@@ -372,10 +381,14 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/windows.js`, `src-tauri/src/multiwindow.rs` | Several windows: moving tabs, closed windows, which window has which file |
 | `src-tauri/src/tabdrag.rs` | The picture of a tab dragged out of its window (Linux) |
 | `src/prefs.js` | Preferences and first-run dialogs |
-| `src/spell.js` | Spell check (prose only) |
+| `src/spell.js` | Spell check (prose only) and the user's dictionary |
+| `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
+| `src/brackets.js` | Closing brackets and quotes automatically |
+| `src/colourcodes.js` | The squares beside colour codes in Source mode |
+| `src/vaultcolours.js` | Colours of files and folders in the Vault list |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
-| `src/extended.js` | Highlight, one-tilde strikethrough and `> [!NOTE]` boxes |
+| `src/extended.js` | Highlight, one-tilde strikethrough, sub/superscript and `> [!NOTE]` boxes |
 | `src/html.js` | HTML tags inside notes: which are drawn, and made safe |
 | `src/footnotes.js` | Footnotes, for the editor's Markdown parser |
 | `src/references.js` | Addresses kept apart from the text (`[label]: address`) for links and pictures |
@@ -393,7 +406,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/links.js` | Following Markdown links to files and headings, Back / Forward |
 | `src/mathdiag.js` | KaTeX math and Mermaid diagrams (loaded on first use) |
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
-| `src/lists.js` | Tab and Shift+Tab in lists in Rendered mode |
+| `src/lists.js` | Tab, Shift+Tab and Backspace in lists |
 | `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
@@ -409,10 +422,9 @@ Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).
 Temp notes and a session file for each window are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
 
-Spell check uses the system's checker. Pick the spelling (English Canada, UK or US) in
-Preferences › Writing. On Linux install the Hunspell dictionaries
-(`sudo pacman -S hunspell-en_ca hunspell-en_gb hunspell-en_us` on CachyOS/Arch). On Windows
-add the language under Settings › Time & language › Language & region.
+Spell check has its own dictionaries for English (Canada, UK and US). Pick one in Preferences › Writing.
+Other languages use the system's checker: on Linux install the language's Hunspell dictionary; on
+Windows add the language under Settings › Time & language › Language & region.
 
 ## License
 
