@@ -26,7 +26,8 @@ fails gets one more run by itself before it counts.
 The Rust tests: `cd src-tauri && cargo test --lib`.
 
 `tests/perf/typing-speed.mjs` measures how long a key takes in a 27,000-line note, in Source
-and Rendered mode. It reports numbers rather than passing or failing.
+and Rendered mode. `tests/perf/large-vault.mjs` measures how long the window stops responding in a
+vault of 3,000 notes. They report numbers rather than passing or failing.
 
 ## Writing a test
 

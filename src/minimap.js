@@ -20,6 +20,11 @@ const Scale = {
 };
 const WIDTH_RATIO = 6;
 
+// A big file whose minimap takes longer than this (ms) to work out goes without: main.js hears of
+// it as "fp-minimap-slow". Smaller files always get one, however busy the computer is.
+const PATIENCE = 1500;
+const BIG = 500000; // characters
+
 const Config = Facet.define({
   combine: (c) => {
     const configs = c.filter(Boolean).map(({ create, ...rest }) => ({ ...rest, enabled: true }));
@@ -59,12 +64,25 @@ function textWidth(font, s) {
   return w;
 }
 
+const HUGE_LINE = 100000;
+/** The rows of a huge line (a picture inside an SVG, minified code): evenly long, going by samples of its text. */
+function evenRows(text, font, width) {
+  const len = text.length, sample = [0, len >> 1, len - 1000].map((i) => text.slice(i, i + 1000));
+  const char = sample.reduce((w, s) => w + textWidth(font, s), 0) / 3000;
+  const word = 3000 / (sample.join('').split(/\s+/).length || 1); // rows end at a space, half a word early on average
+  const per = Math.max(1, Math.floor(width / char - (word < width / char ? word / 2 : 0)));
+  return { length: Math.ceil(len / per), at: (i) => [i * per, Math.min(len, (i + 1) * per)] };
+}
+
 /**
  * Splits a line of text into the rows it wraps to in `width` pixels of `font`, as the editor
- * wraps it: at spaces, a word too long for a row broken where it fills one. [[from, to]] offsets.
+ * wraps it: at spaces, a word too long for a row broken where it fills one. [from, to] offsets,
+ * from .at(i), and .length of them.
  */
 function wrapText(text, font, width) {
-  if (!(width < Infinity) || textWidth(font, text) <= width) return [[0, text.length]];
+  if (!(width < Infinity)) return [[0, text.length]];
+  if (text.length > HUGE_LINE) return evenRows(text, font, width);
+  if (textWidth(font, text) <= width) return [[0, text.length]];
   const out = [], re = /\S+\s*|\s+/g;
   let start = 0, x = 0, t;
   while ((t = re.exec(text))) {
@@ -72,9 +90,12 @@ function wrapText(text, font, width) {
     if (x > 0 && x + w > width) { out.push([start, t.index]); start = t.index; x = 0; }
     if (w > width) { // longer than a row: break it by the letter
       let i = t.index, end = t.index + word.length;
+      const fits = (j) => textWidth(font, text.slice(i, j)) <= width - x;
       while (i < end) {
-        let j = i + 1;
-        while (j < end && textWidth(font, text.slice(i, j + 1)) <= width - x) j++;
+        // From where it should be by the average letter, to the last one that fits.
+        let j = Math.min(end, Math.max(i + 1, i + Math.floor((width - x) / (w / word.length))));
+        while (j > i + 1 && !fits(j)) j--;
+        while (j < end && fits(j + 1)) j++;
         if (j < end) { out.push([start, j]); start = j; x = 0; } else x += textWidth(font, text.slice(i, j));
         i = j;
       }
@@ -222,9 +243,10 @@ class RowMap {
 
   /**
    * Counts what needs counting, for this state and look. `measure` is { key, unit, rowsOf(view of
-   * a line) }; a new key (another width or theme) counts every line again. Returns this.
+   * a line) }; a new key (another width or theme) counts every line again. Returns this, or null
+   * when it isn't done by `until`.
    */
-  sync(state, measure) {
+  sync(state, measure, until = Infinity) {
     const doc = state.doc;
     if (!this.counts || measure.key !== this.key || doc !== this.doc) {
       this.counts = new Array(doc.lines).fill(NaN);
@@ -241,6 +263,7 @@ class RowMap {
     const sets = noteDecos(state), counts = this.counts;
     for (let n = 1; n <= counts.length; n++) {
       if (!Number.isNaN(counts[n - 1])) continue;
+      if (n % 8 === 0 && performance.now() > until) return null;
       const v = lineView(state, sets, n);
       counts[n - 1] = v.under ? 0 : measure.rowsOf(v, n);
     }
@@ -373,8 +396,8 @@ class Painter {
     return m;
   }
 
-  /** The rows lines first..last are drawn as: [{ dy (in rows), pieces }]. See RowMap. */
-  unitRows(state, map, first, last) {
+  /** The rows lines first..last are drawn as: [{ dy (in rows), pieces }], those between dy = a and b at least. See RowMap. */
+  unitRows(state, map, first, last, a, b) {
     const doc = state.doc, from = doc.line(first).from, to = doc.line(last).to, folds = [];
     foldedRanges(state).between(from, to, (a, b) => { folds.push({ from: a, to: b }); });
     if (folds.length) { // a fold: one row, "…" where the folded text is
@@ -399,10 +422,12 @@ class Painter {
     }
     const m = this.metrics(v.look, v.styles), text = shownText(state, v.parts), step = m.lineHeight / map.unitLine;
     const fallback = [{ from: doc.line(first).from, to: doc.line(first).from }]; // an empty line
-    return wrapText(text, m.font, map.measure.widthOf(m)).map(([a, b], i) => {
-      const pieces = piecesOf(v.parts, a, b);
-      return { dy: i * step, pieces: pieces.length ? pieces : fallback };
-    });
+    const rows = wrapText(text, m.font, map.measure.widthOf(m)), out = [];
+    for (let i = Math.max(0, Math.floor(a / step) - 1); i < rows.length && i * step <= b; i++) {
+      const pieces = piecesOf(v.parts, ...rows.at(i));
+      out.push({ dy: i * step, pieces: pieces.length ? pieces : fallback });
+    }
+    return out;
   }
 
   font(tags) {
@@ -445,21 +470,38 @@ class Painter {
     // Which rows show: the minimap slides along with the note.
     const { canvasTop, pad } = geometry(view, map, lineHeight, canvas.height), doc = state.doc;
     const pieces = [];
+    // Without word wrap a row can be millions of characters long: only its start can be seen (narrow letters: 4 in a column).
+    const widest = 4 * Math.ceil(canvas.width / charWidth);
+    const clip = (row) => {
+      const out = [];
+      for (let i = 0, left = widest; i < row.length && left > 0; i++) {
+        const p = row[i], len = p.folded || p.gap ? 1 : p.to - p.from;
+        out.push(len > left ? { ...p, to: p.from + left } : p);
+        left -= len;
+      }
+      return out;
+    };
     for (let n = map.lineAtRow(Math.max(0, (canvasTop - pad) / lineHeight)); n <= doc.lines; ) {
       const [first, last] = map.unitOf(n), top = pad + map.start[first - 1] * lineHeight - canvasTop;
       if (top >= canvas.height) break;
-      for (const { dy, pieces: row } of this.unitRows(state, map, first, last)) {
+      for (const { dy, pieces: row } of this.unitRows(state, map, first, last, -top / lineHeight - 1, (canvas.height - top) / lineHeight)) {
         const y = top + dy * lineHeight;
-        if (y + lineHeight > 0 && y < canvas.height) { row.y = y; pieces.push(row); }
+        if (y + lineHeight > 0 && y < canvas.height) { const r = clip(row); r.y = y; pieces.push(r); }
       }
       n = last + 1;
     }
     if (!pieces.length) return;
 
-    // Colours for all of it in one pass over the editor's own syntax tree (what's parsed so far).
+    // Colours from the editor's own syntax tree (what's parsed so far): in one pass, except where a
+    // long part that isn't drawn lies between.
     const marks = [], tree = syntaxTree(state);
     const from = pieces[0][0].from, to = pieces[pieces.length - 1].at(-1).to;
-    highlightTree(tree, { style: (tags) => highlightingFor(state, tags) }, (a, b, tags) => marks.push({ from: a, to: b, tags }), from, to);
+    const spans = [];
+    for (const row of pieces) {
+      const a = row[0].from, b = row.at(-1).to, prev = spans.at(-1);
+      if (prev && a - prev[1] < 2000) prev[1] = Math.max(prev[1], b); else spans.push([a, b]);
+    }
+    for (const span of spans) highlightTree(tree, { style: (tags) => highlightingFor(state, tags) }, (a, b, tags) => marks.push({ from: a, to: b, tags }), ...span);
     let m = 0;
     const sel = state.selection.ranges.filter((r) => !r.empty && r.to > from && r.from < to);
 
@@ -543,6 +585,7 @@ const minimapView = ViewPlugin.fromClass(class {
     this.dom.classList.add('cm-gutters', 'cm-minimap-gutter');
     this.inner.appendChild(this.canvas);
     this.dom.appendChild(this.inner);
+    this.gaveUp = false;
     view.scrollDOM.insertBefore(this.dom, view.contentDOM.nextSibling);
     this.schedule();
   }
@@ -569,6 +612,17 @@ const minimapView = ViewPlugin.fromClass(class {
     if (now && (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || u.focusChanged || foldsChanged(u) || u.state.facet(Config) !== u.startState.facet(Config))) this.schedule();
   }
 
+  /** Whether to take as long as it needs: for a file that isn't big, or when it was asked for all the same. */
+  get patient() { return this.view.state.doc.length < BIG || !!this.view.state.facet(showMinimap)?.patient; }
+
+  /** It takes too long: nothing more is worked out, and the app takes the minimap away. */
+  giveUp() {
+    if (this.gaveUp) return;
+    this.gaveUp = true;
+    const { view } = this, { doc } = view.state;
+    setTimeout(() => { if (view.state.doc === doc) window.dispatchEvent(new CustomEvent('fp-minimap-slow', { detail: view })); else this.gaveUp = false; });
+  }
+
   /** Draws in the next frame, once however many changes come before it. */
   schedule() {
     if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.render(); });
@@ -592,7 +646,10 @@ const minimapView = ViewPlugin.fromClass(class {
     // Setting the size clears the canvas, so only when it changes.
     if (canvas.width !== Math.round(w * Scale.PixelMultiplier)) canvas.width = Math.round(w * Scale.PixelMultiplier);
     if (canvas.height !== Math.round(h * Scale.PixelMultiplier)) canvas.height = Math.round(h * Scale.PixelMultiplier);
-    this.painter.draw(canvas, view.state.facet(Config).displayText, this.rows());
+    const began = performance.now(), map = this.rows();
+    if (!map) return;
+    this.painter.draw(canvas, view.state.facet(Config).displayText, map);
+    if (!this.patient && performance.now() - began > PATIENCE) { this.giveUp(); return; }
     view.plugin(overlayView)?.place(); // the box, from the same rows
     this.testHooks();
   }
@@ -612,12 +669,13 @@ const minimapView = ViewPlugin.fromClass(class {
     };
   }
 
-  /** The rows, up to date for the current text, folds, decorations, look and width. */
+  /** The rows, up to date for the current text, folds, decorations, look and width; null if that takes too long. */
   rows() {
+    if (this.gaveUp) return null;
     const { view, painter } = this, plain = painter.metrics(''), cs = getComputedStyle(view.contentDOM);
     const width = view.contentDOM.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), wrap = view.lineWrapping;
     const widthOf = (m) => (wrap ? Math.max(4 * m.charWidth, width - m.padX) : Infinity);
-    return this.map.sync(view.state, {
+    const map = this.map.sync(view.state, {
       key: `${width}|${wrap}|${painter.look}`,
       unit: plain.lineHeight,
       widthOf,
@@ -626,7 +684,9 @@ const minimapView = ViewPlugin.fromClass(class {
         const m = painter.metrics(v.look, v.styles);
         return (wrapText(shownText(view.state, v.parts), m.font, widthOf(m)).length * m.lineHeight + v.extra) / plain.lineHeight;
       }
-    });
+    }, this.patient ? Infinity : performance.now() + PATIENCE);
+    if (!map) this.giveUp();
+    return map;
   }
 
   destroy() { this.remove(); }
@@ -689,6 +749,7 @@ const overlayView = ViewPlugin.fromClass(class {
     const mm = this.view.plugin(minimapView), canvas = mm?.canvas;
     if (!canvas || !canvas.height) return;
     const map = mm.rows(), lineHeight = mm.painter.font('').lineHeight;
+    if (!map) return;
     const g = geometry(this.view, map, lineHeight, canvas.height), px = Scale.PixelMultiplier;
     this.dom.style.top = g.top / px + 'px';
     this.dom.style.height = Math.max(4, g.height / px) + 'px';
@@ -782,7 +843,7 @@ const theme = EditorView.theme({
 
 /**
  * Shows the minimap: { create: (view) => ({ dom }), displayText: 'characters' | 'blocks',
- * showOverlay: 'always' | 'mouse-over' }. Null for none.
+ * showOverlay: 'always' | 'mouse-over', patient: true to never give up on a big file }. Null for none.
  */
 export const showMinimap = Facet.define({
   combine: (c) => c.find((o) => o != null) ?? null,

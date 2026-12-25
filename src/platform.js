@@ -364,9 +364,12 @@ export function onCloseRequested(cb) {
   else window.addEventListener('beforeunload', () => { cb(); });
 }
 
-/** Every Markdown note under root with its text: [{ path, text, modified }]. */
-export async function readNotes(root) {
-  if (isTauri) return invoke('read_notes', { root });
+/**
+ * Every Markdown note under root: [{ path, text, modified, stamp }]. `known` is { path: stamp } from
+ * the last time; a note that hasn't changed since comes with `text` null. A secure note has no stamp.
+ */
+export async function readNotes(root, known = {}) {
+  if (isTauri) return invoke('read_notes', { root, known });
   const out = [];
   for (const k of Object.keys(localStorage)) {
     if (!k.startsWith('fs:')) continue;

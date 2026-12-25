@@ -578,38 +578,48 @@ fn collect_files(dir: &Path, exts: &[String], out: &mut Vec<PathBuf>, limit: usi
 #[derive(serde::Serialize)]
 struct NoteText {
     path: String,
-    text: String,
+    /// None: unchanged, going by the stamp the page has for it.
+    text: Option<String>,
     modified: u64,
+    /// When it was changed and its size. None for a secure note: whether that can be read
+    /// depends on the lock, so it's opened again every time.
+    stamp: Option<String>,
 }
 
-/// Every Markdown note in the vault with its text, for wiki links, backlinks and tags.
+/// Every Markdown note in the vault with its text, for wiki links, backlinks and tags. Notes
+/// that still have the stamp in `known` aren't read again.
 /// Notes in a locked secure folder, and files over 1 MB, are left out.
 #[tauri::command]
-async fn read_notes(root: String) -> Result<Vec<NoteText>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut paths = Vec::new();
-        collect_files(Path::new(&root), &["md".into(), "markdown".into()], &mut paths, 20_000);
-        let mut out = Vec::with_capacity(paths.len());
-        for p in paths {
-            let Ok(md) = fs::metadata(&p) else { continue };
-            if md.len() > 1024 * 1024 {
-                continue;
-            }
-            let Ok(bytes) = fs::read(&p) else { continue };
-            let Ok(bytes) = secure::open_bytes(bytes) else { continue };
-            let Ok(text) = String::from_utf8(bytes) else { continue };
-            let modified = md
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            out.push(NoteText { path: p.to_string_lossy().into_owned(), text, modified });
+async fn read_notes(root: String, known: std::collections::HashMap<String, String>) -> Result<Vec<NoteText>, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(notes_since(Path::new(&root), &known)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn notes_since(root: &Path, known: &std::collections::HashMap<String, String>) -> Vec<NoteText> {
+    let mut paths = Vec::new();
+    collect_files(root, &["md".into(), "markdown".into()], &mut paths, 20_000);
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        let Ok(md) = fs::metadata(&p) else { continue };
+        if md.len() > 1024 * 1024 {
+            continue;
         }
-        Ok(out)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+        let since = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default();
+        let stamp = format!("{}:{}", since.as_nanos(), md.len());
+        let modified = since.as_millis() as u64;
+        let path = p.to_string_lossy().into_owned();
+        if known.get(&path) == Some(&stamp) {
+            out.push(NoteText { path, text: None, modified, stamp: Some(stamp) });
+            continue;
+        }
+        let Ok(raw) = fs::read(&p) else { continue };
+        let secure = secure::is_encrypted(&raw);
+        let Ok(bytes) = secure::open_bytes(raw) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        out.push(NoteText { path, text: Some(text), modified, stamp: (!secure).then_some(stamp) });
+    }
+    out
 }
 
 fn utf16_len(s: &str) -> usize {
@@ -1393,6 +1403,26 @@ mod tests {
         assert_eq!(source_url(b"Version:0.9\r\nSourceURL:about:blank\r\n<html>"), None);
         assert_eq!(clip_text(b"\xff\xfea\0b\0"), "ab");
         assert_eq!(clip_text("é".as_bytes()), "é");
+    }
+
+    #[test]
+    fn unchanged_notes_are_not_read_again() {
+        let root = std::env::temp_dir().join(format!("forgepad-notes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "one").unwrap();
+        fs::write(root.join("sub/b.md"), "two").unwrap();
+        fs::write(root.join("locked.md"), b"age-encryption.org/v1\nnot readable").unwrap();
+        let first = notes_since(&root, &Default::default());
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().all(|n| n.text.is_some() && n.stamp.is_some()));
+        let known = first.into_iter().map(|n| (n.path, n.stamp.unwrap())).collect();
+        fs::write(root.join("sub/b.md"), "two, changed").unwrap();
+        fs::write(root.join("c.md"), "new").unwrap();
+        let mut again: Vec<_> = notes_since(&root, &known).into_iter().map(|n| (n.path.rsplit(['/', '\\']).next().unwrap().to_string(), n.text)).collect();
+        again.sort();
+        assert_eq!(again, [("a.md".into(), None), ("b.md".into(), Some("two, changed".into())), ("c.md".into(), Some("new".to_string()))]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -37,6 +37,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   have it. In split view each side has its own, and the extra bar above the second side is gone.
 - **Split view shows the other display mode**: a note you see rendered opens as source beside it, and the
   other way round. Preferences › General turns that off.
+- **Large vaults are faster.** Opening or typing in a note that thousands of others link to no longer
+  stops ForgePad for a moment, and neither does folding folders in the Vault panel.
+- **A file too big for the minimap opens without it**, instead of keeping you waiting. Turning the minimap on
+  for that file asks first.
 - Settings changed in one window apply in the others straight away. The zoom and the side panel are each
   window's own.
 - A file opened from the file manager goes to the window that has it open, or to the one used last.
@@ -44,6 +48,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Fixed
 
+- Files with one very long line, such as an SVG with a picture inside, no longer freeze ForgePad when the
+  minimap and word wrap are on.
+- A picture dropped from the file manager becomes a link only on the text of a Markdown note. Dropped on the
+  tabs, the toolbar or anywhere else, it opens.
+- Files dropped on a screen with scaling (Linux) land where you drop them.
 - Tab on a numbered list item starts the new level at 1.
 - In a list, Backspace on an empty item leaves the caret where the number or bullet was, so a new bullet
   typed there stays on the same level.

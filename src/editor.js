@@ -38,12 +38,13 @@ export const minimapConf = new Compartment();
 export const writingConf = new Compartment();
 
 /** Kate-style minimap scrollbar: a small picture of the whole file you can click or drag. */
-export function minimap(on) {
+export function minimap(on, patient = false) {
   if (!on) return [];
   return showMinimap.compute(['doc'], () => ({
     create: () => { const dom = document.createElement('div'); dom.className = 'fn-minimap'; return { dom }; },
     displayText: 'characters',
-    showOverlay: 'always'
+    showOverlay: 'always',
+    patient
   }));
 }
 

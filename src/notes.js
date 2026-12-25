@@ -70,21 +70,27 @@ export function parseNote(text) {
 export const noteName = (path) => P.baseName(path).replace(/\.(md|markdown)$/i, '');
 
 export class NoteIndex {
-  constructor() { this.vault = ''; this.notes = new Map(); this.listeners = new Set(); this.loading = null; }
+  constructor() { this.vault = ''; this.notes = new Map(); this.names = null; this.listeners = new Set(); this.loading = null; }
 
   onChange(fn) { this.listeners.add(fn); }
-  changed() { for (const fn of this.listeners) fn(); }
+  changed() { this.names = null; for (const fn of this.listeners) fn(); }
 
-  /** (Re)reads every note in the vault. */
+  /** Reads the notes in the vault that are new or have changed. */
   async load(vault) {
     this.vault = vault || '';
     if (!vault) { this.notes = new Map(); this.changed(); return; }
     const run = (async () => {
+      const known = {};
+      for (const n of this.notes.values()) if (n.stamp && P.inside(n.path, vault)) known[n.path] = n.stamp;
       let list = [];
-      try { list = await P.readNotes(vault); } catch (e) { console.warn('notes index', e); }
+      try { list = await P.readNotes(vault, known); } catch (e) { console.warn('notes index', e); }
       if (this.vault !== vault) return;
       const next = new Map();
-      for (const n of list) next.set(n.path, { path: n.path, name: noteName(n.path), ...parseNote(n.text), modified: n.modified });
+      for (const n of list) {
+        const had = this.notes.get(n.path);
+        if (n.text != null) next.set(n.path, { path: n.path, name: noteName(n.path), ...parseNote(n.text), modified: n.modified, stamp: n.stamp });
+        else if (had) next.set(n.path, had);
+      }
       this.notes = next;
       this.changed();
     })();
@@ -103,14 +109,24 @@ export class NoteIndex {
 
   rel(path) { return path.slice(this.vault.length).replace(/^[\\/]+/, '').replace(/\\/g, '/'); }
 
+  /** Notes by their name in lower case, so that a link needn't look through all of them. */
+  named(name) {
+    if (!this.names) {
+      this.names = new Map();
+      for (const n of this.notes.values()) { const k = n.name.toLowerCase(), l = this.names.get(k); if (l) l.push(n); else this.names.set(k, [n]); }
+    }
+    return this.names.get(name) || [];
+  }
+
   /** The note a link points to, or null. A folder in the link narrows it down; otherwise
    *  a note in the same folder as `from` wins over one elsewhere. */
   resolve(target, from = '') {
     const want = target.replace(/\\/g, '/').replace(/\.(md|markdown)$/i, '').toLowerCase();
     if (!want) return null;
-    const hits = [...this.notes.values()].filter((n) => {
+    const hits = this.named(want.split('/').pop()).filter((n) => {
+      if (!want.includes('/')) return true;
       const rel = this.rel(n.path).replace(/\.(md|markdown)$/i, '').toLowerCase();
-      return want.includes('/') ? rel === want || rel.endsWith('/' + want) : n.name.toLowerCase() === want;
+      return rel === want || rel.endsWith('/' + want);
     });
     if (!hits.length) return null;
     const dir = from ? P.dirName(from) : '';

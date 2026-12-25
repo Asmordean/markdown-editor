@@ -122,7 +122,7 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     lang: [langExt, docDir.of(path ? P.dirName(path) : ''), docPath.of(path || '')],
     wrap: settings.wrap,
     whitespace: settings.whitespace,
-    minimap: settings.minimap,
+    minimap: false, // activate() shows it
     writing: writingOpts(),
     spell: settings.spell,
     langId: tab.lang,
@@ -154,6 +154,33 @@ async function safeLoad(id) {
 // cancels this.
 let scrollRestore = 0;
 
+/**
+ * A tab's minimap. `tab.minimap` is 'off' when the file turned out to be too big for one (see
+ * minimap.js), and 'anyway' when it was asked for all the same.
+ */
+const minimapFor = (tab) => minimap(settings.minimap && tab?.minimap !== 'off', tab?.minimap === 'anyway');
+function redrawMinimaps() {
+  for (const v of [view, viewB]) if (v) v.dispatch({ effects: minimapConf.reconfigure(minimapFor(tabOfView(v))) });
+  refreshToggles();
+}
+window.addEventListener('fp-minimap-slow', ({ detail: v }) => {
+  const tab = tabOfView(v);
+  if (!tab) return;
+  tab.minimap = 'off';
+  redrawMinimaps();
+  flash(`The minimap is off for ${tab.name}: the file is too big`);
+});
+const minimapShown = () => settings.minimap && etab()?.minimap !== 'off';
+async function toggleMinimap() {
+  const tab = etab();
+  if (tab?.minimap === 'off') {
+    if (!(await P.confirm(`Show the minimap for “${tab.name}”?\n\nThis isn’t recommended: the file is so big that drawing its minimap takes a long time. ForgePad may not respond until it’s done, and may be slow while the file is open.`, 'Show anyway'))) return;
+    tab.minimap = 'anyway';
+    if (settings.minimap) { redrawMinimaps(); return; }
+  } else if (tab?.minimap === 'anyway' && settings.minimap) { tab.minimap = 'off'; redrawMinimaps(); return; }
+  setSetting('minimap', !settings.minimap);
+}
+
 function activate(i, { focus = true } = {}) {
   if (i < 0 || i >= tabs.length) return;
   if (active >= 0 && tabs[active] && active !== i) tabs[active].state = view.state;
@@ -165,7 +192,7 @@ function activate(i, { focus = true } = {}) {
     effects: [
       wrapConf.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : []),
-      minimapConf.reconfigure(minimap(settings.minimap)),
+      minimapConf.reconfigure(minimapFor(tab)),
       spellConf.reconfigure(spellcheck(settings.spell, tab.lang)),
       autoCloseChanged()
     ]
@@ -675,7 +702,7 @@ function settingChanged(k) {
   const v = settings[k];
   if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
-  if (k === 'minimap') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: minimapConf.reconfigure(minimap(v)) });
+  if (k === 'minimap') redrawMinimaps();
   if (k === 'focusMode' || k === 'typewriterMode') {
     for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: writingConf.reconfigure(writingModes(writingOpts())) });
     for (const t of tabs) if (t !== cur()) t.state = t.state.update({ effects: writingConf.reconfigure(writingModes(writingOpts())) }).state;
@@ -845,7 +872,7 @@ const commands = {
   'edit.addWord': () => addWord(wordAt((cellView(ev()) || ev()).state)),
   'edit.blockMode': () => setBlockMode(!isBlockMode()),
   'edit.overwrite': () => { setOverwrite(!isOverwrite()); ev().focus(); },
-  'view.minimap': () => setSetting('minimap', !settings.minimap),
+  'view.minimap': toggleMinimap,
   'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
   'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
   'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
@@ -988,7 +1015,7 @@ const menus = {
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(etab()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
-    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', settings.minimap], '-',
+    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
@@ -1529,7 +1556,7 @@ async function newCanvas(dir = settings.vault) {
 const toolbarEl = $('toolbar');
 /** Commands that are on or off, shown on their buttons. */
 const TOGGLES = {
-  'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': () => settings.minimap,
+  'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': minimapShown,
   'view.split': () => !!viewB, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
   'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
   'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
@@ -1906,8 +1933,8 @@ function reloadNotesSoon() { clearTimeout(notesReload); notesReload = setTimeout
 /** After files in the vault were added, moved or deleted here: the other windows look again too. */
 function vaultChanged(moved = null) { refreshVault(); P.tellWindows('vault', moved); }
 
-async function refreshVault() {
-  reloadNotesSoon();
+async function refreshVault({ notesToo = true } = {}) {
+  if (notesToo) reloadNotesSoon();
   const list = $('vault-list');
   const empty = $('vault-empty');
   list.innerHTML = '';
@@ -1939,7 +1966,7 @@ async function refreshVault() {
       if (it.dir) b.title = it.path;
       else attachFileTip(b, it.path);
       b.addEventListener('click', () => {
-        if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault(); scheduleSettings(); }
+        if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault({ notesToo: false }); scheduleSettings(); }
         else openPaths([it.path]);
       });
       b.dataset.path = it.path;
@@ -3066,7 +3093,7 @@ async function stateForB(tab, mode) {
   return createState({
     doc: masterState(tab).doc.toString(),
     lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')],
-    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell, writing: writingOpts(),
+    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap && tab.minimap !== 'off', spell: settings.spell, writing: writingOpts(),
     readOnly: tab.binary || tab.readOnly,
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
@@ -3298,8 +3325,8 @@ async function pasteAsImage(clip) {
 }
 P.onPasteAsImage(pasteAsImage);
 
-async function insertImageFiles(paths) {
-  const v = ev(), tab = etab();
+async function insertImageFiles(paths, v = ev()) {
+  const tab = tabOfView(v);
   const links = [];
   for (const src of paths) {
     // Images already next to the document are linked where they are.
@@ -3430,18 +3457,25 @@ initFindInFiles({
   }
 });
 
+/** Pictures dropped on the text of a Markdown note are linked there. Everything else opens, wherever it's dropped. */
+function dropFiles(paths, x, y) {
+  const over = vaultDropDirAt(x, y);
+  if (over && settings.sideTab === 'vault') { copyIntoVault(paths, over.dir); return; }
+  const text = document.elementFromPoint(x, y)?.closest('.cm-editor');
+  const v = text && [view, viewB].find((one) => one && one.dom.contains(text)), tab = v && tabOfView(v);
+  const link = tab && L.isMarkdown(tab.lang) && !v.state.readOnly ? paths.filter(isImagePath) : [];
+  const open = paths.filter((p) => !link.includes(p));
+  if (link.length) insertImageFiles(link, v);
+  if (open.length) openPaths(open);
+}
+
 // Files dropped onto the window.
 if (P.isTauri) {
   getCurrentWebview().onDragDropEvent((e) => {
     if (e.payload.type !== 'drop' || !e.payload.paths?.length) return;
-    const pos = e.payload.position;
-    const over = pos && vaultDropDirAt(pos.x / devicePixelRatio, pos.y / devicePixelRatio);
-    if (over && settings.sideTab === 'vault') { copyIntoVault(e.payload.paths, over.dir); return; }
-    const imgs = e.payload.paths.filter(isImagePath);
-    const rest = e.payload.paths.filter((p) => !isImagePath(p));
-    if (imgs.length && L.isMarkdown(etab()?.lang)) insertImageFiles(imgs);
-    else rest.push(...imgs);
-    if (rest.length) openPaths(rest);
+    // Windows gives the place in screen pixels. On Linux it's in the page's own already, whatever the type says.
+    const { x, y } = e.payload.position, scale = P.isWindows ? devicePixelRatio : 1;
+    dropFiles(e.payload.paths, x / scale, y / scale);
   }).catch(() => {});
 }
 
