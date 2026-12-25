@@ -78,7 +78,7 @@ src-tauri/target/debug/forgepad
 
 Only when the maintainer asks.
 
-- Versions after 1.5 are 1.5.x. Don't move to 1.6 unless the maintainer says so.
+- Versions after 1.6 are 1.6.x. Don't move to 1.7 unless the maintainer says so.
 - Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`,
   plus `package-lock.json` and `src-tauri/Cargo.lock`. The updater compares this version, and tag
   builds stop with an error when the tag and these files differ (`.github/check-version.mjs`).

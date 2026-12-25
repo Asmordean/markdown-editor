@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.6.0 (2026-12-25)
+
 ### Added
 
 - **More than one window** (#45). **Open in New Window** in a tab's right-click menu moves the file to a
