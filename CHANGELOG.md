@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.6.1 (2026-12-25)
+
 ### Added
 
 - **A Vault menu**, between Macro and Settings: Change Vault Folder, Refresh, Remote Vault, Sync Now, Version
