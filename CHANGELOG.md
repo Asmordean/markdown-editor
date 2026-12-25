@@ -4,6 +4,32 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **More than one window** (#45). **Open in New Window** in a tab's right-click menu moves the file to a
+  window of its own, with its unsaved text and undo history. So does dragging the tab away from the tab
+  bar; dropped on another ForgePad window, it moves there. On Linux, a small picture of the file follows
+  the pointer while you drag. **Move to Window** in the same menu does it without dragging. File › New Window
+  (`Ctrl+Shift+N`) opens an empty one, and `Ctrl+Shift+W` closes one.
+- **File › Recently closed windows** brings back a closed window with all its files. Windows closed with
+  unsaved text stay in the list until you reopen them or clear it.
+- **Every window comes back at the next start** with its files. Preferences › General › *Restore previous
+  windows on launch* turns that off.
+- **Read-only copies.** Opening a file that another window has open asks whether to go to that window or
+  to open a read-only copy, which follows what is saved there and can be saved under another name.
+
+### Changed
+
+- Settings changed in one window apply in the others straight away. The zoom and the side panel are each
+  window's own.
+- A file opened from the file manager goes to the window that has it open, or to the one used last.
+- File › Exit closes every window.
+
+### Fixed
+
+- Changing the vault takes the unsaved text of open tabs along to the new vault. Before, a restart could
+  leave those tabs out, with their text still in the old vault's `.temp` folder.
+
 ## 1.5.7 (2026-12-23)
 
 ### Added

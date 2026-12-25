@@ -28,7 +28,7 @@ const results = [];
 
 // The files that take longest (8 to 18 s each in CI), slowest first. They start first, so a long
 // one isn't left running by itself at the end. A file missing here still runs, after these.
-const SLOWEST = ['code-blocks', 'dialogs', 'paste', 'tables', 'export-pdf-dark', 'minimap-position', 'minimap-drawing', 'daily-notes', 'picture-questions', 'tabs', 'canvas-arrows'];
+const SLOWEST = ['windows', 'code-blocks', 'dialogs', 'paste', 'tables', 'export-pdf-dark', 'minimap-position', 'minimap-drawing', 'daily-notes', 'picture-questions', 'tabs', 'canvas-arrows'];
 const rank = (f) => { const i = SLOWEST.indexOf(f.replace('.test.mjs', '')); return i < 0 ? SLOWEST.length : i; };
 
 /**

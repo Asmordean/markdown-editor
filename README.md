@@ -125,6 +125,11 @@ editors I use into a single application without going too far overboard.
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
 - **Split view** (`Ctrl+\`): a second pane with its own file and Source/Rendered mode.
   The same file in both panes stays in sync. Right-click a tab › Open in split view.
+- **Several windows**: right-click a tab › Open in New Window, or drag the tab away from the tab bar,
+  to give a file a window of its own. Drop it on another window (or use Move to Window) to move it
+  there. Unsaved text and undo history go along. File › Recently closed windows brings back a closed
+  window with its files, and all open windows return at the next start (Preferences › General). A file can
+  be edited in one window at a time; others can open a read-only copy that follows what is saved.
 - **Images**: paste an image, or drop image files, into a Markdown file. It's saved to an
   `assets` folder beside the file (the vault's `assets` for unsaved notes) and linked.
   **Pictures from the web** tell their website that the note was opened, so a box where the
@@ -363,7 +368,9 @@ The tests start a real debug build and use it like a person would (Linux, see
 | Path | What |
 |---|---|
 | `src/main.js` | Tabs, files, menus, toolbar, shortcuts, outline, vault, hot exit, recovery |
-| `src/storage.js` | Temp notes and version history in the vault |
+| `src/storage.js` | Temp notes, each window's session file, and version history in the vault |
+| `src/windows.js`, `src-tauri/src/multiwindow.rs` | Several windows: moving tabs, closed windows, which window has which file |
+| `src-tauri/src/tabdrag.rs` | The picture of a tab dragged out of its window (Linux) |
 | `src/prefs.js` | Preferences and first-run dialogs |
 | `src/spell.js` | Spell check (prose only) |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
@@ -400,7 +407,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 
 Settings, themes and `markdown-style.json` live in the settings folder:
 `%APPDATA%\ca.forgepad.app\` on Windows, `~/.config/ca.forgepad.app/` on Linux (settings from the ForgeNotes days are copied over on first start).
-Temp notes and the session are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
+Temp notes and a session file for each window are in `<vault>/.temp`; versions in `<vault>/.versionhistory`.
 
 Spell check uses the system's checker. Pick the spelling (English Canada, UK or US) in
 Preferences › Writing. On Linux install the Hunspell dictionaries

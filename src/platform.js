@@ -4,7 +4,8 @@
 import { frameDialog } from './dialog.js';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { listen } from '@tauri-apps/api/event';
+import { emit, emitTo } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import * as dialog from '@tauri-apps/plugin-dialog';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -245,6 +246,14 @@ export function askSaveChanges(name) {
     { label: 'Save', value: 'save', primary: true }
   ], { kind: 'warning' });
 }
+/** For a file that's open in another window: 'go' to it, open it 'read' only here, or 'cancel'. */
+export function askOpenElsewhere(name) {
+  return box(`“${name}” is open in another ForgePad window.\n\nGo to that window, or open a read-only copy here? The copy follows what is saved there.`, [
+    { label: 'Cancel', value: 'cancel', cancel: true },
+    { label: 'Read-only', value: 'read' },
+    { label: 'Go to it', value: 'go', primary: true }
+  ]);
+}
 export function confirm(msg, okLabel = 'OK') {
   return box(msg, [{ label: 'Cancel', value: false, cancel: true }, { label: okLabel, value: true, primary: true }], { kind: 'warning' });
 }
@@ -276,6 +285,79 @@ export function setWindowTheme(theme) {
   if (isWindows) invoke('set_title_bar_theme', { dark: theme === 'dark' }).catch(() => {});
   else getCurrentWindow().setTheme(theme).catch(() => {});
 }
+/** Closes this window, as its X does. */
+export const closeWindow = () => (isTauri ? getCurrentWindow().close() : window.close());
+/** Closes this window at once, without onCloseRequested. */
+export const destroyWindow = () => (isTauri ? getCurrentWindow().destroy() : window.close());
+
+// ------------------------------------------------------------ several windows (src-tauri/src/multiwindow.rs)
+// The browser preview has one window, so there these say that it's alone.
+export const ownLabel = isTauri ? getCurrentWindow().label : 'main';
+/** What this window starts with: null for the first one, else { tab, from, reply } | { restore } | {}. */
+export const windowInit = () => (isTauri ? invoke('window_init') : Promise.resolve(null));
+/** Tells the other windows' side what is open here. */
+export const windowReport = (r) => (isTauri ? invoke('window_report', r) : Promise.resolve());
+/** The other windows, the one used last first: [{ label, name, tabs, session, first }]. */
+export const otherWindows = async () => (isTauri ? (await invoke('window_list')).filter((w) => !w.own) : []);
+/** Is this the oldest window? It does what only one should do, such as the scheduled sync. */
+export const isFirstWindow = async () => !isTauri || (await invoke('window_list')).some((w) => w.own && w.first);
+/** The other window that has `path` open for editing, or null. */
+export const fileOwner = (path) => (isTauri ? invoke('file_owner', { path }) : Promise.resolve(null));
+export const focusWindow = (label) => (isTauri ? invoke('window_focus', { label }) : Promise.resolve());
+export const openWindow = (init, { session = null, atCursor = false, focus = true } = {}) => {
+  if (!isTauri) throw new Error('More windows work only in the desktop app.');
+  return invoke('window_open', { init, session, atCursor, focus });
+};
+/**
+ * Hands a tab being dragged to the desktop, with a picture of it under the pointer (tabdrag.rs).
+ * False where that can't be done. onTabDrag({ over(place | null), end({ what, label, x, y }) }) hears the rest.
+ */
+export const startTabDrag = (preview) => (isTauri && !isWindows ? invoke('tab_drag_start', { preview }).catch(() => false) : Promise.resolve(false));
+export function onTabDrag({ over, end }) {
+  if (!isTauri) return;
+  listenHere('tab-drag-over', over);
+  listenHere('tab-drag-end', end);
+}
+/** The other window under the mouse: { known, label, x, y }. Not known on Wayland. */
+export const windowUnderCursor = () => invoke('window_under_cursor');
+
+const answers = new Map(); // requests waiting for a reply
+const asked = new Map(); // what other windows can ask of this one
+let nextAsk = 1;
+/** A reply that another window will send with answerWindow(from, id, value). Rejects after `ms`. */
+export function expectAnswer(ms) {
+  const id = ownLabel + ':' + nextAsk++;
+  const answer = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { answers.delete(id); reject(new Error('The other window didn’t answer.')); }, ms);
+    answers.set(id, (m) => { clearTimeout(timer); answers.delete(id); if (m.error) reject(new Error(m.error)); else resolve(m.value); });
+  });
+  answer.catch(() => {}); // whoever waits for it handles it; without this a late one is an uncaught error
+  return { from: ownLabel, id, answer };
+}
+export const answerWindow = (to, id, value, error) => emitTo(to, 'fp-answer', { id, value, error });
+/** Asks another window to do something (see onWindowAsk) and waits for its answer. */
+export function askWindow(to, what, data = null, ms = 10000) {
+  const { from, id, answer } = expectAnswer(ms);
+  return emitTo(to, 'fp-ask', { from, id, what, data }).then(() => answer);
+}
+/** Tells every other window something, without waiting. */
+export const tellWindows = (what, data = null) => (isTauri ? emit('fp-ask', { from: ownLabel, id: null, what, data }).catch(() => {}) : Promise.resolve());
+/** fn(data, from) does what other windows ask or tell under the name `what`; its result is the answer. */
+export const onWindowAsk = (what, fn) => { asked.set(what, fn); };
+if (isTauri) {
+  listenHere('fp-answer', (m) => answers.get(m.id)?.(m));
+  listenHere('fp-ask', async ({ from, id, what, data }) => {
+    if (from === ownLabel || !asked.has(what)) return;
+    try { const value = await asked.get(what)(data, from); if (id) await answerWindow(from, id, value ?? null); }
+    catch (e) { console.warn('window request failed', what, e); if (id) answerWindow(from, id, null, String(e?.message || e)); }
+  });
+}
+/** Writes this window's changed settings into settings.json, leaving other windows' changes alone. */
+export async function mergeSettings(path, changes, removed, all) {
+  if (!isTauri) { mem.set(path, JSON.stringify(all, null, 2)); return; }
+  return invoke('merge_settings', { path, changes, removed, all });
+}
+
 /** cb runs before the window closes; the session is flushed there. */
 export function onCloseRequested(cb) {
   if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
@@ -374,20 +456,22 @@ export async function hasPassphrase(config) {
 }
 /** Whether the right-click menu may offer Paste as image (a Markdown note has the focus). */
 export const setPicturePaste = (on) => (isTauri ? invoke('set_picture_paste', { on }).catch(() => {}) : Promise.resolve());
+/** Events for this window. (The API's own listen() would also hear those meant for the others.) */
+function listenHere(name, cb) { return getCurrentWebviewWindow().listen(name, (e) => cb(e.payload)); }
 /** cb(clip) when Paste as image is chosen: { kind: 'files', paths } | { kind: 'image', png } | { kind: 'web', url }. */
 export function onPasteAsImage(cb) {
   if (!isTauri) return;
-  listen('paste-as-image', (e) => cb(e.payload));
+  listenHere('paste-as-image', cb);
 }
-/** cb(paths) when ForgePad is started again with files: they open in this window. */
+/** cb(paths) when ForgePad is started again with files that should open in this window. */
 export function onOpenFiles(cb) {
   if (!isTauri) return;
-  listen('open-files', (e) => cb(e.payload));
+  listenHere('open-files', cb);
 }
 /** cb({ done, total, file }) while a backup runs. */
 export function onBackupProgress(cb) {
   if (!isTauri) return;
-  listen('backup-progress', (e) => cb(e.payload));
+  listenHere('backup-progress', cb);
 }
 
 // ------------------------------------------------------------ secure folders (age)

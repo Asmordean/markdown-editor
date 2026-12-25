@@ -377,6 +377,7 @@ class ListPrefix extends WidgetType {
       b.type = 'checkbox';
       b.className = 'cm-lp-task';
       b.checked = this.checked;
+      b.addEventListener('click', (e) => { if (view.state.readOnly) e.preventDefault(); }); // no tick without a change
       b.addEventListener('mousedown', (e) => {
         e.preventDefault();
         const pos = view.posAtDOM(s) + this.taskAt;
@@ -398,6 +399,7 @@ class Task extends WidgetType {
     b.type = 'checkbox';
     b.className = 'cm-lp-task';
     b.checked = this.checked;
+    b.addEventListener('click', (e) => { if (view.state.readOnly) e.preventDefault(); }); // no tick without a change
     b.addEventListener('mousedown', (e) => {
       e.preventDefault();
       const pos = view.posAtDOM(b);

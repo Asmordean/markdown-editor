@@ -17,14 +17,14 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 import * as P from './platform.js';
 import { initTips } from './tips.js';
 import * as L from './languages.js';
-import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf } from './editor.js';
+import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit } from './editor.js';
 import { writingModes } from './focus.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
 import { spellcheck } from './spell.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
 import { findUpdate } from './updater.js';
-import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, wireBackupSettings } from './backup.js';
+import { initBackup, backupNow, noteSaved, openBackupSettings, backupOnExit, browseServer, backupSettingsHtml, backupSettingsChanged, wireBackupSettings } from './backup.js';
 import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock, openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
@@ -38,6 +38,7 @@ import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
 import * as MAC from './macro.js';
+import * as W from './windows.js';
 import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
@@ -54,7 +55,7 @@ const settings = {
   theme: 'dark', wrap: false, whitespace: false, minimap: true, side: true, sideTab: 'outline',
   zoom: 100, vault: null, defaultMode: 'rendered', vaultOpen: {},
   rdWidth: 780, rdFill: false, rdSize: 15.5,
-  uiFont: '', editorFont: '', proseFont: '', uiSize: 9.75, lineGap: 6, sideGap: 2.25, recentLimit: 10,
+  uiFont: '', editorFont: '', proseFont: '', uiSize: 9.75, lineGap: 6, sideGap: 2.25, recentLimit: 10, restoreWindows: true,
   newFileType: 'md', newFileExt: '',
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
@@ -76,6 +77,7 @@ const cur = () => tabs[active];
 // Split view: a second pane (viewB) showing tabB. When both panes show the same
 // tab, edits are mirrored between them; the tab's own state stays the master.
 const syncAnn = Annotation.define();
+const mirrored = [syncAnn.of(true), allowEdit.of(true)];
 let viewB = null, tabB = null, modeB = 'source', focusB = false;
 /** The editor the user is working in, and its tab. */
 const ev = () => (focusB && viewB ? viewB : view);
@@ -99,16 +101,16 @@ function binaryText(o) {
   return note + o.hex;
 }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash, binary = false }) {
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
     dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
-    banner: null, binary
+    banner: readOnly ? { kind: 'readonly' } : null, binary, readOnly
   };
   if (binary) { lang = 'hex'; langLocked = true; tab.langLocked = true; tab.dirty = false; }
   tab.lang = lang || L.detect(path ? tab.name : null);
-  tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : L.isCanvas(tab.lang) ? (mode || 'rendered') : 'source';
+  tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : L.isCanvas(tab.lang) ? (readOnly ? 'source' : mode || 'rendered') : 'source'; // a board has no read-only form
   const langExt = await safeLoad(tab.lang);
   tab.state = createState({
     doc: text.replace(/\r\n?/g, '\n'),
@@ -120,7 +122,8 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
     spell: settings.spell,
     langId: tab.lang,
     mode: L.isMarkdown(tab.lang) ? tab.mode : 'source',
-    readOnly: binary,
+    readOnly: binary || readOnly,
+    from,
     onUpdate: (u) => onEditorUpdate(tab, u),
     extraKeys: formatKeys,
     extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
@@ -236,7 +239,7 @@ const textOf = (str) => Text.of(str.split('\n'));
  * cheap enough for every key.
  */
 function refreshDirty(tab) {
-  if (tab.binary) return;
+  if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
   const dirty = !tab.saved?.eq(doc);
   if (dirty === tab.dirty) return;
@@ -259,7 +262,7 @@ function onEditorUpdate(tab, u) {
   if (u.selectionSet) cancelAnimationFrame(scrollRestore);
   checkTemplateLine(u);
   if (u.docChanged && viewB && tabB === tab && !u.transactions.some((t) => t.annotation(syncAnn))) {
-    viewB.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
+    viewB.dispatch({ changes: u.changes, annotations: mirrored });
   }
   if (u.docChanged) {
     if (canvasView?.visible) canvasView.load();
@@ -298,12 +301,19 @@ async function openPaths(paths) {
   for (const path of paths) {
     const existing = tabs.findIndex((t) => t.path && samePath(t.path, path));
     if (existing >= 0) { activate(existing); continue; }
+    // Open for editing in one window only; here it can be a read-only copy, as in Word.
+    const other = await P.fileOwner(path);
+    if (other) {
+      const choice = await P.askOpenElsewhere(P.baseName(path));
+      if (choice === 'go') await P.askWindow(other, 'show-file', path).catch((e) => console.warn(e));
+      if (choice !== 'read') continue;
+    }
     let opened;
     try { opened = await SEC.withUnlock(() => P.openFile(path), `${P.baseName(path)} is in a secure folder.`); }
     catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
     const tab = opened.kind === 'binary'
       ? await makeTab({ path, text: binaryText(opened), lang: 'hex', binary: true })
-      : await makeTab({ path, text: opened.text });
+      : await makeTab({ path, text: opened.text, readOnly: !!other });
     tab.secure = !!opened.secure;
     P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
     addRecent(path);
@@ -324,6 +334,31 @@ function docText(tab) {
   return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
+/** "plan.md" is "plan (copy).md". */
+const copyName = (name) => name.replace(/(\.[^.]+)?$/, ' (copy)$1');
+
+function setReadOnly(tab, on) {
+  tab.readOnly = on;
+  const effects = readOnlyConf.reconfigure(readOnlyExt(on));
+  if (tab === cur()) view.dispatch({ effects }); else tab.state = tab.state.update({ effects }).state;
+  if (viewB && tabB === tab) viewB.dispatch({ effects });
+}
+
+/** The bar's Edit here button: possible once no other window has the file. */
+async function editHere(t) {
+  if (await P.fileOwner(t.path)) {
+    P.showInfo(`${t.name} is still open in another window. Close it there first, or save a copy with another name here.`);
+    return;
+  }
+  setReadOnly(t, false);
+  t.banner = null;
+  renderBanner();
+  renderTabs();
+  refreshTitle();
+  scheduleSession(0);
+  checkDisk();
+}
+
 /** A file name for an untitled tab: its first heading or line, else "new 1". */
 function suggestedName(tab) {
   if (tab.path) return P.baseName(tab.path);
@@ -342,12 +377,14 @@ function suggestedName(tab) {
 async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (!tab) return false;
   if (tab.binary) { P.showInfo(`${tab.name} is a binary file shown as a read-only hex view, so it can’t be saved from here.`); return false; }
+  if (tab.readOnly) as = true; // the copy gets a file of its own
   let path = tab.path;
   const cameFrom = tab.path;
   if (!path || as || toVault) {
-    const suggested = toVault && settings.vault ? P.join(settings.vault, suggestedName(tab)) : tab.path || suggestedName(tab);
+    const suggested = toVault && settings.vault ? P.join(settings.vault, suggestedName(tab)) : tab.readOnly ? P.join(P.dirName(tab.path), copyName(tab.name)) : tab.path || suggestedName(tab);
     path = await P.pickSavePath(suggested);
     if (!path) return false;
+    if (await P.fileOwner(path)) { await P.showError(`${P.baseName(path)} is open in another ForgePad window, so it can’t be replaced from here.\n\nSave with another name, or close it there first.`); return false; }
   }
   const text = docText(tab), doc = masterState(tab).doc;
   const problem = NU.templateStatus(path, text)?.error;
@@ -363,7 +400,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     await SEC.withUnlock(() => P.writeText(path, text, keepEncrypted), `${P.baseName(path)} is in a secure folder.`);
   } catch (e) { await P.showError('Could not save.\n\n' + e); return false; }
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
-  const renamed = path !== tab.path;
+  const renamed = path !== tab.path, wasCopy = tab.readOnly;
+  if (wasCopy) setReadOnly(tab, false);
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
@@ -380,7 +418,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   afterConfigSave(path);
   noteSaved(path);
   notes.update(path, text);
-  if (renamed && cameFrom) notes.remove(cameFrom);
+  if (renamed && cameFrom && !wasCopy) notes.remove(cameFrom);
+  P.tellWindows('saved', { added: renamed });
   if (renamed && !tab.langLocked) await setLanguage(tab, L.detect(tab.name), false);
   if (renamed) { reconfigureDocDir(tab); renderBanner(); }
   renderTabs();
@@ -402,6 +441,13 @@ async function closeTab(i = active) {
     if (choice === 'cancel') return;
     if (choice === 'save' && !(await save(tab))) return;
   }
+  await removeTab(tab);
+}
+
+/** Takes a tab out of this window, without asking. */
+async function removeTab(tab) {
+  const i = tabs.indexOf(tab);
+  if (i < 0) return;
   if (tabs[active]) tabs[active].state = view.state;
   tabs.splice(i, 1);
   if (tab === tabB) { if (tabs.length) setTimeout(() => showInB(cur() || tabs[0]), 0); else closeSplit(); }
@@ -411,6 +457,31 @@ async function closeTab(i = active) {
   const target = active;
   active = -1; // the closed tab's state must not be written back
   activate(target);
+}
+
+/** After a tab moved to another window: a window left without tabs goes too. */
+async function tabMovedAway(tab) {
+  if (tabs.length > 1 || tabs[0] !== tab) { await removeTab(tab); await saveSessionNow(); return; }
+  await saveSettingsNow();
+  await endSession();
+  P.destroyWindow();
+}
+
+/** The place in the tab bar under a point: before which tab, or -1 when it isn't on the bar. */
+function placeInStrip(at) {
+  const strip = tabsEl.getBoundingClientRect();
+  if (!at || at.y < strip.top || at.y > strip.bottom) return -1;
+  return [...tabsEl.querySelectorAll('.tab')].filter((b) => { const r = b.getBoundingClientRect(); return r.left + r.width / 2 < at.x; }).length;
+}
+
+/** Where a tab dropped here goes: its place in the tab bar, or beside the current tab. */
+function insertTab(tab, at) {
+  const place = placeInStrip(at);
+  let i = place < 0 ? active + 1 : place;
+  if (tabs.length === 1 && isPristine(cur())) { tabs[active] = tab; activate(active); return; }
+  tabs.splice(i, 0, tab);
+  if (i <= active) active++;
+  activate(i);
 }
 
 /** Closes a tab without asking to save (comparison tabs). */
@@ -454,6 +525,7 @@ function reconfigureDocDir(tab) {
 function setMode(mode) {
   const tab = cur();
   if (!tab || !L.hasRendered(tab.lang) || tab.mode === mode) return;
+  if (tab.readOnly && L.isCanvas(tab.lang)) { flash('A read-only canvas shows only its source'); return; }
   tab.mode = mode;
   if (L.isCanvas(tab.lang)) { refreshChrome(); scheduleSession(); if (mode === 'source') view.focus(); return; }
   view.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)), scrollIntoView: true });
@@ -584,6 +656,13 @@ function applySettings() {
 
 function setSetting(k, v) {
   settings[k] = v;
+  settingChanged(k);
+  scheduleSettings();
+}
+
+/** Puts a changed setting to use in this window. */
+function settingChanged(k) {
+  const v = settings[k];
   if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
   if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
   if (k === 'minimap') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: minimapConf.reconfigure(minimap(v)) });
@@ -599,7 +678,6 @@ function setSetting(k, v) {
   if (k === 'lineGap' || k === 'uiSize') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
   if (k === 'recentLimit') settings.recent = settings.recent.slice(0, Math.max(0, v | 0));
   if (k === 'side' || k === 'sideTab') refreshSide();
-  scheduleSettings();
 }
 
 // Ctrl+mouse wheel zooms, as in a browser. A canvas board has a zoom of its own.
@@ -713,6 +791,8 @@ async function cmdExportHtml() {
 
 const commands = {
   'file.new': () => newTab(),
+  'file.newWindow': () => P.openWindow({}),
+  'file.closeWindow': () => P.closeWindow(),
   'file.open': cmdOpen,
   'file.save': () => save(etab()),
   'file.saveAs': () => save(etab(), { as: true }),
@@ -738,7 +818,7 @@ const commands = {
   'settings.theme': showThemeWindow,
   'theme.new': newTheme,
   'mdstyle.edit': editMdStyle,
-  'file.exit': () => window.close(),
+  'file.exit': exitAll,
   'edit.undo': () => { undo(ev()); ev().focus(); },
   'edit.redo': () => { redo(ev()); ev().focus(); },
   'edit.cut': () => clip('cut'),
@@ -830,7 +910,7 @@ document.addEventListener('click', (e) => {
 // Global shortcuts that work no matter what has focus.
 const shortcuts = {
   'C-S-o': 'note.switch', 'C-A-f': 'view.focus', 'C-S-r': 'macro.record', 'C-S- ': 'macro.play',
-  'C-n': 'file.new', 'C-t': 'file.new', 'C-o': 'file.open', 'C-s': 'file.save', 'C-A-s': 'file.saveAs', 'C-S-s': 'file.saveAll',
+  'C-n': 'file.new', 'C-S-n': 'file.newWindow', 'C-S-w': 'file.closeWindow', 'C-t': 'file.new', 'C-o': 'file.open', 'C-s': 'file.save', 'C-A-s': 'file.saveAs', 'C-S-s': 'file.saveAll',
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
@@ -855,14 +935,14 @@ window.addEventListener('mouseup', (e) => {
 
 const menus = {
   File: () => [
-    ['New', 'file.new', 'Ctrl+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
+    ['New', 'file.new', 'Ctrl+N'], ['New Window', 'file.newWindow', 'Ctrl+Shift+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
     ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
     ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save as Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
-    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], ['Remote Vault…', 'file.browseServer', ''], '-',
+    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], ['Recently closed windows', { sub: W.closedItems }], ['Remote Vault…', 'file.browseServer', ''], '-',
     ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['Compare with another file…', 'file.compareWith', ''], '-',
     ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
-    ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], '-', ['Exit', 'file.exit', 'Alt+F4']
+    ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], '-', ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
@@ -1081,7 +1161,7 @@ function showLanguageMenu(anchor) { showPopup(languageItems(), anchor, { above: 
 
 function showShortcuts() {
   const rows = [
-    ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'],
+    ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+N / Ctrl+Shift+W', 'New window, close window'], ['Ctrl+Tab', 'Next tab'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
     ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+mouse wheel', 'Zoom'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
@@ -1104,24 +1184,29 @@ function renderTabs() {
     const inVault = isVaultFile(t.path);
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
     else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
-    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + (t.readOnly ? '<span class="ro">read-only</span>' : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
       if (e.target.closest('.x')) return;
-      if (e.button === 0) activate(i);
+      if (e.button !== 0) return;
+      e.preventDefault(); // or dragging the tab over the note would select its text
+      activate(i);
     });
     b.querySelector('.x').addEventListener('click', (e) => { e.stopPropagation(); closeTab(i); });
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter') activate(i); });
-    b.addEventListener('contextmenu', (e) => {
+    b.addEventListener('contextmenu', async (e) => {
       e.preventDefault();
+      const others = await P.otherWindows();
       const items = [
         ['Save', () => save(t), 'Ctrl+S'],
         ['Save to Vault…', () => save(t, { toVault: true })]
       ];
       if (t.path && O.get(t.path)) items.push(['Save to Original…', () => saveToOriginal(t.path)]);
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
-      items.push(['Open in split view', () => openSplit(t)]);
+      items.push(['Open in split view', () => openSplit(t)],
+        ['Open in New Window', () => W.toNewWindow(t), '', null, tabs.length < 2 || !W.canMove(t)]);
+      if (others.length) items.push(['Move to Window', { sub: () => W.windowItems(t, others) }, '', null, !W.canMove(t)]);
       items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
         ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path],
         ['Open containing folder', () => P.revealPath(t.path).catch((err) => P.showError(String(err))), '', null, !t.path]);
@@ -1132,6 +1217,7 @@ function renderTabs() {
   if (tabDrag) tabDrag.paint(); // redrawn in the middle of a drag: put everything back where it was
   else tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   renderPaneB();
+  reportTabs();
 }
 
 /** Moves a tab to another place in the strip; the current tab stays current. */
@@ -1152,20 +1238,35 @@ function moveTab(tab, to) {
 //
 // The tab follows the pointer and the others slide aside to leave a gap where it will land. Until
 // it's dropped that is all done with transforms: the tabs' order and the page's layout don't change.
+//
+// Away from the strip the tab comes loose: let go there, it moves to the window under the pointer,
+// or gets a window of its own (#45). On Linux the desktop takes over from there, with a picture of
+// the tab's contents (tabdrag.rs); elsewhere its name follows the pointer.
+const inWindow = (e) => e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
 const tabGap = document.createElement('div');
 tabGap.className = 'tab-gap';
 tabsEl.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.tab');
   if (e.button !== 0 || !el || e.target.closest('.x')) return;
   const tab = tabs[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
-  const x0 = e.clientX;
-  let x = x0, scroll0 = 0, frame = 0, to = -1, left = 0;
+  const x0 = e.clientX, y0 = e.clientY;
+  let x = x0, scroll0 = 0, frame = 0, to = -1, left = 0, away = false, ghost = null, others = false, native = '', letGo = null, last = e;
+  P.otherWindows().then((l) => { others = l.length > 0; });
   // offsetLeft, scrollLeft and transforms are all in the strip's own pixels, before the
   // interface size is applied; the pointer's are not.
   const scale = settings.uiSize / 9.75;
   const paint = () => {
     const els = [...tabsEl.querySelectorAll('.tab')], from = tabs.indexOf(tab), me = els[from];
     if (!me) return stop();
+    me.classList.toggle('away', away);
+    if (away) {
+      els.forEach((b) => { b.style.transform = ''; });
+      me.classList.add('dragging');
+      tabGap.remove();
+      to = from;
+      left = me.offsetLeft;
+      return;
+    }
     const width = me.offsetWidth, last = els[els.length - 1];
     left = me.offsetLeft + (x - x0) / scale + tabsEl.scrollLeft - scroll0;
     left = Math.max(0, Math.min(left, last.offsetLeft + last.offsetWidth - width));
@@ -1188,32 +1289,67 @@ tabsEl.addEventListener('pointerdown', (e) => {
   // Held near an end of the strip, it scrolls to the tabs beyond.
   const scroll = () => {
     const r = tabsEl.getBoundingClientRect(), before = tabsEl.scrollLeft;
-    if (x < r.left + 30) tabsEl.scrollLeft -= 8;
+    if (away) { /* stays put */ }
+    else if (x < r.left + 30) tabsEl.scrollLeft -= 8;
     else if (x > r.right - 30) tabsEl.scrollLeft += 8;
     if (tabsEl.scrollLeft !== before) paint();
     if (tabDrag) frame = requestAnimationFrame(scroll);
   };
   const move = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
+    last = ev;
     x = ev.clientX;
     if (!tabDrag) {
-      if (Math.abs(x - x0) < 4) return;
+      if (Math.hypot(x - x0, ev.clientY - y0) < 4) return; // straight down counts too: that takes it out
       tabDrag = { paint };
       scroll0 = tabsEl.scrollLeft;
       tabsEl.classList.add('reordering');
       tabsEl.setPointerCapture(e.pointerId); // keeps the drag going outside the window
       frame = requestAnimationFrame(scroll);
     }
+    const r = tabsEl.getBoundingClientRect();
+    away = (tabs.length > 1 || others) && W.canMove(tab)
+      && (ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40 || x < -60 || x > innerWidth + 60);
+    if (away && !native) carry();
+    if (away && native === 'no' && !ghost) document.body.appendChild(ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: '↗ ' + tab.name }));
+    if (!away) { ghost?.remove(); ghost = null; }
+    if (ghost) ghost.style.transform = `translate(${x + 12}px, ${ev.clientY + 10}px)`;
     paint();
   };
+  // The picture is taken of the page as it is now, so the name isn't shown until it's known to be needed.
+  const carry = async () => {
+    native = 'asked';
+    // Set first: a tab let go at once can be dropped before the answer is here.
+    carriedTab = {
+      done: (end) => {
+        stop();
+        renderTabs();
+        const at = end.label === P.ownLabel ? placeInStrip(end) : -1, from = tabs.indexOf(tab);
+        if (from < 0 || end.what === 'cancel') return;
+        if (end.what === 'missed') W.dropped(tab, inWindow(last));
+        else if (at >= 0) moveTab(tab, at > from ? at - 1 : at);
+        else W.carried(tab, end.label === P.ownLabel ? {} : end);
+      }
+    };
+    const on = await P.startTabDrag(tabPicture(tab));
+    if (!tabDrag) return; // over already
+    native = on ? 'yes' : 'no';
+    if (on) { away = true; unhook(); paint(); return; }
+    carriedTab = null;
+    if (letGo) drop(letGo);
+  };
   const stop = () => {
+    ghost?.remove();
+    unhook();
+    tabDrag = null;
+    tabsEl.classList.remove('reordering');
+  };
+  const unhook = () => {
     cancelAnimationFrame(frame);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', drop);
     window.removeEventListener('pointercancel', cancel);
     window.removeEventListener('keydown', key, true);
-    tabDrag = null;
-    tabsEl.classList.remove('reordering');
   };
   const finish = (at) => {
     if (!tabDrag) return stop();
@@ -1226,8 +1362,15 @@ tabsEl.addEventListener('pointerdown', (e) => {
     const by = seen - (me.offsetLeft - tabsEl.scrollLeft), lift = { position: 'relative', zIndex: 1 };
     me.animate([{ ...lift, transform: `translateX(${by}px)` }, { ...lift, transform: 'none' }], { duration: 120, easing: 'ease-out' });
   };
-  const drop = (ev) => { if (ev.pointerId === e.pointerId) finish(to); };
-  const cancel = () => finish(tabs.indexOf(tab));
+  const drop = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (native === 'asked') { letGo = ev; return; } // carry() goes on from here
+    if (!tabDrag || !away) { finish(to); return; }
+    stop();
+    renderTabs();
+    W.dropped(tab, inWindow(ev));
+  };
+  const cancel = () => { carriedTab = null; finish(tabs.indexOf(tab)); };
   const key = (ev) => {
     if (ev.key !== 'Escape' || !tabDrag) return;
     ev.preventDefault();
@@ -1238,6 +1381,37 @@ tabsEl.addEventListener('pointerdown', (e) => {
   window.addEventListener('pointerup', drop);
   window.addEventListener('pointercancel', cancel);
   window.addEventListener('keydown', key, true);
+});
+
+/** What the picture of a dragged tab shows (tabdrag.rs): its document, in the theme's colours. */
+function tabPicture(tab) {
+  const r = $('editor-host').getBoundingClientRect(), css = getComputedStyle(document.documentElement);
+  const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const colour = (name) => {
+    paint.fillStyle = css.getPropertyValue(name).trim();
+    paint.fillRect(0, 0, 1, 1);
+    return [...paint.getImageData(0, 0, 1, 1).data].slice(0, 3).map((n) => n / 255);
+  };
+  return { name: tab.name, x: r.left, y: r.top, w: r.width, h: r.height, bar: colour('--pn'), text: colour('--tx'), line: colour('--ac') };
+}
+
+let carriedTab = null; // the tab of this window that the desktop is carrying: { done(end) }
+const dropLine = Object.assign(document.createElement('div'), { className: 'tab-drop' });
+P.onTabDrag({
+  // A tab, of this window or another, is held over this one: a line shows where it would go.
+  over(at) {
+    const i = placeInStrip(at), els = tabsEl.querySelectorAll('.tab');
+    if (i < 0) { dropLine.remove(); return; }
+    const last = els[els.length - 1];
+    dropLine.style.left = (i < els.length ? els[i].offsetLeft : last.offsetLeft + last.offsetWidth) - 1 + 'px';
+    if (!dropLine.isConnected) tabsEl.appendChild(dropLine);
+  },
+  end(end) {
+    dropLine.remove();
+    const c = carriedTab;
+    carriedTab = null;
+    c?.done(end);
+  }
 });
 
 // The tab strip's own scroll bar, below the tabs (#21).
@@ -1284,7 +1458,7 @@ tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); 
 function refreshTitle() {
   const t = cur();
   if (!t) return;
-  P.setTitle((t.dirty ? '● ' : '') + t.name + ' — ForgePad');
+  P.setTitle((t.dirty ? '● ' : '') + t.name + (t.readOnly ? ' [read-only]' : '') + ' — ForgePad');
   $('title-hint').textContent = t.path || t.name + ' · not saved yet';
 }
 
@@ -1323,7 +1497,7 @@ async function newCanvas(dir = settings.vault) {
   try { await SEC.withUnlock(() => P.writeText(path, EMPTY_CANVAS)); } catch (e) { P.showError(String(e)); return; }
   settings.vaultOpen[dir] = true;
   await openPaths([path]);
-  refreshVault();
+  vaultChanged();
 }
 
 function refreshChrome() {
@@ -1535,16 +1709,30 @@ async function chooseVault() {
 }
 
 async function switchVault(dir) {
+  await saveSessionNow(); // drafts of secure files can't be written once locked
+  await SEC.lock();
+  await useVault(dir);
+  await saveSettingsNow(); // the other windows follow
+  NU.offerTemplateUpdate().catch((e) => console.warn('template update', e));
+  return dir;
+}
+
+/** Moves this window to a vault, with its session and drafts. */
+async function useVault(dir) {
+  await saveSessionNow();
+  const old = settings.vault, oldId = sessionId, held = heldRecords;
+  // Another window kept in that vault may have this one's session file name.
+  if (await P.exists(P.join(S.tempDir(dir), S.sessionFile(sessionId)))) sessionId = S.newUid();
+  heldRecords = [];
   settings.vault = dir;
   notes.load(dir);
   await O.load(dir);
-  await SEC.lock();
   await SEC.initSecure(dir);
-  await saveSettingsNow();
   await saveSessionNow();
+  // Secure tabs that weren't unlocked can't come along: they wait in the vault they belong to.
+  if (held.length && old) await S.writeSessionFile(old, oldId, { v: 2, active: 0, tabs: held });
+  reportTabs();
   refreshSide();
-  NU.offerTemplateUpdate().catch((e) => console.warn('template update', e));
-  return dir;
 }
 
 const VAULT_ICON = '<svg class="vlt" viewBox="0 0 24 24" aria-label="Vault file"><rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="11.5" r="3.5"/><path d="M12 8v1.2M12 13.8V15M8.5 11.5h1.2M14.3 11.5h1.2M6 19v2M18 19v2"/></svg>';
@@ -1620,6 +1808,9 @@ function attachFileTip(el, path, extra) {
 // at most once a second.
 let notesReload = 0;
 function reloadNotesSoon() { clearTimeout(notesReload); notesReload = setTimeout(() => notes.load(settings.vault), 1000); }
+
+/** After files in the vault were added, moved or deleted here: the other windows look again too. */
+function vaultChanged(moved = null) { refreshVault(); P.tellWindows('vault', moved); }
 
 async function refreshVault() {
   reloadNotesSoon();
@@ -1754,18 +1945,27 @@ async function makeFolderSecure(dir) {
   catch (e) { P.showError('Could not make the folder secure.\n\n' + e); }
   for (const t of tabs) if (t.path && P.inside(t.path, dir)) t.secure = true;
   renderTabs();
-  refreshVault();
+  vaultChanged();
 }
 
-/** Closes secure tabs (asking about unsaved changes) and forgets the key. */
-async function lockSecure() {
+/** Closes this window's secure tabs, asking about unsaved changes. False when cancelled. */
+async function closeSecureTabs() {
   for (let i = tabs.length - 1; i >= 0; i--) {
     if (!tabs[i]?.secure) continue;
-    const before = tabs.length;
+    const before = tabs.length, tab = tabs[i];
     await closeTab(i);
-    if (tabs.length === before) return; // cancelled
+    if (tabs.length === before && tabs.includes(tab)) return false; // cancelled
   }
   await saveSessionNow();
+  return true;
+}
+
+/** Closes secure tabs in every window and forgets the key. */
+async function lockSecure() {
+  if (!(await closeSecureTabs())) return;
+  for (const w of await P.otherWindows()) {
+    if (!(await P.askWindow(w.label, 'close-secure', null, 10 * 60 * 1000).catch(() => false))) return;
+  }
   await SEC.lock();
   flash('Secure folders locked');
 }
@@ -1781,7 +1981,7 @@ async function newVaultNote(dir = settings.vault) {
   await P.writeText(path, '');
   settings.vaultOpen[dir] = true;
   await openPaths([path]);
-  refreshVault();
+  vaultChanged();
 }
 
 async function newVaultFolder(dir = settings.vault, secure = false) {
@@ -1794,7 +1994,7 @@ async function newVaultFolder(dir = settings.vault, secure = false) {
   try { await (secure ? P.makeSecureDir(path) : P.makeDir(path)); } catch (e) { P.showError(String(e)); return; }
   settings.vaultOpen[dir] = true;
   scheduleSettings();
-  refreshVault();
+  vaultChanged();
 }
 
 async function renameVaultPath(path, isDir) {
@@ -1811,6 +2011,14 @@ async function moveVaultPath(path, to, isDir, verb = 'move') {
   // Moving into or out of a secure folder encrypts or decrypts the files.
   try { await SEC.withUnlock(() => P.secureFix(to), 'Moving files into or out of a secure folder needs it unlocked.'); }
   catch (e) { P.showError('The move worked, but the files could not be encrypted or decrypted to match the folder.\n\n' + e); }
+  followMove(path, to, isDir);
+  scheduleSettings();
+  vaultChanged({ from: path, to, isDir });
+  return true;
+}
+
+/** Open tabs and unfolded folders follow a file or folder that was renamed or moved. */
+function followMove(path, to, isDir) {
   for (const t of tabs) {
     if (!t.path) continue;
     if (P.samePath(t.path, path) || (isDir && P.inside(t.path, path))) {
@@ -1825,12 +2033,9 @@ async function moveVaultPath(path, to, isDir, verb = 'move') {
       if (P.samePath(k, path) || P.inside(k, path)) { settings.vaultOpen[to + k.slice(path.length)] = settings.vaultOpen[k]; delete settings.vaultOpen[k]; }
     }
   }
-  scheduleSettings();
   renderTabs();
   refreshChrome();
   scheduleSession(0);
-  refreshVault();
-  return true;
 }
 
 /** Drag and drop inside the vault panel: drop on a folder, or on the Vault title for the top level. */
@@ -1910,7 +2115,7 @@ async function copyIntoVault(paths, destDir) {
   }
   settings.vaultOpen[destDir] = true;
   scheduleSettings();
-  refreshVault();
+  vaultChanged();
   if (n) flash(`Copied ${n} file${n > 1 ? 's' : ''} into ${P.samePath(destDir, settings.vault) ? 'the vault' : P.baseName(destDir)}`);
 }
 
@@ -1920,7 +2125,7 @@ async function deleteVaultPath(path, isDir) {
   try { await P.trashPath(path); } catch (e) { P.showError('Could not delete.\n\n' + e); return; }
   await O.remove(path);
   if (isDir) { delete settings.vaultOpen[path]; scheduleSettings(); }
-  refreshVault();
+  vaultChanged();
 }
 
 /** Writes a vault file back to where it came from, after showing what will change. */
@@ -1952,18 +2157,57 @@ async function saveToOriginal(path) {
 
 // ---------------------------------------------------------------- settings file
 
+// Every window has the settings in memory. Each writes only what it changed (settingsSaved is how
+// they were last read or written, as JSON) and tells the others, so none puts back an old value.
+// These belong to the window: a change is only what the next new window starts with.
+const OWN_SETTINGS = new Set(['side', 'sideTab', 'vaultOpen', 'zoom']);
+let settingsSaved = {};
 let settingsTimer;
 function scheduleSettings() { clearTimeout(settingsTimer); settingsTimer = setTimeout(saveSettingsNow, 500); }
 async function saveSettingsNow() {
   clearTimeout(settingsTimer);
   if (!configDir) return;
-  try { await P.writeText(P.join(configDir, 'settings.json'), JSON.stringify(settings, null, 2)); }
-  catch (e) { console.warn('settings save failed', e); }
+  const changes = {}, before = settingsSaved, now = {};
+  for (const [k, v] of Object.entries(settings)) {
+    const json = JSON.stringify(v);
+    if (json === undefined) continue;
+    now[k] = json;
+    if (json !== before[k]) changes[k] = v;
+  }
+  const removed = Object.keys(before).filter((k) => !(k in now));
+  if (!Object.keys(changes).length && !removed.length) return;
+  settingsSaved = now;
+  const shared = JSON.stringify(Object.fromEntries(Object.entries(changes).filter(([k]) => !OWN_SETTINGS.has(k))));
+  try { await P.mergeSettings(P.join(configDir, 'settings.json'), changes, removed, settings); }
+  catch (e) {
+    console.warn('settings save failed', e);
+    // Tried again with the next change.
+    for (const k of Object.keys(changes)) if (settingsSaved[k] === now[k]) delete settingsSaved[k];
+  }
+  if (shared !== '{}') P.tellWindows('settings', JSON.parse(shared));
+}
+
+/** Settings changed in another window apply here straight away. */
+async function takeSettings(changes) {
+  if (changes.theme && !T.themes[changes.theme]) await T.loadThemes(configDir); // one just made there
+  const keys = [];
+  for (const [k, v] of Object.entries(changes)) {
+    const json = settingsSaved[k] = JSON.stringify(v);
+    if (JSON.stringify(settings[k]) === json || k === 'vault') continue;
+    // Kept as the same object: an open sync dialog or a running sync holds on to it.
+    if (k === 'backup' && settings.backup) Object.assign(settings.backup, v); else settings[k] = v;
+    keys.push(k);
+  }
+  keys.forEach(settingChanged);
+  if (keys.includes('backup')) backupSettingsChanged();
+  if (changes.vault && !P.samePath(changes.vault, settings.vault)) await useVault(changes.vault);
 }
 async function loadSettings() {
   try {
     const raw = await P.readText(P.join(configDir, 'settings.json'));
-    Object.assign(settings, JSON.parse(raw));
+    const saved = JSON.parse(raw);
+    Object.assign(settings, saved);
+    settingsSaved = Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, JSON.stringify(v)]));
   } catch { /* first run */ }
   // Before 1.5 this was on or off. On now asks for each note; off never loads them by itself, as before.
   if (typeof settings.remoteImages === 'boolean') settings.remoteImages = settings.remoteImages ? 'ask' : 'deny';
@@ -1993,58 +2237,98 @@ function saveSessionNow() {
 }
 
 /**
- * Untitled and unsaved tabs get their text written to $vault/.temp/<uid>-<name>;
- * session.json lists every tab. Temp files no tab uses any more are removed.
+ * Untitled and unsaved tabs get their text written to $vault/.temp/<uid>-<name>; this window's
+ * session file lists every tab. Drafts it no longer needs are removed, but only those it wrote or
+ * reopened itself: the others there belong to other windows.
  */
+let sessionId = ''; // which session file is this window's (storage.js)
+let sessionAt = ''; // where it was last written
 let lastSession = '';
+let lastUsed = Date.now(); // of the windows open last time, the one used last comes back first
+let closedAt = 0; // set when this window is closed while others stay open
+let ended = false; // the session was given up; nothing may write it again
+const drafts = new Set();
+window.addEventListener('focus', () => { lastUsed = Date.now(); });
+
 async function writeSession() {
-  if (!settings.vault || restoring) return;
+  if (!settings.vault || restoring || ended) return;
   if (active >= 0 && tabs[active]) { tabs[active].state = view.state; rememberScroll(); }
-  const dir = S.tempDir(settings.vault);
-  const keep = new Set([S.SESSION_FILE]);
+  const vault = settings.vault, id = sessionId; // a change of vault meanwhile is for the next write
+  const dir = S.tempDir(vault), at = P.join(dir, S.sessionFile(id));
+  const keep = new Set();
   const records = [];
   for (const t of tabs) {
-    const needsTemp = t.dirty || !t.path;
+    const needsTemp = !t.readOnly && (t.dirty || !t.path);
     let temp = null;
     if (needsTemp) {
+      const doc = t.state.doc;
       temp = S.tempName(t);
-      keep.add(temp);
-      if (t.tempDoc !== t.state.doc || t.tempFile !== temp) {
+      const file = P.join(dir, temp);
+      if (t.tempDoc !== doc || t.tempFile !== file) {
         // One draft that can't be written (say a secure tab after locking) must not
-        // stop the other drafts and session.json from being saved.
+        // stop the other drafts and the session from being saved.
         try {
-          await P.writeText(P.join(dir, temp), t.state.doc.toString(), !!t.secure);
-          t.tempDoc = t.state.doc;
-          t.tempFile = temp;
+          await P.writeText(file, doc.toString(), !!t.secure);
+          drafts.add(file);
+          t.tempDoc = doc;
+          t.tempFile = file;
         } catch (e) {
           console.warn('draft save failed', t.name, e);
+          if (t.tempFile && P.samePath(P.dirName(t.tempFile), dir)) temp = P.baseName(t.tempFile);
         }
       }
+      keep.add(t.tempFile);
     } else {
       t.tempDoc = null;
       t.tempFile = null;
     }
     records.push({
-      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary,
+      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary, readOnly: !!t.readOnly,
       baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp, secure: !!t.secure
     });
   }
   // Secure tabs that couldn't be reopened because the folders stayed locked: keep them.
-  for (const r of heldRecords) { records.push(r); if (r.temp) keep.add(r.temp); }
+  records.push(...heldRecords);
   // Skip the write (and its fsync) when nothing in the session changed.
-  const json = JSON.stringify({ v: 2, active, tabs: records }, null, 1);
-  if (dir + json === lastSession) return;
-  await P.writeText(P.join(dir, S.SESSION_FILE), json);
-  lastSession = dir + json;
-  for (const f of await P.listDir(dir)) {
-    if (!f.dir && !keep.has(f.name) && !f.name.endsWith('.forgepad-tmp') && !f.name.endsWith('.forgenotes-tmp')) await P.removeFile(f.path).catch(() => {});
-  }
+  const data = { v: 2, active, tabs: records, used: lastUsed, ...(closedAt ? { closed: closedAt } : {}) };
+  const json = at + JSON.stringify(data);
+  if (json === lastSession) return;
+  await S.writeSessionFile(vault, id, data);
+  lastSession = json;
+  if (sessionAt && sessionAt !== at) await P.removeFile(sessionAt).catch(() => {}); // the vault was changed
+  sessionAt = at;
+  for (const f of [...drafts]) if (!keep.has(f)) { drafts.delete(f); await P.removeFile(f).catch(() => {}); }
+}
+
+/** This window won't come back: its session file and drafts go. */
+async function endSession() {
+  ended = true;
+  await sessionSaving;
+  if (sessionAt) await P.removeFile(sessionAt).catch(() => {});
+  for (const f of drafts) await P.removeFile(f).catch(() => {});
+}
+
+/** Tells the other windows' side (multiwindow.rs) what is open here, when that changed. */
+let lastReport = '';
+function reportTabs() {
+  if (restoring) return;
+  const r = { session: sessionId, name: cur()?.name || '', tabs: tabs.length, files: tabs.filter((t) => t.path && !t.readOnly).map((t) => t.path) };
+  const json = JSON.stringify(r);
+  if (json === lastReport) return;
+  lastReport = json;
+  P.windowReport(r).catch((e) => console.warn('window report failed', e));
 }
 
 let heldRecords = [];
 
-/** Reopens one tab from session.json (with its unsaved text from .temp). */
+/** Reopens one tab from a session file (with its unsaved text from .temp). */
 async function restoreRecord(r) {
+  // A window that was closed for a while: another may have the file by now. Unsaved text comes
+  // back as a new file, so neither version is lost.
+  if (r.path && !r.readOnly && await P.fileOwner(r.path)) {
+    if (!r.dirty) return null;
+    r = { ...r, path: null, name: copyName(r.name), baseHash: null };
+  }
   if (r.binary && r.path) {
     try {
       const o = await P.openFile(r.path);
@@ -2064,7 +2348,8 @@ async function restoreRecord(r) {
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
   tab.tempDoc = r.temp ? tab.state.doc : null;
-  tab.tempFile = r.temp;
+  tab.tempFile = r.temp ? P.join(S.tempDir(settings.vault), r.temp) : null;
+  if (tab.tempFile) drafts.add(tab.tempFile);
   // An existing file with unsaved edits from last time: offer restore / revert.
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
@@ -2083,26 +2368,113 @@ async function reopenHeld() {
   if (held.length) { renderTabs(); scheduleSession(0); }
 }
 
-async function restoreSession() {
-  let data = null;
-  if (settings.vault) {
-    try { data = JSON.parse(await P.readText(P.join(S.tempDir(settings.vault), S.SESSION_FILE))); } catch { /* none yet */ }
+/**
+ * Fills this window: with what it was opened for (`init`), or at launch with the window used last.
+ * Returns the other windows to open then.
+ */
+async function restoreSession(init) {
+  const { list, drafts: loose, whole } = settings.vault ? await S.readSessions(settings.vault) : { list: [], drafts: [], whole: false };
+  let mine = null, others = [];
+  if (init) mine = init.restore == null ? null : list.find((s) => s.id === init.restore);
+  else {
+    // Drafts no window lists any more. Only now: later, one could belong to a window being saved.
+    if (whole) for (const f of loose) await P.removeFile(f).catch(() => {});
+    const open = list.filter((s) => !s.data.closed).sort((a, b) => (b.data.used || 0) - (a.data.used || 0));
+    mine = open[0];
+    others = open.slice(1);
+    if (settings.restoreWindows === false) {
+      for (const s of others) await S.writeSessionFile(settings.vault, s.id, { ...s.data, closed: s.data.used || Date.now() });
+      others = [];
+    }
   }
-  if (data?.tabs?.length) {
-    if (data.tabs.some((r) => r.secure) && !SEC.isUnlocked()) await SEC.ensureUnlocked('Some of last session’s tabs are in secure folders.');
+  sessionId = mine ? mine.id : init || list.some((s) => s.id === '') ? S.newUid() : '';
+  const data = mine?.data;
+  if (mine) sessionAt = P.join(S.tempDir(settings.vault), S.sessionFile(sessionId));
+  if (data) {
+    // Windows opened along with the first don't ask as well: unlocking in one unlocks them all.
+    if (data.tabs.some((r) => r.secure) && !SEC.isUnlocked() && !init?.quiet) await SEC.ensureUnlocked('Some of last session’s tabs are in secure folders.');
     for (const r of data.tabs) {
       if (r.secure && !SEC.isUnlocked()) { heldRecords.push(r); continue; }
       const tab = await restoreRecord(r);
       if (tab) tabs.push(tab);
     }
   }
-  const files = await P.startupFiles();
-  if (!tabs.length && !files.length) tabs.push(await makeTab({ lang: newFileLang() }));
-  if (tabs.length) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
+  const files = init ? [] : await P.startupFiles();
+  if (init?.tab) await W.takeTab(init.tab);
+  else if (!tabs.length && !files.length) tabs.push(await makeTab({ lang: newFileLang() }));
+  if (tabs.length && !init?.tab) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
   if (files.length) await openPaths(files);
   refreshSide();
   // A file opened while ForgePad is running (Explorer, "Open with…") comes here (#38).
   P.onOpenFiles((paths) => { if (paths?.length) openPaths(paths); });
+  return others;
+}
+
+// ---------------------------------------------------------------- the other windows
+
+let windowReady;
+W.initWindows({
+  settings, tabs, masterState: (t) => masterState(t), makeTab, setDiff, untitledName, insertTab, activate, flash,
+  removeTab: tabMovedAway, saveSession: () => saveSessionNow(), started: new Promise((r) => { windowReady = r; })
+});
+P.onWindowAsk('settings', takeSettings);
+P.onWindowAsk('show-file', (path) => {
+  const i = tabs.findIndex((t) => t.path && samePath(t.path, path));
+  if (i >= 0) activate(i);
+  P.focusWindow(P.ownLabel);
+});
+P.onWindowAsk('saved', ({ added }) => {
+  reloadNotesSoon();
+  if (added && settings.sideTab === 'vault') refreshVault();
+  checkDisk();
+});
+P.onWindowAsk('vault', async (moved) => {
+  await O.load(settings.vault);
+  if (moved) followMove(moved.from, moved.to, moved.isDir);
+  reloadNotesSoon();
+  if (settings.sideTab === 'vault') refreshVault();
+  checkDisk();
+});
+P.onWindowAsk('config', (path) => reloadConfig(path));
+P.onWindowAsk('secure', () => SEC.refresh());
+P.onWindowAsk('close-secure', async () => {
+  if (tabs.some((t) => t.secure && t.dirty)) await P.focusWindow(P.ownLabel);
+  return closeSecureTabs();
+});
+P.onWindowAsk('save-session', async () => { await saveSettingsNow(); await saveSessionNow(); return true; });
+P.onWindowAsk('quit', async () => {
+  await saveSettingsNow();
+  await saveSessionNow();
+  setTimeout(() => P.destroyWindow(), 50); // once the answer is on its way
+  return true;
+});
+
+/** File › Exit closes every window, and all of them come back next time. */
+let quitting = false;
+async function exitAll() {
+  quitting = true;
+  try { for (const w of await P.otherWindows()) await P.askWindow(w.label, 'quit'); }
+  catch (e) { quitting = false; throw e; }
+  await P.closeWindow();
+}
+
+/** Before this window closes. The last one leaves its session open, to come back at the next start. */
+async function beforeClose() {
+  await saveSettingsNow();
+  const others = quitting ? [] : await P.otherWindows();
+  if (others.length) {
+    if (!tabs.some((t) => t.path || t.dirty) && !heldRecords.length) { await endSession(); return; }
+    closedAt = Date.now();
+    await saveSessionNow();
+    await W.trimClosed();
+    const n = tabs.filter((t) => t.dirty).length;
+    if (n) P.askWindow(others[0].label, 'flash', `The closed window’s ${n === 1 ? 'unsaved file is' : n + ' unsaved files are'} kept: File › Recently closed windows`).catch(() => {});
+    return;
+  }
+  await saveSessionNow();
+  await W.reopenJustClosed();
+  await backupOnExit();
+  await saveSettingsNow();
 }
 
 // ---------------------------------------------------------------- recovery banner and diff
@@ -2241,6 +2613,11 @@ function renderBanner() {
     );
     return;
   }
+  if (b.kind === 'readonly') {
+    msg.textContent = `This is a read-only copy: ${t.name} was already open in another window. It follows what is saved there.`;
+    bannerEl.append(btn('Edit here', () => editHere(t)), btn('Save a copy…', () => save(t), true));
+    return;
+  }
   if (b.kind === 'missing' || b.kind === 'deleted') {
     msg.textContent = b.kind === 'deleted'
       ? `${t.name} was deleted or moved by another program. Your text is still here; save to recreate the file.`
@@ -2363,7 +2740,14 @@ async function newTheme() {
 
 /** Saving a theme or the Markdown style file applies it straight away. */
 async function afterConfigSave(path) {
-  if (!configDir) return;
+  if (!(await reloadConfig(path))) return;
+  P.tellWindows('config', path);
+  if (T.themeErrors.length) P.showError('There is a problem in the JSON:\n\n' + T.themeErrors.join('\n'));
+}
+
+/** Loads a theme or the Markdown style file again. False when `path` is neither. */
+async function reloadConfig(path) {
+  if (!configDir) return false;
   T.themeErrors.length = 0;
   if (P.inside(path, T.themesDir)) {
     await T.loadThemes(configDir);
@@ -2372,13 +2756,14 @@ async function afterConfigSave(path) {
     renderBanner(); // the theme's name may have changed
   } else if (P.samePath(path, T.mdStylePath)) {
     await T.loadMdStyle(configDir);
-  } else return;
-  if (T.themeErrors.length) P.showError('There is a problem in the JSON:\n\n' + T.themeErrors.join('\n'));
+  } else return false;
+  return true;
 }
 
 // ---------------------------------------------------------------- startup
 
 async function start() {
+  const init = await P.windowInit(); // null in the window ForgePad starts with
   const paths = await P.appPaths();
   configDir = paths.config;
   await loadSettings();
@@ -2386,7 +2771,8 @@ async function start() {
     settings, configDir: () => configDir, saveSettings: scheduleSettings, flash,
     afterSync: () => { reloadNotesSoon(); if (settings.sideTab === 'vault') refreshVault(); checkDisk(); },
     openText: (name, text) => newTab({ name, text, lang: L.detect(name) }),
-    setVault: (dir) => switchVault(dir)
+    setVault: (dir) => switchVault(dir),
+    firstWindow: P.isFirstWindow
   });
   await T.loadThemes(configDir);
   await T.loadMdStyle(configDir);
@@ -2409,18 +2795,28 @@ async function start() {
   });
   LK.initLinks({ settings, openPaths, cur, view: () => view, tabs: () => tabs, activate, flash });
   NU.initNotesUI({
-    settings, openPaths, cur, view: () => view, refreshVault, askName, flash, saveSettings: scheduleSettings,
+    settings, openPaths, cur, view: () => view, refreshVault: () => vaultChanged(), askName, flash, saveSettings: scheduleSettings,
     sideTab: (k) => { setSetting('side', true); setSetting('sideTab', k); }
   });
   notes.load(settings.vault);
+  let unlocked = false;
   await SEC.initSecure(settings.vault, (st) => {
+    if (st.unlocked !== unlocked) { unlocked = st.unlocked; P.tellWindows('secure'); }
     reloadNotesSoon();
     if (settings.sideTab === 'vault') refreshVault();
     if (st.unlocked && heldRecords.length && !restoring) reopenHeld();
   });
-  await restoreSession();
+  const others = await restoreSession(init);
   restoring = false;
-  saveSessionNow();
+  reportTabs();
+  await saveSessionNow();
+  windowReady();
+  if (init?.reply) await P.answerWindow(init.from, init.reply, true); // the tab's old window can let go of it
+  if (heldRecords.length && SEC.isUnlocked()) reopenHeld(); // unlocked in another window meanwhile
+  if (init) return;
+  // What follows is for one window to do.
+  for (const s of others) await P.openWindow({ restore: s.id, quiet: true }, { session: s.id, focus: false }).catch((e) => console.warn('window not restored', e));
+  if (others.length) P.focusWindow(P.ownLabel);
   NU.offerTemplateUpdate().catch((e) => console.warn('template update', e));
   if (settings.checkUpdates) setTimeout(() => checkForUpdates(true), 5000);
 }
@@ -2464,6 +2860,7 @@ async function checkForUpdates(silent = false) {
     await saveSettingsNow();
     await saveSessionNow();
     try {
+      for (const w of await P.otherWindows()) await P.askWindow(w.label, 'save-session');
       await u.install((f) => { if (f != null) msg.textContent = `Downloading the update… ${Math.round(f * 100)}%`; });
     } catch (e) {
       el.remove(); updateShown = false;
@@ -2481,7 +2878,7 @@ document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
-P.onCloseRequested(async () => { await saveSettingsNow(); await saveSessionNow(); await backupOnExit(); await saveSettingsNow(); });
+P.onCloseRequested(beforeClose);
 setInterval(() => { if (!restoring) saveSessionNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !restoring) saveSessionNow(); });
 
@@ -2513,11 +2910,11 @@ function replaceDoc(tab, text) {
   let b = 0;
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
   const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
-  if (tab === cur()) view.dispatch({ changes });
+  if (tab === cur()) view.dispatch({ changes, annotations: allowEdit.of(true) });
   else {
-    const tr = tab.state.update({ changes });
+    const tr = tab.state.update({ changes, annotations: allowEdit.of(true) });
     tab.state = tr.state;
-    if (viewB && tabB === tab) viewB.dispatch({ changes: tr.changes, annotations: syncAnn.of(true) });
+    if (viewB && tabB === tab) viewB.dispatch({ changes: tr.changes, annotations: mirrored });
   }
 }
 
@@ -2540,6 +2937,7 @@ async function stateForB(tab, mode) {
     doc: masterState(tab).doc.toString(),
     lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')],
     langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap, spell: settings.spell, writing: writingOpts(),
+    readOnly: tab.binary || tab.readOnly,
     mode: L.isMarkdown(tab.lang) ? mode : 'source',
     extraKeys: formatKeys,
     extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()],
@@ -2547,9 +2945,9 @@ async function stateForB(tab, mode) {
       if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
       const t = tabB;
       if (!t) return;
-      if (t === cur()) view.dispatch({ changes: u.changes, annotations: syncAnn.of(true) });
+      if (t === cur()) view.dispatch({ changes: u.changes, annotations: mirrored });
       else {
-        t.state = t.state.update({ changes: u.changes, annotations: syncAnn.of(true) }).state;
+        t.state = t.state.update({ changes: u.changes, annotations: mirrored }).state;
         refreshDirty(t);
         scheduleSession();
       }
@@ -2796,7 +3194,7 @@ async function checkDisk() {
           t.goneNotified = true;
           t.banner = { kind: 'deleted' };
           t.saved = null; // there's no saved file to get back to
-          if (!t.dirty) { t.dirty = true; renderTabs(); refreshTitle(); scheduleSession(); }
+          if (!t.dirty && !t.readOnly) { t.dirty = true; renderTabs(); refreshTitle(); scheduleSession(); }
           if (t === cur()) renderBanner();
         }
         continue;
@@ -2822,7 +3220,7 @@ async function checkDisk() {
         t.baseHash = h;
         renderTabs(); refreshTitle(); renderPaneB();
         if (t === cur()) refreshOutline();
-        flash(`Reloaded ${t.name}: it was changed by another program`);
+        flash(t.readOnly ? `Updated ${t.name}: it was saved in another window` : `Reloaded ${t.name}: it was changed by another program`);
         scheduleSession();
       } else {
         t.banner = { kind: 'external', disk };
@@ -2875,7 +3273,7 @@ initFindInFiles({
     view.focus();
   },
   replaceInTab(path, fn) {
-    const t = tabs.find((x) => x.path && P.samePath(x.path, path));
+    const t = tabs.find((x) => x.path && !x.readOnly && P.samePath(x.path, path));
     if (!t) return null;
     const before = masterState(t).doc.toString();
     const after = fn(before);
@@ -2905,4 +3303,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint, suggestedName: () => suggestedName(cur()) };
+window.forgePad = window.forgeNotes = { view, tabs, session: () => sessionId, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint, suggestedName: () => suggestedName(cur()) };

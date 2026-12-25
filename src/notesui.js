@@ -634,7 +634,8 @@ export async function openWiki({ target, heading }) {
     ctx.flash('Created ' + P.baseName(path));
   }
   await ctx.openPaths([path]);
-  if (heading) jumpToHeading(heading);
+  // Not when it turned out to be open in another window, and is shown there.
+  if (heading && P.samePath(ctx.cur()?.path || '', path)) jumpToHeading(heading);
 }
 
 /** Opens a note at the nth use of a tag (the file may have changed since it was indexed). */

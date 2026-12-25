@@ -105,7 +105,9 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <label class="fld"><span>Default text file type</span>${sel('newFileType', [['md', 'Markdown (.md)'], ['txt', 'Plain text (.txt)'], ['custom', 'Custom extension']])}</label>
         <label class="fld"><span>Custom extension</span><input data-k="newFileExt" value="${esc(s.newFileExt)}" placeholder="log" maxlength="40" spellcheck="false"></label>
         <p class="hint help" data-about="Default text file type">What File › New starts, and the extension offered when you first save it. A custom extension can be any, such as log, ini or js; ForgePad colours the code of the ones it knows. Notes made in the vault panel are always Markdown unless you type another extension.</p>
-        <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>`)]] },
+        <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
+        <label class="chk"><input type="checkbox" data-k="restoreWindows"${s.restoreWindows !== false ? ' checked' : ''}> Restore previous windows on launch</label>
+        <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under File › Recently closed windows.</p>`)]] },
     { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `
         <label class="fld"><span>Interface font</span><input data-k="uiFont" list="font-list" placeholder="Default (Inter / Segoe UI)" value="${esc(s.uiFont)}"></label>
         <label class="fld"><span>Size</span>${num('uiSize', { min: 7, max: 18, step: 0.25, unit: 'pt' })}</label>

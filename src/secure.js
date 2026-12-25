@@ -25,7 +25,8 @@ export async function initSecure(v, changed) {
   }
 }
 
-async function refresh() {
+/** Asks again whether secure folders are unlocked: another window may have changed it. */
+export async function refresh() {
   try { state = await P.secureStatus(vault); } catch { state = { configured: false, unlocked: false }; }
   onChange(state);
 }

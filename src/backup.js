@@ -32,7 +32,7 @@ const SCHEDULES = [
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let ctx;               // { settings, configDir(), saveSettings(), flash(msg), afterSync(paths), setVault(dir) }
+let ctx;               // { settings, configDir(), saveSettings(), flash(msg), afterSync(paths), setVault(dir), firstWindow() }
 let deviceName = 'this computer';
 let sessionPass = '';  // passphrase typed this session (not saved unless asked)
 let running = null;    // promise of the backup in progress
@@ -60,10 +60,10 @@ export function initBackup(c) {
   P.deviceName().then((n) => { deviceName = n; }).catch(() => {});
   // Pick up changes made on another computer: shortly after start, and when the window
   // comes back into focus after a while away.
-  setTimeout(() => { if (cfg().enabled && configured()) backupNow({ quiet: true }); }, 8000);
+  setTimeout(async () => { if (cfg().enabled && configured() && await ctx.firstWindow()) backupNow({ quiet: true }); }, 8000);
   window.addEventListener('focus', () => {
     const b = cfg();
-    if (b.enabled && configured() && b.schedule !== 'manual' && Date.now() - lastRunAt > 2 * 60 * 1000) backupNow({ quiet: true });
+    if (b.enabled && configured() && b.schedule !== 'manual' && Date.now() - lastSync() > 2 * 60 * 1000) backupNow({ quiet: true });
   });
   P.onBackupProgress((p) => {
     progressText = p.total && p.done < p.total ? `Backing up ${p.done + 1}/${p.total}` : '';
@@ -73,13 +73,19 @@ export function initBackup(c) {
   renderStatus();
 }
 
-function tick() {
+/** Called when the settings changed in another window. */
+export const backupSettingsChanged = () => renderStatus();
+
+/** When the last sync ran, in any window (they share the settings, where it's noted). */
+const lastSync = () => Math.max(lastRunAt, cfg().last?.time || 0);
+
+async function tick() {
   const b = cfg();
   if (!b.enabled || !configured() || running) return;
   const mins = Number(b.schedule);
   if (!mins) return;
-  const last = Math.max(lastRunAt, b.last?.time || 0);
-  if (Date.now() - last >= mins * 60 * 1000) backupNow({ quiet: true });
+  // One window does it for all of them.
+  if (Date.now() - lastSync() >= mins * 60 * 1000 && await ctx.firstWindow()) backupNow({ quiet: true });
 }
 
 /** Called after any save; a save inside the vault schedules a backup a minute later. */

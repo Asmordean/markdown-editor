@@ -577,6 +577,9 @@ pub async fn backup_run(
     closing: Option<bool>,
     allow_deletes: Option<bool>,
 ) -> Result<SyncResult, String> {
+    // Two windows may ask at once; the second waits, then finds little left to do.
+    static ONE_AT_A_TIME: std::sync::LazyLock<tauri::async_runtime::Mutex<()>> = std::sync::LazyLock::new(Default::default);
+    let _turn = ONE_AT_A_TIME.lock().await;
     if full.unwrap_or(false) {
         // "Check everything again": forget the base so every file is compared by content.
         let _ = fs::remove_file(base_path(&state_dir, &vault, &config));

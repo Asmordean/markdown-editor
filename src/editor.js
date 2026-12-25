@@ -1,11 +1,11 @@
 // CodeMirror setup: one EditorView, one EditorState per tab.
-import { EditorState, Compartment } from '@codemirror/state';
+import { Annotation, EditorState, Compartment } from '@codemirror/state';
 import {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
   drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars,
   highlightWhitespace
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab } from '@codemirror/commands';
 import {
   HighlightStyle, syntaxHighlighting, indentOnInput, bracketMatching, foldGutter, foldKeymap
 } from '@codemirror/language';
@@ -28,6 +28,10 @@ export const modeConf = new Compartment();
 export const spellConf = new Compartment();
 export const diffConf = new Compartment();
 export const readOnlyConf = new Compartment();
+/** Marks a change that may be made to a read-only document: its file changed on disk, say. */
+export const allowEdit = Annotation.define();
+/** Read-only: not for typing, and not for commands, menus or widgets that change the text either. */
+export const readOnlyExt = (on) => (on ? [EditorState.readOnly.of(true), EditorState.changeFilter.of((tr) => !!tr.annotation(allowEdit))] : []);
 export const minimapConf = new Compartment();
 export const writingConf = new Compartment();
 
@@ -152,10 +156,11 @@ export function modeExtensions(mode) {
 
 /**
  * Builds a tab's EditorState.
- * opts: { doc, lang (extension), langId, wrap, whitespace, spell, mode, onUpdate, extraKeys, readOnly }
+ * opts: { doc, lang (extension), langId, wrap, whitespace, spell, mode, onUpdate, extraKeys, readOnly,
+ *   from } (`from`: what packState gave, instead of doc)
  */
 export function createState(opts) {
-  return EditorState.create({
+  const config = {
     doc: opts.doc,
     extensions: [
       modeConf.of(modeExtensions(opts.mode)),
@@ -183,7 +188,7 @@ export function createState(opts) {
       whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),
       spellConf.of(spellcheck(opts.spell, opts.langId)),
       diffConf.of([]),
-      readOnlyConf.of(opts.readOnly ? [EditorState.readOnly.of(true)] : []),
+      readOnlyConf.of(readOnlyExt(opts.readOnly)),
       ...(opts.extensions || []),
       keymap.of([
         ...columnKeys,
@@ -199,5 +204,8 @@ export function createState(opts) {
       chrome,
       EditorView.updateListener.of((u) => opts.onUpdate && opts.onUpdate(u))
     ]
-  });
+  };
+  return opts.from ? EditorState.fromJSON(opts.from, config, { history: historyField }) : EditorState.create(config);
 }
+/** A tab's text, selection and undo history, to move it to another window. */
+export const packState = (state) => state.toJSON({ history: historyField });

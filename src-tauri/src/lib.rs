@@ -4,6 +4,8 @@ mod pdf;
 mod backup;
 mod secure;
 mod sync;
+mod tabdrag;
+mod multiwindow;
 use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
@@ -16,7 +18,7 @@ fn err<E: std::fmt::Display>(path: &str) -> impl Fn(E) -> String + '_ {
     move |e| format!("{path}: {e}")
 }
 
-fn ensure_parent(path: &str) -> Result<(), String> {
+pub(crate) fn ensure_parent(path: &str) -> Result<(), String> {
     if let Some(dir) = Path::new(path).parent() {
         if !dir.as_os_str().is_empty() {
             fs::create_dir_all(dir).map_err(err(path))?;
@@ -956,13 +958,11 @@ fn allow_clipboard(window: &tauri::WebviewWindow) {
 
 // ---------------------------------------------------------------- Paste as image
 
-/// Whether the right-click menu may offer "Paste as image": the page sets it while an editor
-/// holding a Markdown note has the focus.
-static PICTURE_PASTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
+/// Whether a window's right-click menu may offer "Paste as image": its page sets it while an
+/// editor holding a Markdown note has the focus.
 #[tauri::command]
-fn set_picture_paste(on: bool) {
-    PICTURE_PASTE.store(on, std::sync::atomic::Ordering::Relaxed);
+fn set_picture_paste(window: tauri::WebviewWindow, state: tauri::State<multiwindow::Windows>, on: bool) {
+    state.set_picture_paste(window.label(), on);
 }
 
 /// The picture types ForgePad's notes can show (main.js IMAGE_EXT).
@@ -1186,13 +1186,16 @@ fn clipboard_source() -> Option<ClipPage> {
 /// what the clipboard holds to the page ("paste-as-image"), which puts it in the note.
 fn picture_menu(window: &tauri::WebviewWindow) {
     use tauri::Emitter;
-    let app = window.app_handle().clone();
-    let paste = move || {
-        if let Some(clip) = clipboard_picture(true) {
-            let _ = app.emit("paste-as-image", clip);
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
+    let paste = {
+        let (app, label) = (app.clone(), label.clone());
+        move || {
+            if let Some(clip) = clipboard_picture(true) {
+                let _ = app.emit_to(label.as_str(), "paste-as-image", clip);
+            }
         }
     };
-    let wanted = || PICTURE_PASTE.load(std::sync::atomic::Ordering::Relaxed);
+    let wanted = move || app.state::<multiwindow::Windows>().picture_paste(&label);
 
     #[cfg(target_os = "linux")]
     let _ = window.with_webview(move |wv| {
@@ -1277,21 +1280,24 @@ fn picture_menu(window: &tauri::WebviewWindow) {
     let _ = (paste, wanted);
 }
 
+/// What every ForgePad window gets: its right-click menu and the clipboard.
+pub(crate) fn dress_window(w: &tauri::WebviewWindow) {
+    trim_menu(w);
+    allow_clipboard(w);
+    picture_menu(w);
+    tabdrag::watch(w);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // One ForgePad: opening a file again (Explorer, "Open with…") hands it to the window
+        .manage(multiwindow::Windows::default())
+        .on_window_event(multiwindow::on_event)
+        // One ForgePad: opening a file again (Explorer, "Open with…") hands it to a window
         // that is already open, which comes to the front (#38).
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            use tauri::Emitter;
             let cwd = PathBuf::from(cwd);
-            let files = files_in_args(argv.into_iter().map(std::ffi::OsString::from), Some(&cwd));
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-                let _ = w.emit("open-files", files);
-            }
+            multiwindow::open_files(app, files_in_args(argv.into_iter().map(std::ffi::OsString::from), Some(&cwd)));
         }))
         .plugin(tauri_plugin_dialog::init())
         // JPEG XL pictures, decoded here for webviews that can't (see jxl.rs).
@@ -1302,14 +1308,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            multiwindow::setup(app.handle());
             if let Some(w) = app.get_webview_window("main") {
-                trim_menu(&w);
-                allow_clipboard(&w);
-                picture_menu(&w);
+                dress_window(&w);
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            multiwindow::window_init,
+            multiwindow::window_report,
+            multiwindow::window_list,
+            multiwindow::window_open,
+            multiwindow::window_focus,
+            multiwindow::window_under_cursor,
+            multiwindow::file_owner,
+            multiwindow::merge_settings,
+            tabdrag::tab_drag_start,
             web::fetch_picture,
             clipboard_source,
             read_text,

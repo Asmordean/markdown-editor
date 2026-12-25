@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window permissions",
-  "windows": ["main"],
+  "description": "Permissions of ForgePad's windows: the first, and those opened later (multiwindow.rs)",
+  "windows": ["main", "w-*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",
