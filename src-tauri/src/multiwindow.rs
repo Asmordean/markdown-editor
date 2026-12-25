@@ -56,6 +56,10 @@ impl State {
         let now = self.clock;
         self.win(label).used = now;
     }
+    /// Has a window's page started? Until then, ForgePad may still be asking for a vault or a passphrase.
+    fn started(&self) -> bool {
+        self.list.iter().any(|w| w.session.is_some())
+    }
     fn owner(&self, path: &str) -> Option<&Win> {
         let k = key(path);
         self.list.iter().find(|w| w.files.iter().any(|f| key(f) == k))
@@ -122,10 +126,21 @@ fn to_front(w: &WebviewWindow) {
     let _ = w.set_focus();
 }
 
-/// ForgePad was started again, perhaps with files: they go to the window that has them open, or to
-/// the one used last (#38, #45).
-pub fn open_files(app: &AppHandle, files: Vec<String>) {
+/// ForgePad was started again. By itself, that opens a new, empty window. Files it was started with go
+/// to the window that has them open, or to the one used last (#38, #45).
+pub fn started_again(app: &AppHandle, files: Vec<String>) {
     let state = app.state::<Windows>();
+    if files.is_empty() && state.lock().started() {
+        let app = app.clone();
+        // Not here: on Windows this runs in an event handler, where making a window would lock up.
+        tauri::async_runtime::spawn(async move {
+            match window_open(app.clone(), serde_json::json!({}), None, false, true).await {
+                Ok(label) => window_focus(app, label),
+                Err(e) => eprintln!("could not open a new window: {e}"),
+            }
+        });
+        return;
+    }
     let (routes, last) = {
         let s = state.lock();
         (s.route(files), s.last().map(|w| w.label.clone()))
@@ -349,5 +364,14 @@ mod tests {
         // A window whose page hasn't started can't take files yet.
         s.touch("w-2");
         assert_eq!(s.route(vec!["/v/new.md".into()])[0].0, "main");
+    }
+
+    #[test]
+    fn starting_again_waits_for_the_first_window() {
+        let mut s = State::default();
+        s.touch("main");
+        assert!(!s.started());
+        s.win("main").session = Some(String::new());
+        assert!(s.started());
     }
 }

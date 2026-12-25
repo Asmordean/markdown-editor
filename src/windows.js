@@ -32,7 +32,7 @@ function pack(tab) {
   return {
     path, name, lang, langLocked, mode, eol, dirty, binary, readOnly, baseHash,
     extra: { secure, scrollTop, stat, banner: tab.banner?.kind === 'compare' ? null : tab.banner },
-    saved: dirty ? tab.saved?.toString() ?? null : undefined, // not dirty: the same as the text
+    saved: dirty ? tab.saved?.toString() ?? null : undefined, // not dirty: as good as the text (sametext.js)
     from: packState(ctx.masterState(tab))
   };
 }
@@ -135,7 +135,7 @@ async function closedWindows() {
   return list.filter((s) => s.data.closed).sort((a, b) => b.data.closed - a.data.closed);
 }
 
-/** File › Recently closed windows. */
+/** The closed windows as menu items: Recently Closed Windows in the command palette and on the toolbar. */
 export async function closedItems() {
   const list = await closedWindows();
   if (!list.length) return [];

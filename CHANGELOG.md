@@ -4,6 +4,30 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **A Vault menu**, between Macro and Settings: Change Vault Folder, Refresh, Remote Vault, Sync Now, Version
+  History and Lock Secure Folders.
+- **A mark for unsaved changes** in the bottom left corner of a tab. It's dim until the file has some, then takes
+  the colour of the tab's highlight.
+
+### Changed
+
+- **A shorter File menu.** New canvases, notes from a template, the daily note and templates are under **New…**,
+  the export formats under **Export…**, and the two comparisons under **Compare…**.
+- **Blank space and empty lines at the end of a file no longer count as a change**: they don't mark a file as
+  unsaved, and comparisons leave them out. Save still writes them.
+- The less common languages are under **Other…** in the Language menu.
+- Open Note by Name (`Ctrl+Shift+O`), Close Tab (`Ctrl+W`), Close Other Tabs, Close Window (`Ctrl+Shift+W`) and
+  Recently Closed Windows are no longer in the File menu. They are in the command palette (`Ctrl+Shift+P`) and can
+  be toolbar buttons. The list of open files is gone from the menu; the command palette has it too.
+- **Starting ForgePad again opens a new, empty window.** Before, it only brought the open one to the front. Files
+  opened from the file manager still go to a window that's already open.
+
+### Fixed
+
+- The icons at the top right of a note no longer cover the first line of its source.
+
 ## 1.6.0 (2026-12-25)
 
 ### Added

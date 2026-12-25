@@ -95,6 +95,12 @@ try {
   await until(async () => { const w = await where(); return (w.A + ' ' + w.B).includes('four'); }, 'four opened');
   const w1 = await where(); ok('a file goes to one window, and one already open is not opened again', (w1.A + ' ' + w1.B).split(' ').sort().join(' ') === 'four one three two', w1);
 
+  // ForgePad started again without a file.
+  const N = await opens(() => { spawnSync(bin, [], { env, timeout: 15000 }); });
+  ok('starting ForgePad again opens a new window, with none of the open files', /^new \d+$/.test(await names()), await names());
+  const w2 = await where(); ok('and the other windows keep theirs', w2.A === w1.A && w2.B === w1.B, w2);
+  await go(N); await run('file.closeWindow'); await until(async () => !(await handles()).includes(N), 'new window closed');
+
   // Dragging a tab away from the tab bar.
   await go(A); await open('one'); const n = (await names()).split(' ').length; if (n < 2) { await run('file.new'); await type('scratch'); }
   const C = await opens(async () => {
@@ -112,9 +118,9 @@ try {
   // Closing a window with unsaved text, and bringing it back.
   await type('precious '); await run('file.closeWindow'); await until(async () => !(await handles()).includes(C), 'window closed');
   await go(A); await until(() => sessions().some((s) => s.closed), 'closed window kept'); ok('its unsaved text is kept', drafts().includes('precious # one\n'), drafts());
-  await ev(`[...document.querySelectorAll('.mb')].find((b) => b.textContent === 'File').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`); await choose('Recently closed windows');
-  const entry = await until(() => item('one.md'), 'list of closed windows'); ok('Recently closed windows shows it, with its unsaved file', /1 unsaved/.test(entry.text), entry);
-  const D = await opens(() => choose('one.md')); ok('and brings it back', (await names()) === 'one' && (await text()) === 'precious # one\n' && await dirty(), await text());
+  await run('file.closedWindows'); const listed = () => ev(`return [...document.querySelectorAll('.palette .pi')].map((x) => x.innerText).find((x) => x.includes('one.md')) || ''`);
+  const entry = await until(listed, 'list of closed windows'); ok('Recently Closed Windows shows it, with its unsaved file', /1 unsaved/.test(entry), entry);
+  const D = await opens(() => ev(`[...document.querySelectorAll('.palette .pi')].find((x) => x.innerText.includes('one.md')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`)); ok('and brings it back', (await names()) === 'one' && (await text()) === 'precious # one\n' && await dirty(), await text());
   await until(() => !sessions().some((s) => s.closed), 'open again');
 
   // Everything comes back after Exit.

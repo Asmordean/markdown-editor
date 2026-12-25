@@ -47,6 +47,7 @@ ForgePad opens notes other people wrote, so treat a note's contents as untrusted
 - Canadian English in anything people read: colour, centre, behaviour, cancelled.
 - Curly apostrophes and quotes in interface text (’ “ ”).
 - Button names are 12 characters or fewer.
+- Menus have at most 16 to 18 items; more go in submenus.
 - Dialogs use the shared frame (`frameDialog` in `src/dialog.js`): a title bar to drag them by,
   an X, and a Help panel for longer explanations. Popup menus look like `.popup` in
   `src/styles.css`. Use the theme's colours (CSS variables such as `--bg`, `--tx`, `--ac`), not

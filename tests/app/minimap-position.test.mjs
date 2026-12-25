@@ -33,12 +33,13 @@ try {
     const line=(h)=>v.state.doc.lineAt(v.lineBlockAtHeight(h).from).number,lineEnd=(h)=>v.state.doc.lineAt(v.lineBlockAtHeight(h).to).number;
     const block=(n)=>v.state.doc.lineAt(v.lineBlockAt(v.state.doc.line(Math.max(1,Math.min(v.state.doc.lines,n))).from).from).number;
     const o=document.querySelector('.cm-minimap-overlay'),c=document.querySelector('.cm-minimap-gutter canvas'),ot=parseFloat(o.style.top)||0,oh=o.getBoundingClientRect().height;
-    return {first:line(top+2),last:line(top+v.scrollDOM.clientHeight-2),lastEnd:lineEnd(top+v.scrollDOM.clientHeight-2),boxFirst:block(Math.floor(c.fpLineAt(ot))),boxLast:block(Math.floor(c.fpLineAt(ot+oh-0.01))),ot,oh,rows:c.fpRows}`);
+    return {edge:line(top),first:line(top+2),last:line(top+v.scrollDOM.clientHeight-2),lastEnd:lineEnd(top+v.scrollDOM.clientHeight-2),boxFirst:block(Math.floor(c.fpLineAt(ot))),boxLast:block(Math.floor(c.fpLineAt(ot+oh-0.01))),ot,oh,rows:c.fpRows}`);
   // (the last line on screen can be part of a block, such as a table: the box ends somewhere in it)
   // In Rendered mode tables and headings are taller than their rows in the minimap, so there the box
   // starts on the first line on screen and is the screen's height in rows: its bottom can overhang.
-  const nearTop = (w) => Math.abs(w.boxFirst - w.first) <= 2;
-  const near = (w) => Math.abs(w.boxFirst - w.first) <= 2 && w.boxLast >= w.last - 2 && w.boxLast <= w.lastEnd + 2;
+  // (of a row cut off at the top, a pixel or two may show: "edge". After a fold, the next row can be many lines on)
+  const nearTop = (w) => Math.abs(w.boxFirst - w.first) <= 2 || Math.abs(w.boxFirst - w.edge) <= 2;
+  const near = (w) => nearTop(w) && w.boxLast >= w.last - 2 && w.boxLast <= w.lastEnd + 2;
   const wrapped = await ev(`return window.forgePad.view.lineBlockAt(window.forgePad.view.state.doc.line(2).from).height > 2*window.forgePad.view.defaultLineHeight`);
   ok('the long lines wrap', wrapped);
   const heights = [], rows = new Set();

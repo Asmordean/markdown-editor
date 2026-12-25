@@ -47,10 +47,11 @@ editors I use into a single application without going too far overboard.
 - **Recovery with a diff.** If you edited an existing file and closed without saving,
   the next launch reopens it with a banner: *Show changes* (a git-style diff with
   accept/undo buttons per change), *Keep my changes*, or *Revert to saved file*.
-  File › Compare with saved file does the same any time.
+  File › Compare › With Saved File does the same any time. Blank space and empty lines at the end of a
+  file don't count as a change, here or for the mark in a tab's corner that shows unsaved changes.
 - **Version history** (Preferences): every save also writes
   `<vault>/.versionhistory/<name>_<yyyy-mm-dd-hh-mm-ss>.gz`, keeping the last *X*
-  versions of each file. File › Version history opens an old version in a new tab.
+  versions of each file. Vault › Version History opens an old version in a new tab.
 - **Source / Rendered toggle** for Markdown (`Ctrl+/`, or the icon at the top right of the note). Rendered mode is editable:
   markup hides and styles itself, and reappears just for the bold text, link or code the caret is
   in (or on the whole line, with Preferences › *Stay rendered while editing* off). Tables,
@@ -134,9 +135,10 @@ editors I use into a single application without going too far overboard.
   The same file in both panes stays in sync. Right-click a tab › Open in split view.
 - **Several windows**: right-click a tab › Open in New Window, or drag the tab away from the tab bar,
   to give a file a window of its own. Drop it on another window (or use Move to Window) to move it
-  there. Unsaved text and undo history go along. File › Recently closed windows brings back a closed
-  window with its files, and all open windows return at the next start (Preferences › General). A file can
+  there. Unsaved text and undo history go along. Recently Closed Windows in the command palette
+  (`Ctrl+Shift+P`) brings back a closed window with its files, and all open windows return at the next start (Preferences › General). A file can
   be edited in one window at a time; others can open a read-only copy that follows what is saved.
+  Starting ForgePad again opens a new, empty window; files opened from the file manager go to a window that's already open.
 - **Images**: paste an image, or drop image files, into a Markdown file. It's saved to an
   `assets` folder beside the file (the vault's `assets` for unsaved notes) and linked.
   **Pictures from the web** tell their website that the note was opened, so a box where the
@@ -175,10 +177,10 @@ editors I use into a single application without going too far overboard.
 - **Templates**: kept in the vault's hidden `.template` folder (they sync with the vault but stay
   out of the vault list). Preferences › Templates lists them: click one to edit it, or use New,
   Import, Rename and Delete. The first time, it offers ready-made Daily note, Meeting and Client
-  note templates. A coloured bar under the tabs shows when you're editing a template. File › Save as Template… turns the current tab
-  into one. File › New Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
+  note templates. A coloured bar under the tabs shows when you're editing a template. File › New › Template… turns the current tab
+  into one. File › New › Note from Template…, or Edit › Insert Template… at the caret. Fill-ins: `{{title}}`, `{{date}}`, `{{time}}`,
   `{{date:dddd, MMMM D, YYYY}}`, `{{yesterday}}`, `{{tomorrow}}` and `{{cursor}}`.
-- **Daily notes**: the calendar button on the toolbar (or File › Today's Note) opens
+- **Daily notes**: the calendar button on the toolbar (or File › New › Daily Note) opens
   `Journal/2026/12/2026-12-19.md`, creating it and its folders from the *Daily note* template. A
   link to a day without a note, such as tomorrow, makes that day's note the same way. Notes from
   before the year folders are still found. The template is chosen in Preferences › Templates.
@@ -247,7 +249,7 @@ editors I use into a single application without going too far overboard.
 - **Macros** (Macro menu): Start recording (`Ctrl+Shift+R`), type and use editing keys, stop,
   then Play back (`Ctrl+Shift+Space`) or *Run a macro multiple times…* (a count, or until the
   end of the file). Save a recorded macro by name; saved ones appear in the Macro menu.
-- **Compare two files** (File › Compare with another file…): pick an open tab or a file on
+- **Compare two files** (File › Compare › With Another File…): pick an open tab or a file on
   disk. The comparison opens in its own tab with − (faded) and + (bold) markers, line numbers
   for both files, and Previous / Next change buttons.
 
@@ -263,13 +265,13 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 - **Server identity:** the first connection shows the server's key fingerprint to trust.
   If it changes later, ForgePad stops and warns you.
 - **When:** a minute after you save, when ForgePad starts or regains focus, every 15 minutes,
-  hourly, daily or only by hand (Sync now in Remote Vault Sync, or the status bar), plus when ForgePad closes.
+  hourly, daily or only by hand (Vault › Sync Now, or the status bar), plus when ForgePad closes.
 - **How:** each computer remembers what it last agreed with the server. A file changed only
   here is sent; changed only on the server, it's downloaded (open tabs reload, or show the
   changes banner if you have unsaved edits); changed on both, **both copies are kept**, the
   server's as `name (from LAPTOP, 2026-12-17 21-40).md`. Nothing is overwritten.
 - **Deletes** go to the server's trash (`.forgepad-sync/trash`) and to the other computers'
-  Recycle Bin / Trash. **File › Remote Vault…** shows the server's files and its trash, opens a
+  Recycle Bin / Trash. **Vault › Remote Vault…** shows the server's files and its trash, opens a
   read-only copy, or restores a file.
 - **Two computers open at once** is fine: a short lock stops them syncing at the same moment
   (it expires by itself if a computer dies mid-sync), and the status bar says
@@ -282,7 +284,7 @@ OpenSSH works: a Linux box, a NAS, a VPS. No cloud account is involved.
 ## Canvas
 
 `.canvas` files are free-form boards in the open [JSON Canvas](https://jsoncanvas.org) format,
-so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (or File › New Canvas).
+so they also open in Obsidian. Right-click in the Vault › **New Canvas…** (or File › New › Canvas…).
 
 - Cards hold Markdown text, a vault file (Markdown shows rendered, images show the picture)
   or a web link. Groups are labelled boxes; moving a group moves the cards inside it.
@@ -309,7 +311,7 @@ on this computer and on the backup server: the files themselves, their unsaved c
   passphrase is remembered in Windows Credential Manager / the system keyring.
 - Files keep their names; only the contents are encrypted. Moving a file into a secure
   folder encrypts it, moving it out decrypts it.
-- File › Lock secure folders closes secure tabs and forgets the key until you unlock again.
+- Vault › Lock Secure Folders closes secure tabs and forgets the key until you unlock again.
 - Without ForgePad, the standard `age` tool opens them:
   `age -d -o key.txt .forgepad/secure-key.age` (asks for the passphrase), then
   `age -d -i key.txt "Private/notes.md"`.
@@ -383,6 +385,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/prefs.js` | Preferences and first-run dialogs |
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |
 | `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
+| `src/sametext.js` | When two texts count as the same: unsaved changes and comparisons |
 | `src/brackets.js` | Closing brackets and quotes automatically |
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |
 | `src/vaultcolours.js` | Colours of files and folders in the Vault list |

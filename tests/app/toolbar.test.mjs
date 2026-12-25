@@ -12,7 +12,7 @@ await test({ files: { 'a.md': '# A\n\ntext\n', 'b.md': '# B\n\nmore\n', 'c.js': 
   await open('a.md');
 
   // Icons in the menus.
-  for (const name of ['File', 'Edit', 'Search', 'View', 'Format', 'Settings', 'Help']) {
+  for (const name of ['File', 'Edit', 'Search', 'View', 'Format', 'Vault', 'Settings', 'Help']) {
     await menu(name);
     const bare = await ev(`return [...document.querySelectorAll('#popup .mi')].filter((b)=>!b.querySelector('svg > *')&&!b.querySelector('.arrow')&&!b.disabled).map((b)=>b.firstChild.textContent)`);
     same(`${name}: every item has an icon`, bare, []); await keys(['esc']);
@@ -25,9 +25,9 @@ await test({ files: { 'a.md': '# A\n\ntext\n', 'b.md': '# B\n\nmore\n', 'c.js': 
   const press = (id) => ev(`document.getElementById(arguments[0]).click()`, 'tbc-' + id);
   await run('settings.toolbar'); await until(() => ev(`return !!document.querySelector('#tbc-mine .tbc-row')`), 'the window');
   same('it offers what isn’t on the toolbar yet', await ev(`return [...document.querySelectorAll('#tbc-all .tbc-row span:first-of-type')].map((x)=>x.textContent).filter((x)=>x==='Bold'||x==='Strikethrough')`), ['Strikethrough']);
-  await drag(await row('mine', 'Open'), await row('mine', 'New').then((p) => ({ ...p, y: p.y - 6 }))); same('dragging a button changes the order', (await mine()).slice(0, 3), ['Open', 'New', 'Today’s Note']);
+  await drag(await row('mine', 'Open'), await row('mine', 'New').then((p) => ({ ...p, y: p.y - 6 }))); same('dragging a button changes the order', (await mine()).slice(0, 3), ['Open', 'New', 'Daily Note']);
   await drag(await row('all', 'New Window'), await row('mine', 'New').then((p) => ({ ...p, y: p.y - 6 }))); same('dragging one in adds it there', (await mine()).slice(0, 3), ['Open', 'New Window', 'New']);
-  await drag(await row('mine', 'Today’s Note'), { x: 420, y: 300 }); ok('dragging one out removes it', !(await mine()).includes('Today’s Note'), await mine());
+  await drag(await row('mine', 'Daily Note'), { x: 420, y: 300 }); ok('dragging one out removes it', !(await mine()).includes('Daily Note'), await mine());
   await press('down'); await press('ok');
   const now = await bar(); ok('OK puts it to use', now.startsWith('file.open file.newWindow'), now);
   await until(() => saved().toolbar?.[0] === 'file.open', 'saved');

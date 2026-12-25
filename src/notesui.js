@@ -283,14 +283,14 @@ export function templateName(path) {
 async function templatesOrSetup() {
   const list = await listTemplates();
   if (list.length) return list;
-  const ok = await P.confirm('There are no templates yet. Add three examples (Daily note, Meeting, Client note)?\n\nEdit them, or add your own, in Settings › Templates… or with File › Save as Template….', 'Add defaults');
+  const ok = await P.confirm('There are no templates yet. Add three examples (Daily note, Meeting, Client note)?\n\nEdit them, or add your own, in Settings › Templates… or with File › New › Template….', 'Add defaults');
   if (!ok) return [];
   await writeExamples();
   setupDone();
   return listTemplates();
 }
 
-/** File › Save as Template…: the current tab's text becomes a template. */
+/** File › New › Template…: the current tab's text becomes a template. */
 export async function saveAsTemplate() {
   const tab = ctx.cur(), v = ctx.view();
   if (!tab || !v) return;
@@ -346,7 +346,7 @@ export const TEMPLATE_TOOLS = `
       <button class="bt" data-t="rename" title="Then click the template to rename">Rename</button>
       <button class="bt" data-t="delete" title="Then click the template to move to the ${P.isWindows ? 'Recycle Bin' : 'Trash'}">Delete</button>`;
 export const TEMPLATE_HELP = `
-      <p>Click a template to edit it. Use one with File › New Note from Template… or Edit › Insert Template…. File › Save as Template… turns the current tab into one.</p>
+      <p>Click a template to edit it. Use one with File › New › Note from Template… or Edit › Insert Template…. File › New › Template… turns the current tab into one.</p>
       <p>These are filled in when a template is used: <code>{{title}}</code> <code>{{date}}</code> <code>{{time}}</code> <code>{{date:dddd, MMMM D}}</code> <code>{{yesterday}}</code> <code>{{tomorrow}}</code>. <code>{{cursor}}</code> is where the caret goes.</p>
       <p>To choose where new notes go, start the template with these lines. They aren't copied into the note. Folders are inside the vault and are made when needed.</p>
       <p><code>---</code><br><code>folder: Journal/{{date:YYYY}}/{{date:MM}}</code><br><code>filename: {{date:YYYY-MM-DD}}</code><br><code>---</code></p>
@@ -489,7 +489,7 @@ async function createNote(path, body, values) {
 }
 const inVault = (folders) => folders.reduce((d, f) => P.join(d, f), ctx.settings.vault);
 
-/** File › New Note from Template…. A folder picked by the user (`dir`) wins over the template's. */
+/** File › New › Note from Template…. A folder picked by the user (`dir`) wins over the template's. */
 export async function newFromTemplate(dir) {
   if (!ctx.settings.vault) return;
   const list = await templatesOrSetup();

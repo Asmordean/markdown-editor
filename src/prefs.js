@@ -46,7 +46,7 @@ export function chooseVaultFirstRun(defaultVault) {
       <label class="fld"><span>Vault folder</span><input id="fr-path" value="${esc(defaultVault)}" spellcheck="false"></label>
       <label class="chk"><input type="checkbox" id="fr-hist" checked> Keep a version history when saving</label>
       <label class="fld"><span>Keep last</span><span class="inline"><input type="number" id="fr-keep" min="1" max="500" value="5"> versions of each file</span></label>
-      <p class="hint">Older versions are kept as small compressed files and can be reopened from File › Version history. You can change this later in Preferences.</p>
+      <p class="hint">Older versions are kept as small compressed files and can be reopened from Vault › Version History. You can change this later in Preferences.</p>
       <div class="modal-actions">
         <button class="bt" id="fr-browse">Browse…</button>
         <button class="bt primary" id="fr-ok">Use folder</button>
@@ -107,7 +107,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <p class="hint help" data-about="Default text file type">What File › New starts, and the extension offered when you first save it. A custom extension can be any, such as log, ini or js; ForgePad colours the code of the ones it knows. Notes made in the vault panel are always Markdown unless you type another extension.</p>
         <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
         <label class="chk"><input type="checkbox" data-k="restoreWindows"${s.restoreWindows !== false ? ' checked' : ''}> Restore previous windows on launch</label>
-        <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under File › Recently closed windows.</p>
+        <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under Recently Closed Windows in the command palette (Ctrl+Shift+P).</p>
         <label class="chk"><input type="checkbox" data-k="splitOther"${s.splitOther !== false ? ' checked' : ''}> Split view shows the other display mode</label>
         <p class="hint help">Splitting a Markdown file that is Rendered shows its Source beside it, and the other way round. When off, both sides open in the same mode.</p>
         <label class="chk"><input type="checkbox" data-k="autoClose"${s.autoClose !== false ? ' checked' : ''}> Close brackets and quotes automatically</label>
@@ -163,18 +163,18 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <label class="fld"><span>Paper size</span>${sel('printPaper', [['letter', 'Letter (8.5 × 11 in)'], ['legal', 'Legal (8.5 × 14 in)'], ['a4', 'A4 (210 × 297 mm)'], ['a5', 'A5 (148 × 210 mm)']])}</label>
         <label class="fld"><span>Margins</span>${sel('printMargin', [['narrow', 'Narrow (0.5 in)'], ['normal', 'Normal (0.75 in)'], ['wide', 'Wide (1 in)']])}</label>
         <label class="fld"><span>Text size</span>${num('printSize', { min: 6, max: 24, step: 0.5, unit: 'pt' })}</label>
-        <p class="hint help" data-about="Printing">Used by File › Print and Export as PDF. The print window can still change the paper and margins for one print.</p>`)]] },
+        <p class="hint help" data-about="Printing">Used by File › Print and File › Export › PDF. The print window can still change the paper and margins for one print.</p>`)]] },
     { id: 'vault', name: 'Vault', tabs: [
       ['Vault', sec('Vault', `
         <label class="fld"><span>Vault folder</span><span class="inline wide"><input id="vault-path" class="grow" value="${esc(s.vault)}" readonly><button class="bt" data-act="changeVault">Change…</button></span></label>
         <label class="chk"><input type="checkbox" data-k="historyEnabled"${s.historyEnabled ? ' checked' : ''}> Keep a version history when saving</label>
         <label class="fld"><span>Keep last</span>${num('historyKeep', { min: 1, max: 500, step: 1, unit: 'versions of each file' })}</label>
-        <p class="hint help" data-about="Version history">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with File › Version history.</p>`)],
+        <p class="hint help" data-about="Version history">Versions are gzip files in <code>${esc(s.vault ? P.join(s.vault, '.versionhistory') : '.versionhistory')}</code>. Open them with Vault › Version History.</p>`)],
       ['Remote Vault', sec('Remote Vault', `
         <div class="row bk-tools">${bk.tools}</div>
         ${bk.help}
         <div class="pf-backup">${bk.body}</div>
-        <p class="hint help" data-about="Changes">Remote Vault settings are saved as you change them. The server's files are under File › Remote Vault….</p>`)]
+        <p class="hint help" data-about="Changes">Remote Vault settings are saved as you change them. The server's files are under Vault › Remote Vault….</p>`)]
     ] },
     { id: 'updates', name: 'Updates', tabs: [['', sec('Updates', `
         <div class="fld"><span>Version</span><p class="pf-version">ForgePad ${esc(actions.version?.() || '')}</p></div>

@@ -1304,10 +1304,11 @@ pub fn run() {
         .manage(multiwindow::Windows::default())
         .on_window_event(multiwindow::on_event)
         // One ForgePad: opening a file again (Explorer, "Open with…") hands it to a window
-        // that is already open, which comes to the front (#38).
+        // that is already open, which comes to the front (#38). Started without a file, it
+        // opens a new window.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let cwd = PathBuf::from(cwd);
-            multiwindow::open_files(app, files_in_args(argv.into_iter().map(std::ffi::OsString::from), Some(&cwd)));
+            multiwindow::started_again(app, files_in_args(argv.into_iter().map(std::ffi::OsString::from), Some(&cwd)));
         }))
         .plugin(tauri_plugin_dialog::init())
         // JPEG XL pictures, decoded here for webviews that can't (see jxl.rs).

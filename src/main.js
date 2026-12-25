@@ -43,6 +43,7 @@ import * as NU from './notesui.js';
 import * as LK from './links.js';
 import * as MAC from './macro.js';
 import * as W from './windows.js';
+import { sameText, withEndOf, ignoreEnd } from './sametext.js';
 import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { buildOutline, isJson } from './outline.js';
 import * as T from './themes.js';
@@ -266,19 +267,15 @@ view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSess
 
 const textOf = (str) => Text.of(str.split('\n'));
 
-/**
- * After an edit: is the tab's text still different from what was saved? Texts of different
- * lengths are told apart at once, and equal parts of two versions are skipped, so this is
- * cheap enough for every key.
- */
+/** After an edit: is the tab's text still different from what was saved? */
 function refreshDirty(tab) {
   if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
-  const dirty = !tab.saved?.eq(doc);
+  const dirty = !tab.saved || !sameText(tab.saved, doc);
   if (dirty === tab.dirty) return;
   tab.dirty = dirty;
   if (!dirty && tab.path) {
-    tab.baseHash = S.hash(doc.toString());
+    tab.baseHash = S.hash(tab.saved.toString()); // not `doc`: its end may differ
     // Bars about unsaved changes no longer apply.
     if (['recovered', 'external', 'deleted'].includes(tab.banner?.kind)) {
       tab.banner = null;
@@ -315,7 +312,7 @@ function newFileExt() {
   if (settings.newFileType !== 'custom') return settings.newFileType === 'txt' ? 'txt' : 'md';
   return String(settings.newFileExt || '').replace(/[\\/:*?"<>|\s]/g, '').replace(/^\.+|\.+$/g, '') || 'txt';
 }
-/** The language that goes with it. An empty canvas is made with File › New canvas instead. */
+/** The language that goes with it. An empty canvas is made with File › New › Canvas instead. */
 function newFileLang() {
   const lang = L.detect('new.' + newFileExt());
   return L.isCanvas(lang) ? 'txt' : lang;
@@ -438,7 +435,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
-  tab.dirty = !doc.eq(masterState(tab).doc); // typed while it was being written
+  tab.dirty = !sameText(doc, masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -839,6 +836,7 @@ const commands = {
   'file.saveToVault': () => save(etab(), { toVault: true }),
   'file.close': () => closeTab(),
   'file.closeOthers': () => closeOthers(),
+  'file.closedWindows': showClosedWindows,
   'file.print': cmdPrint,
   'file.exportPdf': cmdExportPdf,
   'file.exportHtml': cmdExportHtml,
@@ -952,7 +950,7 @@ document.addEventListener('click', (e) => {
   if (!b || b.closest('.popup')) return;
   // A toolbar button for something its menu has greyed out.
   const it = b.closest('.toolbar') && menuItems().find((x) => x.cmd === b.dataset.cmd);
-  if (it?.disabled) { flash(`${it.label.replace(/…$/, '')} can’t be used here`); return; }
+  if (it?.disabled) { flash(`${b.getAttribute('aria-label')} can’t be used here`); return; }
   run(b.dataset.cmd);
 });
 
@@ -982,16 +980,19 @@ window.addEventListener('mouseup', (e) => {
 
 // ---------------------------------------------------------------- menus
 
+// At most 16 to 18 items in a menu; more go in submenus.
 const menus = {
   File: () => [
-    ['New', 'file.new', 'Ctrl+N'], ['New Window', 'file.newWindow', 'Ctrl+Shift+N'], ['New Note from Template…', 'note.fromTemplate', ''], ['New Canvas…', 'file.newCanvas', ''],
-    ['Today’s Note', 'note.today', ''], ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'],
-    ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'], ['Save to Vault…', 'file.saveToVault', ''], ['Save as Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
-    ['Export as PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['Export as HTML…', 'file.exportHtml', ''], ['Export as Word (.docx)…', 'file.exportWord', ''], ['Print…', 'file.print', 'Ctrl+P'], '-',
-    ['Recent files', { sub: recentItems }], ['Open files', { sub: openFileItems }], ['Recently closed windows', { sub: W.closedItems }], ['Remote Vault…', 'file.browseServer', ''], '-',
-    ['Version history…', 'file.history', '', null, !cur()?.path], ['Compare with saved file', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['Compare with another file…', 'file.compareWith', ''], '-',
-    ...(SEC.isUnlocked() ? [['Lock secure folders', 'file.lockSecure', '']] : []),
-    ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''], ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], '-', ['Exit', 'file.exit', 'Alt+F4']
+    ['New', 'file.new', 'Ctrl+N'], ['New Window', 'file.newWindow', 'Ctrl+Shift+N'], '-',
+    ['New…', { sub: () => [['Canvas…', 'file.newCanvas', ''], ['Note from Template…', 'note.fromTemplate', ''], ['Daily Note', 'note.today', ''],
+      ['Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault]] }],
+    ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'], ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'],
+    ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
+    ['Export…', { sub: () => [['PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['HTML…', 'file.exportHtml', ''], ['DOCX…', 'file.exportWord', '']] }],
+    ['Print…', 'file.print', 'Ctrl+P'], '-',
+    ['Recent files', { sub: recentItems }],
+    ['Compare…', { sub: () => [['With Saved File', 'file.compare', '', null, !(cur()?.path && cur()?.dirty)], ['With Another File…', 'file.compareWith', '']] }], '-',
+    ['Exit', 'file.exit', 'Alt+F4']
   ],
   Edit: [
     ['Undo', 'edit.undo', 'Ctrl+Z'], ['Redo', 'edit.redo', 'Ctrl+Y'], '-',
@@ -1051,6 +1052,11 @@ const menus = {
       }]) }]] : [])
     ];
   },
+  Vault: () => [
+    [settings.vault ? 'Change Vault Folder…' : 'Choose Vault Folder…', 'vault.choose', ''], ['Refresh Vault', 'vault.refresh', '', null, !settings.vault], '-',
+    ['Remote Vault…', 'file.browseServer', ''], ['Sync Now', 'file.backup', ''], '-',
+    ['Version History…', 'file.history', '', null, !cur()?.path], ['Lock Secure Folders', 'file.lockSecure', '', null, !SEC.isUnlocked()]
+  ],
   Settings: () => [
     ['Preferences…', 'settings.prefs', 'Ctrl+,'], ['Configure Toolbar…', 'settings.toolbar', ''], '-',
     ['Spell check', 'settings.spell', '', settings.spell],
@@ -1061,11 +1067,17 @@ const menus = {
   Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
 };
 
+/** Commands without a menu item: keys, a tab's right-click menu, the toolbar and the command palette have them. */
+const NOT_IN_MENUS = [
+  ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''],
+  ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], ['Recently Closed Windows…', 'file.closedWindows', '']
+];
+
 function languageItems() {
   const t = cur();
   const core = ['md', 'txt', 'js', 'ts', 'php', 'sh'].map((id) => [L.displayName(id), () => t && setLanguage(t, id), '', t?.lang === id]);
-  const extra = L.menuExtras.map((n) => [n, () => t && setLanguage(t, 'x:' + n), '', t?.lang === 'x:' + n]);
-  return [...core, '-', ...extra];
+  const extra = (names) => names.map((n) => [n, () => t && setLanguage(t, 'x:' + n), '', t?.lang === 'x:' + n]);
+  return [...core, '-', ...extra(L.menuExtras), '-', ['Other…', { sub: () => extra(L.menuOthers) }]];
 }
 
 const menusEl = $('menus');
@@ -1200,8 +1212,11 @@ function recentItems() {
   return items.length ? [...items, '-', ['Clear recent files', 'file.clearRecent']] : [];
 }
 
-function openFileItems() {
-  return tabs.map((t, i) => [(t.dirty ? '● ' : '') + t.name + (t.path ? '  ·  ' + P.dirName(t.path) : ''), () => activate(i), i < 9 ? '' : '', i === active]);
+/** The closed windows, to pick one to bring back. */
+async function showClosedWindows() {
+  const items = await W.closedItems();
+  if (!items.length) { flash('There are no recently closed windows'); return; }
+  openPalette(items.filter((it) => it !== '-').map(([label, run]) => ({ label, run })), { placeholder: 'Reopen a closed window…', onClose: () => ev().focus() });
 }
 
 function addRecent(path) {
@@ -1214,7 +1229,7 @@ function showLanguageMenu(anchor) { showPopup(languageItems(), anchor, { above: 
 
 function showShortcuts() {
   const rows = [
-    ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+N / Ctrl+Shift+W', 'New window, close window'], ['Ctrl+Tab', 'Next tab'],
+    ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+N / Ctrl+Shift+W', 'New window, close window'], ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+O', 'Open a note by name'], ['Ctrl+Shift+P', 'Command palette'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
     ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+mouse wheel', 'Zoom'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
@@ -1237,7 +1252,7 @@ function renderTabs() {
     const inVault = isVaultFile(t.path);
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
     else b.title = t.path || t.name + (t.dirty ? ' (unsaved, kept between sessions)' : '');
-    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + (t.readOnly ? '<span class="ro">read-only</span>' : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + (t.readOnly ? '<span class="ro">read-only</span>' : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><svg class="mark" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5L8 8M2.5 7L3.5 8"/></svg>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
@@ -1573,10 +1588,20 @@ function toolbarCommands() {
   const all = new Map();
   for (const { cmd, label, keys, menu } of menuItems()) if (typeof cmd === 'string' && !all.has(cmd)) all.set(cmd, { label, keys, group: menu });
   const also = (cmd, label, group, keys = '') => all.set(cmd, { label, keys: all.get(cmd)?.keys || keys, group });
+  for (const [label, cmd, keys] of NOT_IN_MENUS) also(cmd, label, 'File', keys);
+  // Short in their submenus, but a button needs the whole name.
+  also('file.newCanvas', 'New Canvas', 'File');
+  also('note.fromTemplate', 'New Note from Template', 'File');
+  also('file.saveTemplate', 'Save as Template', 'File');
+  also('file.exportPdf', 'Export as PDF', 'File');
+  also('file.exportHtml', 'Export as HTML', 'File');
+  also('file.exportWord', 'Export as Word (.docx)', 'File');
+  also('file.compare', 'Compare with Saved File', 'File');
+  also('file.compareWith', 'Compare with Another File', 'File');
   also('view.toggleMode', 'Source or Rendered', 'View', 'Ctrl+/');
   also('view.theme', 'Light or dark theme', 'View');
-  also('file.lockSecure', 'Lock secure folders', 'File');
-  also('file.backup', 'Sync with Remote Vault now', 'File');
+  also('file.backup', 'Sync with Remote Vault now', 'Vault');
+  also('vault.choose', 'Change Vault Folder', 'Vault');
   // These menu labels change with what they'd do.
   also('macro.record', 'Record a macro', 'Macro');
   also('settings.remoteVault', 'Remote Sync settings', 'Settings');
@@ -2487,7 +2512,7 @@ async function restoreRecord(r) {
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
-    else if (disk === tab.state.doc.toString()) tab.dirty = false;
+    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = false;
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
   }
   return tab;
@@ -2601,7 +2626,7 @@ async function beforeClose() {
     await saveSessionNow();
     await W.trimClosed();
     const n = tabs.filter((t) => t.dirty).length;
-    if (n) P.askWindow(others[0].label, 'flash', `The closed window’s ${n === 1 ? 'unsaved file is' : n + ' unsaved files are'} kept: File › Recently closed windows`).catch(() => {});
+    if (n) P.askWindow(others[0].label, 'flash', `The closed window’s ${n === 1 ? 'unsaved file is' : n + ' unsaved files are'} kept: Ctrl+Shift+P › Recently Closed Windows`).catch(() => {});
     return;
   }
   await saveSessionNow();
@@ -2616,7 +2641,7 @@ const bannerEl = $('banner');
 
 // ---------------------------------------------------------------- compare two files, macros
 
-/** File › Compare with another file…: an open tab or a file on disk, against this tab. */
+/** File › Compare › With Another File…: an open tab or a file on disk, against this tab. */
 async function compareWith() {
   const a = cur();
   if (!a) return;
@@ -2678,7 +2703,7 @@ async function saveMacro() {
 }
 
 function setDiff(tab, original) {
-  const ext = original == null ? [] : [unifiedMergeView({ original, mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters];
+  const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters, ignoreEnd];
   tab.diffOn = original != null;
   if (tab.diffOn && tab.mode === 'rendered') {
     tab.mode = 'source';
@@ -2737,7 +2762,8 @@ function renderBanner() {
   bannerEl.innerHTML = '<span class="msg"></span>';
   const msg = bannerEl.firstChild;
   if (b.kind === 'compare2') {
-    msg.textContent = `Comparing ${b.a.name} with ${b.b.name}. Lines marked + (bold) are only in ${b.a.name}; lines marked − (faded) are only in ${b.b.name}.`;
+    const same = sameText(textOf(b.a.text), textOf(b.b.text));
+    msg.textContent = same ? `${b.a.name} and ${b.b.name} are the same${b.a.text === b.b.text ? '.' : ', except for blank space at the end.'}` : `Comparing ${b.a.name} with ${b.b.name}. Lines marked + (bold) are only in ${b.a.name}; lines marked − (faded) are only in ${b.b.name}.`;
     bannerEl.append(
       btn('◀ Previous change', () => { goToPreviousChunk(view); view.focus(); }),
       btn('Next change ▶', () => { goToNextChunk(view); view.focus(); }),
@@ -3377,7 +3403,7 @@ async function checkDisk() {
       let disk;
       try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
       const h = S.hash(disk);
-      const wasDirty = t.dirty;
+      const wasDirty = t.dirty, before = t.saved;
       if (wasDirty) { t.saved = textOf(disk); refreshDirty(t); if (!t.dirty) scheduleSession(); }
       if (h === t.baseHash) continue;
       if (!wasDirty) {
@@ -3389,6 +3415,8 @@ async function checkDisk() {
         if (t === cur()) refreshOutline();
         flash(t.readOnly ? `Updated ${t.name}: it was saved in another window` : `Reloaded ${t.name}: it was changed by another program`);
         scheduleSession();
+      } else if (before && sameText(before, t.saved)) {
+        t.baseHash = h; // only the blank space at its end changed
       } else {
         t.banner = { kind: 'external', disk };
         if (t === cur()) renderBanner();
@@ -3410,7 +3438,7 @@ function menuItems() {
       const [label, cmd, keys, , disabled] = it;
       if (cmd && typeof cmd === 'object' && cmd.sub) {
         const sub = disabled ? null : cmd.sub();
-        if (Array.isArray(sub)) walk(menu, prefix + label + ' › ', sub);
+        if (Array.isArray(sub)) walk(menu, prefix + label.replace(/…$/, '') + ' › ', sub);
       } else out.push({ menu, prefix, label, cmd, keys, disabled });
     }
   };
@@ -3422,7 +3450,7 @@ function paletteItems() {
   const go = (cmd) => () => (typeof cmd === 'function' ? cmd() : run(cmd));
   const out = menuItems().filter((it) => !it.disabled).map((it) => ({ label: it.menu + ': ' + it.prefix + it.label, keys: it.keys, run: go(it.cmd) }));
   const add = (prefix, items) => { for (const [label, cmd, keys] of items) out.push({ label: prefix + label, keys, run: go(cmd) }); };
-  add('Remote Vault Sync: ', [['Sync now', 'file.backup', ''], ['Browse server…', 'file.browseServer', '']]);
+  add('File: ', NOT_IN_MENUS);
   add('Theme: ', Object.entries(T.themes).map(([id, t]) => [t.name, () => setSetting('theme', id), '']));
   tabs.forEach((t, i) => out.push({ label: 'Go to tab: ' + t.name, keys: t.path ? P.dirName(t.path) : '', run: () => activate(i) }));
   return out;

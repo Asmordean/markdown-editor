@@ -27,7 +27,7 @@ const SCHEDULES = [
   ['15', 'Every 15 minutes'],
   ['60', 'Every hour'],
   ['1440', 'Once a day'],
-  ['manual', 'Only when I choose File › Back up vault now']
+  ['manual', 'Only when I choose Vault › Sync Now']
 ];
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -220,7 +220,7 @@ export function backupNow({ full = false, quiet = false, exiting = false, allowD
 function friendly(e) {
   if (e.startsWith('HOSTKEY_CHANGED:')) return 'The server’s identity has changed (' + e.slice(16) + '). See Backup settings.';
   if (e.startsWith('HOSTKEY_UNKNOWN:')) return 'The server has not been trusted yet. Open Backup settings and press Test connection.';
-  if (e === 'PASSPHRASE_NEEDED') return 'The key needs its passphrase. Choose File › Sync vault now to type it.';
+  if (e === 'PASSPHRASE_NEEDED') return 'The key needs its passphrase. Choose Vault › Sync Now to type it.';
   if (e.startsWith('PASSPHRASE_WRONG')) return 'The passphrase for the key was not accepted.';
   if (e.startsWith('MANY_DELETES:')) return `Paused: the sync would delete ${e.slice(13)} files on this computer.`;
   return e;
@@ -352,7 +352,7 @@ export function backupSettingsHtml() {
         <label class="chk"><input type="checkbox" data-b="includeHistory"${b.includeHistory ? ' checked' : ''}> <span>Include version history (<code>.versionhistory</code>)</span></label>
         <p class="hint help" data-about="Unsaved drafts">Unsaved drafts (<code>.temp</code>) stay on each computer and are never synced.</p>
         <label class="fld"><span>Leave out (one per line; * and ? work, a name matches files and folders anywhere)</span><textarea data-b="exclude" rows="4" spellcheck="false">${esc(b.exclude.join('\n'))}</textarea></label>
-        <p class="hint help" data-about="Deleted files">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with File › Remote Vault….</p>
+        <p class="hint help" data-about="Deleted files">A file you delete is moved to the server’s trash (<code>.forgepad-sync/trash</code>) and to the other computers’ ${P.isWindows ? 'Recycle Bin' : 'Trash'}. Get it back with Vault › Remote Vault….</p>
       </section>
       <p class="hint" id="bk-last"></p>
     </div>`

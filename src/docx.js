@@ -1,4 +1,4 @@
-// File › Export as Word (.docx): the note's Markdown turned into a Word document
+// File › Export › DOCX: the note's Markdown turned into a Word document
 // with real headings, lists, tables, links, code and pictures. Mermaid diagrams go
 // in as pictures; math goes in as its TeX source (Word has no TeX).
 import {

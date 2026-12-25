@@ -6,10 +6,10 @@ import {
   BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, BookA, BookOpen, BookmarkPlus,
   CaseLower, CaseSensitive, CaseUpper, ChevronsLeft, ChevronsRight, CircleDot, ClipboardType, CloudCog, CodeXml,
   Columns2, Columns3, Command, CopyMinus, CopyPlus, CopyX, Download, Eye, FileCode, FileDiff, FileInput,
-  FilePlus2, FileSearch, FileType, Files, Focus, FoldVertical, FolderSearch, GitCompare, Grid2x2Plus, Hash,
+  FilePlus2, FileSearch, FileType, Files, Focus, FoldVertical, FolderOpen, FolderSearch, GitCompare, Grid2x2Plus, Hash,
   History, IndentDecrease, IndentIncrease, Info, Keyboard, LayoutTemplate, ListChecks, ListMinus, ListPlus,
   ListTodo, Lock, LogOut, Merge, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
-  RemoveFormatting, Repeat, Server, Settings, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
+  RemoveFormatting, Repeat, RotateCcw, RotateCw, Server, Settings, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
   Strikethrough, Subscript, Superscript, Table, TableColumnsSplit, TableRowsSplit, TextCursor, TextQuote,
   TextSelect, Trash2, Type, Vault, WholeWord, Workflow
 } from 'lucide';
@@ -49,7 +49,7 @@ const LUCIDE = {
   'file.saveTemplate': FilePlus2, 'file.saveAll': Files, 'file.exportHtml': FileCode,
   'file.exportWord': FileType, 'file.browseServer': Server, 'file.history': History, 'file.compare': FileDiff,
   'file.compareWith': GitCompare, 'file.lockSecure': Lock, 'file.closeOthers': CopyX,
-  'file.closeWindow': SquareX, 'file.exit': LogOut, 'edit.pastePlain': ClipboardType,
+  'file.closeWindow': SquareX, 'file.closedWindows': RotateCcw, 'vault.choose': FolderOpen, 'vault.refresh': RotateCw, 'file.exit': LogOut, 'edit.pastePlain': ClipboardType,
   'edit.selectAll': TextSelect, 'note.insertTemplate': FileInput, 'edit.overwrite': Type,
   'edit.columnEditor': Columns3, 'edit.addNext': ListPlus, 'edit.selectAllMatches': ListChecks,
   'edit.singleCursor': TextCursor, 'edit.addWord': BookA, 'search.inFiles': FolderSearch, 'search.gotoLine': Hash,

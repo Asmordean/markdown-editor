@@ -80,8 +80,9 @@ export async function load(id) {
   return [];
 }
 
-/** Extra languages offered in the Language menu, beyond the core five. */
-export const menuExtras = ['CSS', 'HTML', 'JSON', 'Python', 'Rust', 'SQL', 'XML', 'YAML', 'TOML', 'C++', 'Java', 'Go', 'PowerShell', 'Dockerfile'];
+/** Extra languages offered in the Language menu, beyond the core ones, and those under its Other…. */
+export const menuExtras = ['CSS', 'HTML', 'JSON', 'Python', 'SQL', 'XML', 'YAML'];
+export const menuOthers = ['C++', 'Dockerfile', 'Go', 'Java', 'PowerShell', 'Rust', 'TOML'];
 
 export const isMarkdown = (id) => id === 'md';
 export const isCanvas = (id) => id === 'canvas';
