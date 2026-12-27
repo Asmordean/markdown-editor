@@ -545,7 +545,8 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 
 /* Spelling: the wavy line, drawn by us or by the webview's own checker. */
 .cm-misspelled { text-decoration: underline wavy #e5484d 1px; text-decoration-skip-ink: none; text-underline-offset: 3px; }
-.cm-mistake { text-decoration: underline wavy var(--vc2) 1px; text-decoration-skip-ink: none; text-underline-offset: 2px; }
+/* The thickness by itself: WebKit 2.50, which the AppImage has, drops the whole rule otherwise. */
+.cm-mistake { text-decoration: underline wavy var(--vc2); text-decoration-thickness: 1px; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 .cm-mistake .cm-matchingBracket, .cm-mistake .cm-nonmatchingBracket { outline: none !important; } /* it would cover the line */
 /* Two classes, to win over the editor's own border for tooltips. */
 .cm-editor .cm-tooltip.cm-mistake-tip { max-width: 480px; padding: 5px 9px; font-family: var(--ui); font-size: 12px; line-height: 1.45; border-left: 3px solid var(--vc2); }

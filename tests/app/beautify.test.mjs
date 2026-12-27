@@ -55,7 +55,7 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   }
   await open('bad.json'); await until(mistake, 'still marked');
   ok('no dialog', await ev(`return !document.querySelector('.modal-wrap')`));
-  same('the underline is orange', await ev(`const c=(v)=>{const e=document.body.appendChild(document.createElement('i'));e.style.color=v;const r=getComputedStyle(e).color;e.remove();return r};return getComputedStyle(document.querySelector('.cm-mistake')).textDecorationColor===c('var(--vc2)')`), true);
+  same('the underline is wavy and orange', await ev(`const c=(v)=>{const e=document.body.appendChild(document.createElement('i'));e.style.color=v;const r=getComputedStyle(e).color;e.remove();return r};const s=getComputedStyle(document.querySelector('.cm-mistake'));return [s.textDecorationLine,s.textDecorationStyle,s.textDecorationColor===c('var(--vc2)')]`), ['underline', 'wavy', true]);
   if (process.env.FORGEPAD_SHOT) await t.shot(process.env.FORGEPAD_SHOT);
   await keys(['up']);
   same('the text beside it goes when the caret leaves, the underline stays', await mistake().then((m) => [m.marked, m.tip]), ['}', null]);
