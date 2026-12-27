@@ -4,6 +4,19 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.6.2 (2026-12-26)
+
+### Added
+
+- **Beautify** (Format menu, `Shift+Alt+F`) lays a file out again: JavaScript, TypeScript, JSON, HTML, CSS, SCSS,
+  Less, Vue, XML, YAML, PHP, SQL and Markdown. The file keeps its own indentation, and one Undo takes it back. A
+  file with a mistake in it isn't changed: the caret goes to the mistake, which is underlined in orange with what's
+  wrong beside it. It can be a toolbar button too.
+
+### Changed
+
+- **A new app icon**: a page and a hammer.
+
 ## 1.6.1 (2026-12-25)
 
 ### Added
