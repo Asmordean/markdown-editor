@@ -106,10 +106,10 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <label class="fld"><span>Custom extension</span><input data-k="newFileExt" value="${esc(s.newFileExt)}" placeholder="log" maxlength="40" spellcheck="false"></label>
         <p class="hint help" data-about="Default text file type">What File › New starts, and the extension offered when you first save it. A custom extension can be any, such as log, ini or js; ForgePad colours the code of the ones it knows. Notes made in the vault panel are always Markdown unless you type another extension.</p>
         <label class="fld"><span>Recent file limit</span>${num('recentLimit', { min: 0, max: 50, step: 1, unit: 'files' })}</label>
+        <label class="fld"><span>Markdown in split view</span>${sel('splitRendered', [['right', 'Rendered on the right'], ['left', 'Rendered on the left']])}</label>
+        <p class="hint help" data-about="Markdown in split view">Splitting the view of a Markdown file shows it twice: its source on one side, and rendered on the other.</p>
         <label class="chk"><input type="checkbox" data-k="restoreWindows"${s.restoreWindows !== false ? ' checked' : ''}> Restore previous windows on launch</label>
         <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under Recently Closed Windows in the command palette (Ctrl+Shift+P).</p>
-        <label class="chk"><input type="checkbox" data-k="splitOther"${s.splitOther !== false ? ' checked' : ''}> Split view shows the other display mode</label>
-        <p class="hint help">Splitting a Markdown file that is Rendered shows its Source beside it, and the other way round. When off, both sides open in the same mode.</p>
         <label class="chk"><input type="checkbox" data-k="autoClose"${s.autoClose !== false ? ' checked' : ''}> Close brackets and quotes automatically</label>
         <p class="hint help">Typing ( [ { or a quotation mark also puts in the closing one after the caret.</p>`)]] },
     { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `

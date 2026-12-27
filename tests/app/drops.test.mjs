@@ -15,7 +15,7 @@ await test({ files: { 'note.md': 'x\n', 'two.md': 'y\n', 'code.js': '1\n', 'pic.
   await open('note.md'); await drop('#side-outline', 'pic3.svg'); same('and on the outline', await active(), 'pic3.svg');
   await open('note.md'); await drop('#pane-a .cm-content', 'other.txt'); same('other files open wherever they’re dropped', await active(), 'other.txt');
   await open('code.js'); await drop('#pane-a .cm-content', 'pic4.svg'); same('a picture on a code file opens', await active(), 'pic4.svg');
-  await open('two.md'); await run('view.split'); await until(() => ev(`return !!document.querySelector('#pane-b .cm-content')`), 'split'); await open('code.js'); await wait(100);
+  await open('two.md'); await run('view.split'); await until(() => ev(`return !!document.querySelector('#pane-b .cm-content')`), 'split'); await ev(`document.querySelector('#pane-a .cm-content').focus()`); await open('code.js'); await wait(100);
   await drop('#pane-b .cm-content', 'pic.svg'); same('in split view it goes into the side it’s dropped on', await active(), 'code.js');
-  await open('two.md'); ok('there, not the other', (await text()).includes('![](pic.svg)'), await text());
+  await ev(`document.querySelector('#pane-b .cm-content').focus()`); ok('there, not the other', (await text()).includes('![](pic.svg)'), await text());
 });

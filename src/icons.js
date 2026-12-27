@@ -47,7 +47,7 @@ const LUCIDE = {
   'file.newWindow': AppWindow, 'note.fromTemplate': LayoutTemplate, 'file.newCanvas': Workflow,
   'note.switch': FileSearch, 'file.saveAs': SquarePen, 'file.saveToVault': Vault,
   'file.saveTemplate': FilePlus2, 'file.saveAll': Files, 'file.exportHtml': FileCode,
-  'file.exportWord': FileType, 'file.browseServer': Server, 'file.history': History, 'file.compare': FileDiff,
+  'file.exportWord': FileType, 'file.browseServer': Server, 'file.history': History, 'file.compare': FileDiff, 'file.openDiff': FileDiff,
   'file.compareWith': GitCompare, 'file.lockSecure': Lock, 'file.closeOthers': CopyX,
   'file.closeWindow': SquareX, 'file.closedWindows': RotateCcw, 'vault.choose': FolderOpen, 'vault.refresh': RotateCw, 'file.exit': LogOut, 'edit.pastePlain': ClipboardType,
   'edit.selectAll': TextSelect, 'note.insertTemplate': FileInput, 'edit.overwrite': Type,

@@ -42,17 +42,18 @@
     </aside>
 
     <section class="docarea">
-      <div class="tabs-wrap"><div class="tabs" id="tabs" role="tablist"></div><div class="tabs-sb" id="tabs-sb" hidden><div class="tabs-sb-thumb"></div></div></div>
-      <div class="banner" id="banner" hidden></div>
       <div class="editor-host" id="editor-host">
-        <div class="pane" id="pane-a"><div class="pane-tools"><button class="ib" id="pane-a-mode"></button></div></div>
+        <div class="pane" id="pane-a">
+          <div class="tabs-wrap"><div class="tabs" id="tabs" role="tablist"></div><div class="tabs-sb" id="tabs-sb" hidden><div class="tabs-sb-thumb"></div></div></div>
+          <div class="banner" id="banner" hidden></div>
+          <div class="pane-ed" id="pane-a-ed"><div class="pane-tools"><button class="ib" id="pane-a-mode"></button></div></div>
+        </div>
         <div class="pane pane-b" id="pane-b" hidden>
-          <div class="pane-tools">
-            <button class="pane-file" id="pane-b-file" title="Choose the file shown here" aria-haspopup="menu"></button>
-            <button class="ib" id="pane-b-mode"></button>
-            <button class="ib" id="pane-b-close" title="Close split view (Ctrl+\)" aria-label="Close split view"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <div class="tabs-wrap"><div class="tabs" id="tabs-b" role="tablist"></div><button class="ib" id="pane-b-close" title="Close split view (Ctrl+\)" aria-label="Close split view"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="tabs-sb" id="tabs-b-sb" hidden><div class="tabs-sb-thumb"></div></div></div>
+          <div class="banner" id="banner-b" hidden></div>
+          <div class="pane-ed" id="pane-b-ed">
+            <div class="pane-tools"><button class="ib" id="pane-b-mode"></button></div>
           </div>
-          <div class="pane-ed" id="pane-b-ed"></div>
         </div>
       </div>
     </section>

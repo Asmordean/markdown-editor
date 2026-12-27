@@ -130,9 +130,11 @@ editors I use into a single application without going too far overboard.
 - **Find in Files** (`Ctrl+Shift+F`): search the vault, the current file's folder or any
   folder, with match case, whole word and regex, optional file types; click a result to
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
-- **Split view** (`Ctrl+\`): a second pane with its own file and Source/Rendered mode.
-  A note opens there in the other mode, unless Preferences › General says otherwise.
-  The same file in both panes stays in sync. Right-click a tab › Open in split view.
+- **Split view** (`Ctrl+\`): two panes, each with its own tabs. Drag a tab to the right side of the note to
+  split the view, or onto the other pane to move it there; files dragged from the Vault list work the same way.
+  Commands, the outline and the status bar are for the pane you're using. `Ctrl+\` shows the current file in both
+  panes, a Markdown file as source and rendered (Preferences › General: rendered on the right or left), and they
+  stay in sync.
 - **Several windows**: right-click a tab › Open in New Window, or drag the tab away from the tab bar,
   to give a file a window of its own. Drop it on another window (or use Move to Window) to move it
   there. Unsaved text and undo history go along. Recently Closed Windows in the command palette
@@ -255,7 +257,12 @@ editors I use into a single application without going too far overboard.
   end of the file). Save a recorded macro by name; saved ones appear in the Macro menu.
 - **Compare two files** (File › Compare › With Another File…): pick an open tab or a file on
   disk. The comparison opens in its own tab with − (faded) and + (bold) markers, line numbers
-  for both files, and Previous / Next change buttons.
+  for both files, and Previous / Next change buttons. File › Open Diff… takes any two files, and so does Diff View
+  in the Vault list: `Ctrl+click` two files, then right-click.
+- **System files**: when only an administrator may change a file, ForgePad offers to save it that way. Linux asks for
+  your password (this needs polkit's `pkexec`), Windows for permission (UAC). On Linux, files only an administrator
+  may read can be opened too. ForgePad keeps no drafts or versions of those, so it asks about unsaved changes when you
+  close the window.
 
 ## Vault sync (SFTP)
 
@@ -382,9 +389,10 @@ The tests start a real debug build and use it like a person would (Linux, see
 
 | Path | What |
 |---|---|
-| `src/main.js` | Tabs, files, menus, toolbar, shortcuts, outline, vault, hot exit, recovery |
+| `src/main.js` | Tabs, split view, files, menus, toolbar, shortcuts, outline, vault, hot exit, recovery |
 | `src/storage.js` | Temp notes, each window's session file, and version history in the vault |
 | `src/windows.js`, `src-tauri/src/multiwindow.rs` | Several windows: moving tabs, closed windows, which window has which file |
+| `src-tauri/src/elevated.rs` | Reading and saving files as administrator (polkit, UAC) |
 | `src-tauri/src/tabdrag.rs` | The picture of a tab dragged out of its window (Linux) |
 | `src/prefs.js` | Preferences and first-run dialogs |
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |

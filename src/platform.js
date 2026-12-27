@@ -61,6 +61,15 @@ export async function writeText(path, contents, secure = false) {
   if (!isTauri) { mem.set(path, contents); return; }
   return invoke('write_text', { path, contents, secure });
 }
+// Files only an administrator may read or change (src-tauri/src/elevated.rs). The system asks for the
+// password, or on Windows for permission; ForgePad itself never runs with more rights.
+export const canWriteAsAdmin = isTauri;
+export const canReadAsAdmin = isTauri && !isWindows;
+export const ADMIN_CANCELLED = 'ADMIN_CANCELLED'; // the person gave up at the password
+export const writeTextAsAdmin = (path, contents, secure = false) => invoke('write_text_as_admin', { path, contents, secure });
+export const openFileAsAdmin = (path) => invoke('open_file_as_admin', { path });
+/** Did reading or writing fail for lack of permission? The number is the system's own, whatever its language. */
+export const isDenied = (e) => (isWindows ? /\(os error 5\)/ : /\(os error (1|13)\)/).test(String(e?.message || e));
 export async function removeFile(path) {
   if (!isTauri) { mem.del(path); return; }
   return invoke('remove_file', { path });
@@ -190,9 +199,9 @@ export async function revealPath(path) {
 }
 
 // ------------------------------------------------------------ dialogs
-export async function pickFiles(filters = FILTERS) {
+export async function pickFiles(filters = FILTERS, title = undefined) {
   if (!isTauri) return [];
-  const r = await dialog.open({ multiple: true, directory: false, filters });
+  const r = await dialog.open({ multiple: true, directory: false, filters, title });
   if (!r) return [];
   return Array.isArray(r) ? r : [r];
 }
@@ -358,9 +367,9 @@ export async function mergeSettings(path, changes, removed, all) {
   return invoke('merge_settings', { path, changes, removed, all });
 }
 
-/** cb runs before the window closes; the session is flushed there. */
+/** cb runs before the window closes; the session is flushed there. When it gives false, the window stays. */
 export function onCloseRequested(cb) {
-  if (isTauri) getCurrentWindow().onCloseRequested(async () => { await cb(); });
+  if (isTauri) getCurrentWindow().onCloseRequested(async (e) => { if ((await cb()) === false) e.preventDefault(); });
   else window.addEventListener('beforeunload', () => { cb(); });
 }
 

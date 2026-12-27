@@ -17,7 +17,7 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 import * as P from './platform.js';
 import { initTips } from './tips.js';
 import * as L from './languages.js';
-import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit } from './editor.js';
+import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
@@ -66,32 +66,83 @@ const settings = {
   newFileType: 'md', newFileExt: '',
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
-  autoClose: true, splitOther: true, toolbar: null,
+  autoClose: true, splitRendered: 'right', toolbar: null,
   focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
 let configDir = '';
-const tabs = [];
-let active = -1;
+const tabs = []; // every open file, in the order of the tab bars
 let nextId = 1;
 let restoring = true;
 
-const host = $('pane-a');
-const view = new EditorView({ parent: host });
+// Split view: two panes side by side, each with its own tabs. The second one is only there while the
+// view is split. Commands, the side panel and the status bar are for the pane being used: `pane`,
+// with `view` its editor and cur() its file.
+//
+// A tab is in one pane (tab.side), or in both: then tab.twin has the state, mode and scroll place of
+// the other one, and edits are mirrored between them. The tab's own are for the pane last used for it.
+const makePane = (n, id, end) => ({
+  n, el: $('pane-' + id), tabsEl: $('tabs' + end), tabsBar: $(`tabs${end}-sb`), bannerEl: $('banner' + end),
+  hostEl: $(`pane-${id}-ed`), modeEl: $(`pane-${id}-mode`), view: null, cur: null, canvas: null, scrollRestore: 0
+});
+const panes = [makePane(0, 'a', ''), makePane(1, 'b', '-b')];
+let pane = panes[0];
+let view = openEditor(pane);
 
-const cur = () => tabs[active];
+function openEditor(p) {
+  p.view = new EditorView({ parent: p.hostEl });
+  p.view.scrollDOM.addEventListener('scroll', () => { rememberScroll(p); scheduleSession(2000); }, { passive: true });
+  return p.view;
+}
 
-// Split view: a second pane (viewB) showing tabB. When both panes show the same
-// tab, edits are mirrored between them; the tab's own state stays the master.
+const cur = () => pane.cur;
+const ev = () => view;
+const isSplit = () => !!panes[1].view;
+const views = () => panes.map((p) => p.view).filter(Boolean);
+const otherPane = (p) => panes[1 - p.n];
+const paneOf = (v) => panes.find((p) => p.view === v);
+const tabOfView = (v) => (paneOf(v) || pane).cur;
+/** What a tab keeps for a pane ({ state, mode, scrollTop }), or null when it isn't in that one. */
+const placeIn = (tab, p) => (tab.side === p.n ? tab : tab.twin || null);
+const tabsIn = (p) => tabs.filter((t) => placeIn(t, p));
+
 const syncAnn = Annotation.define();
 const mirrored = [syncAnn.of(true), allowEdit.of(true)];
-let viewB = null, tabB = null, modeB = 'source', focusB = false;
-/** The editor the user is working in, and its tab. */
-const ev = () => (focusB && viewB ? viewB : view);
-const etab = () => (focusB && viewB ? tabB : cur());
-const tabOfView = (v) => (v === viewB ? tabB : cur());
-view.contentDOM.addEventListener('focus', () => setFocusB(false));
+
+/** Puts what the editors show now in their tabs. */
+function keepStates() {
+  for (const p of panes) { const at = p.view && p.cur && placeIn(p.cur, p); if (at) at.state = p.view.state; }
+}
+
+/** For a tab in both panes: its own state, mode and place become those of pane `p`. */
+function takeOver(tab, p) {
+  if (!tab.twin || tab.side === p.n) return;
+  keepStates();
+  const { state, mode, scrollTop } = tab;
+  Object.assign(tab, tab.twin);
+  tab.twin = { state, mode, scrollTop };
+  tab.side = p.n;
+}
+
+/** The tab's current document, wherever it lives. */
+const masterState = (tab) => (panes[tab.side].cur === tab ? panes[tab.side].view.state : tab.state);
+
+/** Changes a tab's settings (a transaction without text changes) in every pane it's in. */
+function applyTo(tab, spec) {
+  for (const p of panes) {
+    const at = placeIn(tab, p);
+    if (at && p.cur === tab) p.view.dispatch(spec);
+    else if (at) at.state = at.state.update(spec).state;
+  }
+}
+
+/** Repeats an edit made to a tab in pane `p` in the other pane. */
+function mirror(tab, p, changes) {
+  const o = otherPane(p), at = placeIn(tab, o), spec = { changes, annotations: mirrored };
+  if (!at) return;
+  if (o.cur === tab) o.view.dispatch(spec); else at.state = at.state.update(spec).state;
+}
 
 // ---------------------------------------------------------------- tabs
 
@@ -118,24 +169,9 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
   };
   if (binary) { lang = 'hex'; langLocked = true; tab.langLocked = true; tab.dirty = false; }
   tab.lang = lang || L.detect(path ? tab.name : null);
+  tab.side = pane.n;
   tab.mode = L.isMarkdown(tab.lang) ? (mode || settings.defaultMode) : L.isCanvas(tab.lang) ? (readOnly ? 'source' : mode || 'rendered') : 'source'; // a board has no read-only form
-  const langExt = await safeLoad(tab.lang);
-  tab.state = createState({
-    doc: text.replace(/\r\n?/g, '\n'),
-    lang: [langExt, docDir.of(path ? P.dirName(path) : ''), docPath.of(path || '')],
-    wrap: settings.wrap,
-    whitespace: settings.whitespace,
-    minimap: false, // activate() shows it
-    writing: writingOpts(),
-    spell: settings.spell,
-    langId: tab.lang,
-    mode: L.isMarkdown(tab.lang) ? tab.mode : 'source',
-    readOnly: binary || readOnly,
-    from,
-    onUpdate: (u) => onEditorUpdate(tab, u),
-    extraKeys: formatKeys,
-    extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
-  });
+  tab.state = await stateFor(tab, tab.mode, { doc: text.replace(/\r\n?/g, '\n'), from });
   // The text as it was last saved, to tell when undo gets back to it (#39). An untitled tab
   // starts out empty; null: not known, so any edit counts as a change.
   tab.saved = !dirty ? tab.state.doc : path ? null : Text.empty;
@@ -148,14 +184,29 @@ async function makeTab({ path = null, name, text = '', lang, dirty = false, mode
   return tab;
 }
 
+/** An editor state for a tab: `from` is what packState gave, instead of the text `doc`. */
+async function stateFor(tab, mode, { doc, from }) {
+  const langExt = await safeLoad(tab.lang), path = tab.path;
+  return createState({
+    doc, from,
+    lang: [langExt, docDir.of(path ? P.dirName(path) : ''), docPath.of(path || '')],
+    wrap: settings.wrap,
+    whitespace: settings.whitespace,
+    minimap: false, // showIn() shows it
+    writing: writingOpts(),
+    spell: settings.spell,
+    langId: tab.lang,
+    mode: L.isMarkdown(tab.lang) ? mode : 'source',
+    readOnly: tab.binary || tab.readOnly,
+    onUpdate: (u) => onEditorUpdate(tab, u),
+    extraKeys: formatKeys,
+    extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()]
+  });
+}
+
 async function safeLoad(id) {
   try { return await L.load(id); } catch (e) { console.warn('language load failed', id, e); return []; }
 }
-
-// The frame that will put a newly shown tab back where it was scrolled. Whatever moves the
-// caret before then (a followed link, a search hit) wants its own place on screen, so it
-// cancels this.
-let scrollRestore = 0;
 
 /**
  * A tab's minimap. `tab.minimap` is 'off' when the file turned out to be too big for one (see
@@ -163,7 +214,7 @@ let scrollRestore = 0;
  */
 const minimapFor = (tab) => minimap(settings.minimap && tab?.minimap !== 'off', tab?.minimap === 'anyway');
 function redrawMinimaps() {
-  for (const v of [view, viewB]) if (v) v.dispatch({ effects: minimapConf.reconfigure(minimapFor(tabOfView(v))) });
+  for (const v of views()) v.dispatch({ effects: minimapConf.reconfigure(minimapFor(tabOfView(v))) });
   refreshToggles();
 }
 window.addEventListener('fp-minimap-slow', ({ detail: v }) => {
@@ -173,9 +224,9 @@ window.addEventListener('fp-minimap-slow', ({ detail: v }) => {
   redrawMinimaps();
   flash(`The minimap is off for ${tab.name}: the file is too big`);
 });
-const minimapShown = () => settings.minimap && etab()?.minimap !== 'off';
+const minimapShown = () => settings.minimap && cur()?.minimap !== 'off';
 async function toggleMinimap() {
-  const tab = etab();
+  const tab = cur();
   if (tab?.minimap === 'off') {
     if (!(await P.confirm(`Show the minimap for “${tab.name}”?\n\nThis isn’t recommended: the file is so big that drawing its minimap takes a long time. ForgePad may not respond until it’s done, and may be slow while the file is open.`, 'Show anyway'))) return;
     tab.minimap = 'anyway';
@@ -184,14 +235,14 @@ async function toggleMinimap() {
   setSetting('minimap', !settings.minimap);
 }
 
-function activate(i, { focus = true } = {}) {
-  if (i < 0 || i >= tabs.length) return;
-  if (active >= 0 && tabs[active] && active !== i) tabs[active].state = view.state;
-  active = i;
-  const tab = tabs[i];
-  view.setState(tab.state);
+/** Shows a tab in a pane it's in. */
+function showIn(p, tab) {
+  keepStates();
+  p.cur = tab;
+  const at = placeIn(tab, p);
+  p.view.setState(at.state);
   // Settings may have changed while this tab was in the background.
-  view.dispatch({
+  p.view.dispatch({
     effects: [
       wrapConf.reconfigure(settings.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.reconfigure(settings.whitespace ? highlightWhitespace() : []),
@@ -200,15 +251,51 @@ function activate(i, { focus = true } = {}) {
       autoCloseChanged()
     ]
   });
-  cancelAnimationFrame(scrollRestore);
-  const top = tab.scrollTop ?? 0; // a new tab starts at the top, not where the last one was
-  scrollRestore = requestAnimationFrame(() => { view.scrollDOM.scrollTop = top; });
+  // The frame that puts it back where it was scrolled. Whatever moves the caret before then (a
+  // followed link, a search hit) wants its own place on screen, so it cancels this.
+  cancelAnimationFrame(p.scrollRestore);
+  const top = at.scrollTop ?? 0; // a new tab starts at the top, not where the last one was
+  p.scrollRestore = requestAnimationFrame(() => { if (p.view) p.view.scrollDOM.scrollTop = top; });
+}
+
+/** Makes `p` the pane being used. */
+function usePane(p) {
+  if (p !== pane) { keepStates(); pane = p; view = p.view; }
+  if (p.cur) takeOver(p.cur, p);
+  for (const x of panes) x.el.classList.toggle('focused', x === pane);
+}
+
+/** The person went to the other pane: the side panel, the status bar and so on follow. */
+function focusPane(p) {
+  if (p === pane || !p.view || !p.cur) return;
+  usePane(p);
+  refreshChrome();
+  refreshOutline();
+  reportTabs();
+  scheduleSession();
+}
+for (const p of panes) {
+  p.el.addEventListener('pointerdown', () => focusPane(p), true);
+  p.el.addEventListener('focusin', () => focusPane(p));
+}
+
+function refreshAll(focus = true) {
   renderTabs();
   renderBanner();
   refreshChrome();
   refreshOutline();
   if (focus) view.focus();
   scheduleSession();
+}
+
+/** Goes to a tab: in pane `to`, or in the one being used if it's there, else in the other. */
+function activate(i, { focus = true, to = null } = {}) {
+  const tab = tabs[i];
+  if (!tab) return;
+  const p = to && placeIn(tab, to) ? to : placeIn(tab, pane) ? pane : otherPane(pane);
+  showIn(p, tab);
+  usePane(p);
+  refreshAll(focus);
 }
 
 // ---------------------------------------------------------------- notices in the corner
@@ -259,13 +346,12 @@ setPictureRule({ decide: pictureRule, answer: answerPictures, redraw: redrawPict
 
 function redrawPictures() {
   picturesChanged();
-  for (const v of [view, viewB]) if (v) v.dispatch({});
+  for (const v of views()) v.dispatch({});
   window.dispatchEvent(new CustomEvent('fp-redraw'));
-  if (canvasView?.visible) canvasView.load(true);
+  for (const p of panes) if (p.canvas?.visible) p.canvas.load(true);
 }
 
-function rememberScroll() { const t = cur(); if (t) t.scrollTop = view.scrollDOM.scrollTop; }
-view.scrollDOM.addEventListener('scroll', () => { rememberScroll(); scheduleSession(2000); }, { passive: true });
+function rememberScroll(p) { const at = p.cur && placeIn(p.cur, p); if (at) at.scrollTop = p.view.scrollDOM.scrollTop; }
 
 const textOf = (str) => Text.of(str.split('\n'));
 
@@ -282,7 +368,7 @@ function refreshDirty(tab) {
     if (['recovered', 'external', 'deleted'].includes(tab.banner?.kind)) {
       tab.banner = null;
       if (tab.diffOn) setDiff(tab, null);
-      if (tab === cur()) renderBanner();
+      renderBanner();
     }
   }
   renderTabs();
@@ -290,17 +376,19 @@ function refreshDirty(tab) {
 }
 
 function onEditorUpdate(tab, u) {
-  if (tabs[active] !== tab) return;
-  if (u.selectionSet) cancelAnimationFrame(scrollRestore);
+  const p = paneOf(u.view);
+  if (p?.cur !== tab) return;
+  if (u.selectionSet) cancelAnimationFrame(p.scrollRestore);
   checkTemplateLine(u);
-  if (u.docChanged && viewB && tabB === tab && !u.transactions.some((t) => t.annotation(syncAnn))) {
-    viewB.dispatch({ changes: u.changes, annotations: mirrored });
-  }
   if (u.docChanged) {
-    if (canvasView?.visible) canvasView.load();
+    if (!u.transactions.some((t) => t.annotation(syncAnn))) mirror(tab, p, u.changes);
+    if (p.canvas?.visible) p.canvas.load();
     refreshDirty(tab);
-    scheduleOutline();
     scheduleSession();
+  }
+  if (p !== pane) return;
+  if (u.docChanged) {
+    scheduleOutline();
     updateStatus();
   } else if (u.selectionSet) {
     updateStatus();
@@ -320,19 +408,36 @@ function newFileLang() {
   return L.isCanvas(lang) ? 'txt' : lang;
 }
 
+/**
+ * Puts a new tab in pane `p`, which opens if need be: at a place in its tab bar, or after the tab
+ * shown there. An empty new file that's shown there makes way for it, if `replace`.
+ */
+function addTab(tab, p = pane, { place = -1, replace = false } = {}) {
+  if (!p.view) openPaneB();
+  tab.side = p.n;
+  const spare = replace && isPristine(p.cur) && !p.cur.twin ? tabs.indexOf(p.cur) : -1;
+  if (spare >= 0) tabs[spare] = tab;
+  else {
+    tabs.splice(p.cur ? tabs.indexOf(p.cur) + 1 : tabs.length, 0, tab);
+    if (place >= 0) orderTab(tab, place, p);
+  }
+  activate(tabs.indexOf(tab), { to: p });
+}
+
 async function newTab(opts = {}) {
   const tab = await makeTab({ lang: newFileLang(), ...opts });
-  tabs.splice(active + 1, 0, tab);
-  activate(active + 1);
+  addTab(tab);
   return tab;
 }
 
 function isPristine(tab) { return tab && !tab.path && !tab.dirty && tab.state.doc.length === 0; }
 
-async function openPaths(paths) {
+/** Opens files in the pane being used. With `to`, in that pane, even those already open in the other one. */
+async function openPaths(paths, { to = null } = {}) {
   for (const path of paths) {
-    const existing = tabs.findIndex((t) => t.path && samePath(t.path, path));
-    if (existing >= 0) { activate(existing); continue; }
+    const open = tabs.find((t) => t.path && samePath(t.path, path));
+    if (open && (!to || placeIn(open, to))) { activate(tabs.indexOf(open), { to }); continue; }
+    if (open) { await openBeside(open, to); continue; }
     // Open for editing in one window only; here it can be a read-only copy, as in Word.
     const other = await P.fileOwner(path);
     if (other) {
@@ -340,18 +445,46 @@ async function openPaths(paths) {
       if (choice === 'go') await P.askWindow(other, 'show-file', path).catch((e) => console.warn(e));
       if (choice !== 'read') continue;
     }
-    let opened;
-    try { opened = await SEC.withUnlock(() => P.openFile(path), `${P.baseName(path)} is in a secure folder.`); }
-    catch (e) { await P.showError('Could not open ' + path + '\n\n' + e); continue; }
+    const opened = await readFile(path);
+    if (!opened) continue;
     const tab = opened.kind === 'binary'
       ? await makeTab({ path, text: binaryText(opened), lang: 'hex', binary: true })
       : await makeTab({ path, text: opened.text, readOnly: !!other });
     tab.secure = !!opened.secure;
+    if (opened.admin) { tab.admin = 'read'; tab.banner ||= { kind: 'admin' }; }
     P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
     addRecent(path);
-    if (active >= 0 && isPristine(cur())) { tabs[active] = tab; activate(active); }
-    else { tabs.splice(active + 1, 0, tab); activate(active + 1); }
+    addTab(tab, to || pane, { replace: true });
   }
+}
+
+/** Reads a file to open it, asking for a passphrase or an administrator's password if that takes one. Null: not read. */
+async function readFile(path) {
+  const name = P.baseName(path);
+  try { return await SEC.withUnlock(() => P.openFile(path), `${name} is in a secure folder.`); }
+  catch (e) {
+    if (!P.canReadAsAdmin || !P.isDenied(e)) { await P.showError('Could not open ' + path + '\n\n' + e); return null; }
+  }
+  if (!(await P.confirm(`You don’t have permission to read ${name}.\n\n${path}\n\nOpen it as administrator? You’ll be asked for your password.`, 'Continue'))) return null;
+  try { return { ...await SEC.withUnlock(() => P.openFileAsAdmin(path)), admin: true }; }
+  catch (e) { await adminFailed('Could not open ' + path, e); return null; }
+}
+
+/** Writes a file. If only an administrator may, that's offered, or done without asking when `admin`. True when it took that. */
+async function writeFile(path, text, secure = false, admin = false) {
+  if (!admin) {
+    try { await SEC.withUnlock(() => P.writeText(path, text, secure), `${P.baseName(path)} is in a secure folder.`); return false; }
+    catch (e) { if (!P.canWriteAsAdmin || !P.isDenied(e)) throw e; }
+    const how = P.isWindows ? 'Windows will ask you to allow it.' : 'You’ll be asked for your password.';
+    if (!(await P.confirm(`You don’t have permission to change ${P.baseName(path)}.\n\n${path}\n\nSave it as administrator? ${how}`, 'Continue'))) throw P.ADMIN_CANCELLED;
+  }
+  await SEC.withUnlock(() => P.writeTextAsAdmin(path, text, secure));
+  return true;
+}
+
+/** Shows why something wasn't done as administrator; giving up at the password needs no message box. */
+async function adminFailed(what, e) {
+  if (String(e).includes(P.ADMIN_CANCELLED)) flash('Cancelled'); else await P.showError(what + '\n\n' + e);
 }
 
 const samePath = P.samePath;
@@ -361,8 +494,7 @@ async function cmdOpen() {
 }
 
 function docText(tab) {
-  const s = tab === cur() ? view.state : tab.state;
-  const text = s.doc.toString();
+  const text = masterState(tab).doc.toString();
   return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
@@ -371,9 +503,7 @@ const copyName = (name) => name.replace(/(\.[^.]+)?$/, ' (copy)$1');
 
 function setReadOnly(tab, on) {
   tab.readOnly = on;
-  const effects = readOnlyConf.reconfigure(readOnlyExt(on));
-  if (tab === cur()) view.dispatch({ effects }); else tab.state = tab.state.update({ effects }).state;
-  if (viewB && tabB === tab) viewB.dispatch({ effects });
+  applyTo(tab, { effects: readOnlyConf.reconfigure(readOnlyExt(on)) });
 }
 
 /** The bar's Edit here button: possible once no other window has the file. */
@@ -396,7 +526,7 @@ function suggestedName(tab) {
   if (tab.path) return P.baseName(tab.path);
   let base = tab.name;
   if (/^new \d+$/.test(tab.name)) {
-    const s = tab === cur() ? view.state : tab.state;
+    const s = masterState(tab);
     const first = s.doc.sliceString(0, Math.min(s.doc.length, 400)).split('\n').find((l) => l.trim());
     const clean = first?.replace(/^\s*#{1,6}\s+/, '').replace(/[\\/:*?"<>|#*_`\[\]]/g, '').trim().slice(0, 60);
     if (clean) base = clean;
@@ -428,9 +558,11 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     const ok = await P.confirm(`${tab.name} is encrypted, but ${P.baseName(path)} is not in a secure folder.\n\nSave an unencrypted copy there?`, 'Save anyway');
     if (!ok) return false;
   }
-  try {
-    await SEC.withUnlock(() => P.writeText(path, text, keepEncrypted), `${P.baseName(path)} is in a secure folder.`);
-  } catch (e) { await P.showError('Could not save.\n\n' + e); return false; }
+  let asAdmin;
+  try { asAdmin = await writeFile(path, text, keepEncrypted, !!tab.admin && path === cameFrom); }
+  catch (e) { await adminFailed('Could not save.', e); return false; }
+  // Its next saves go straight to the password.
+  tab.admin = asAdmin ? (path === cameFrom && tab.admin) || 'write' : null;
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
   const renamed = path !== tab.path, wasCopy = tab.readOnly;
   if (wasCopy) setReadOnly(tab, false);
@@ -444,7 +576,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   addRecent(path);
   if (renamed && cameFrom && P.inside(path, settings.vault) && !P.inside(cameFrom, settings.vault)) await O.set(path, cameFrom);
   if (renamed && settings.sideTab === 'vault' && P.inside(path, settings.vault)) refreshVault();
-  if (settings.historyEnabled && settings.vault && !P.inside(path, S.historyDir(settings.vault))) {
+  if (settings.historyEnabled && settings.vault && tab.admin !== 'read' && !P.inside(path, S.historyDir(settings.vault))) {
     S.saveVersion(settings.vault, path, text, settings.historyKeep, tab.secure).catch((e) => console.warn('version save failed', e));
   }
   afterConfigSave(path);
@@ -461,14 +593,15 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
 }
 
 async function saveAll() {
-  for (const t of tabs) if (t.dirty && t.path) await save(t);
+  for (const t of [...tabs]) if (t.dirty && t.path) await save(t);
 }
 
-async function closeTab(i = active) {
-  const tab = tabs[i];
+/** Closes a tab, asking about unsaved text. With `p`, only in that pane when it's in both. */
+async function closeTab(tab = cur(), p = null) {
   if (!tab) return;
-  if (tab.dirty && !(tab.path == null && (tab === cur() ? view.state : tab.state).doc.length === 0)) {
-    if (i !== active) activate(i);
+  if (p && tab.twin) { leavePane(tab, p); refreshAll(); return; }
+  if (tab.dirty && !(tab.path == null && masterState(tab).doc.length === 0)) {
+    if (tab !== cur()) activate(tabs.indexOf(tab), { to: p });
     const choice = await P.askSaveChanges(tab.name);
     if (choice === 'cancel') return;
     if (choice === 'save' && !(await save(tab))) return;
@@ -478,17 +611,28 @@ async function closeTab(i = active) {
 
 /** Takes a tab out of this window, without asking. */
 async function removeTab(tab) {
-  const i = tabs.indexOf(tab);
-  if (i < 0) return;
-  if (tabs[active]) tabs[active].state = view.state;
-  tabs.splice(i, 1);
-  if (tab === tabB) { if (tabs.length) setTimeout(() => showInB(cur() || tabs[0]), 0); else closeSplit(); }
-  if (!tabs.length) { active = -1; await newTab(); return; }
-  if (active >= tabs.length || i < active) active = Math.max(0, active - (i < active ? 1 : 0));
-  if (active >= tabs.length) active = tabs.length - 1;
-  const target = active;
-  active = -1; // the closed tab's state must not be written back
-  activate(target);
+  if (!tabs.includes(tab)) return;
+  keepStates();
+  const was = panes.map((p) => tabsIn(p).indexOf(tab));
+  tabs.splice(tabs.indexOf(tab), 1);
+  if (!tabs.length) { closePaneB(); await newTab(); return; }
+  for (const p of panes) if (p.view && p.cur === tab) showNext(p, was[p.n]);
+  usePane(pane);
+  refreshAll();
+}
+
+/** Takes a tab that is, or will be, in the other pane too out of pane `p`. */
+function leavePane(tab, p) {
+  const i = tabsIn(p).indexOf(tab);
+  takeOver(tab, otherPane(p));
+  tab.twin = null;
+  if (p.cur === tab) showNext(p, i);
+}
+
+/** After the tab shown in a pane left it: shows the one that was beside it. A pane without tabs closes. */
+function showNext(p, i) {
+  const list = tabsIn(p);
+  if (list.length) showIn(p, list[Math.min(i, list.length - 1)]); else closeSplit();
 }
 
 /** After a tab moved to another window: a window left without tabs goes too. */
@@ -499,38 +643,66 @@ async function tabMovedAway(tab) {
   P.destroyWindow();
 }
 
-/** The place in the tab bar under a point: before which tab, or -1 when it isn't on the bar. */
+const within = (at, r) => at.x >= r.left && at.x < r.right && at.y >= r.top && at.y <= r.bottom;
+
+/** The place in a tab bar under a point: { p, i } (before its tab i), or null when it isn't on one. */
 function placeInStrip(at) {
-  const strip = tabsEl.getBoundingClientRect();
-  if (!at || at.y < strip.top || at.y > strip.bottom) return -1;
-  return [...tabsEl.querySelectorAll('.tab')].filter((b) => { const r = b.getBoundingClientRect(); return r.left + r.width / 2 < at.x; }).length;
+  const p = at && panes.find((x) => {
+    if (!x.view) return false;
+    const r = x.tabsEl.parentElement.getBoundingClientRect(); // with the Close button at its end
+    return isSplit() ? within(at, r) : at.y >= r.top && at.y <= r.bottom;
+  });
+  if (!p) return null;
+  return { p, i: [...p.tabsEl.querySelectorAll('.tab')].filter((b) => { const r = b.getBoundingClientRect(); return r.left + r.width / 2 < at.x; }).length };
 }
 
-/** Where a tab dropped here goes: its place in the tab bar, or beside the current tab. */
+/** The pane where a file let go at a point opens, and that place on the page: the right side opens split view. */
+function zoneAt(at) {
+  const p = at && panes.find((x) => x.view && within(at, x.hostEl.getBoundingClientRect()));
+  if (!p) return null;
+  const { left, top, width, height } = p.hostEl.getBoundingClientRect();
+  if (isSplit() || at.x < left + width * 0.7) return { p, left, top, width, height };
+  return { p: panes[1], left: left + width / 2, top, width: width / 2, height };
+}
+const dropBox = Object.assign(document.createElement('div'), { className: 'pane-drop' });
+function showZone(z) {
+  if (!z) { dropBox.remove(); return; }
+  const host = $('editor-host'), r = host.getBoundingClientRect();
+  Object.assign(dropBox.style, { left: z.left - r.left + 'px', top: z.top - r.top + 'px', width: z.width + 'px', height: z.height + 'px' });
+  if (!dropBox.isConnected) host.appendChild(dropBox);
+}
+
+/** Where a tab dropped here goes: the pane and place it's dropped on, or beside the current tab. */
 function insertTab(tab, at) {
-  const place = placeInStrip(at);
-  let i = place < 0 ? active + 1 : place;
-  if (tabs.length === 1 && isPristine(cur())) { tabs[active] = tab; activate(active); return; }
-  tabs.splice(i, 0, tab);
-  if (i <= active) active++;
-  activate(i);
+  const strip = placeInStrip(at), p = strip?.p || zoneAt(at)?.p || pane;
+  addTab(tab, p, { place: strip ? strip.i : -1, replace: tabsIn(p).length === 1 });
+}
+
+/** A tab of pane `from` was let go at a point of this window. False when that's no place for it here. */
+function dropTab(tab, from, at) {
+  const strip = placeInStrip(at), p = strip?.p || zoneAt(at)?.p;
+  if (!p) return false;
+  if (p !== from) { moveToPane(tab, from, p, strip ? strip.i : -1); return true; }
+  if (!strip) return isSplit(); // let go over its own pane, it stays; without a split it gets a window
+  const i = tabsIn(p).indexOf(tab);
+  moveTab(tab, strip.i > i ? strip.i - 1 : strip.i, p);
+  return true;
 }
 
 /** Closes a tab without asking to save (comparison tabs). */
-function closeTabQuiet(i) { if (tabs[i]) tabs[i].dirty = false; return closeTab(i); }
+function closeTabQuiet(tab) { tab.dirty = false; return closeTab(tab); }
 
-async function closeOthers(keep = active) {
-  for (let i = tabs.length - 1; i >= 0; i--) if (i !== keep && tabs[i]) {
-    const before = tabs.length;
-    await closeTab(i);
-    if (tabs.length === before) return; // cancelled
-    if (i < keep) keep--;
+/** Closes the other tabs of a pane. */
+async function closeOthers(keep = cur(), p = pane) {
+  for (const t of tabsIn(p).reverse()) if (t !== keep) {
+    await closeTab(t, p);
+    if (tabs.includes(t) && placeIn(t, p)) return; // cancelled
   }
 }
 
 function cycleTab(d) {
-  if (tabs.length < 2) return;
-  activate((active + d + tabs.length) % tabs.length);
+  const list = tabsIn(pane);
+  if (list.length > 1) activate(tabs.indexOf(list[(list.indexOf(cur()) + d + list.length) % list.length]), { to: pane });
 }
 
 // ---------------------------------------------------------------- language and mode
@@ -540,12 +712,14 @@ async function setLanguage(tab, id, lock = true) {
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
-  if (!L.isMarkdown(id) && tab.mode === 'rendered') {
-    if (!L.isCanvas(id)) tab.mode = 'source';
-    spec.effects.push(modeConf.reconfigure(modeExtensions('source')));
+  if (!L.isMarkdown(id)) {
+    const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
+    if (!L.isCanvas(id)) for (const at of was) at.mode = 'source';
+    if (was.length) spec.effects.push(modeConf.reconfigure(modeExtensions('source')));
   }
-  if (tab === cur()) view.dispatch(spec); else tab.state = tab.state.update(spec).state;
-  if (tab === cur()) { refreshChrome(); refreshOutline(); }
+  applyTo(tab, spec);
+  refreshChrome();
+  if (tab === cur()) refreshOutline();
   scheduleSession();
 }
 
@@ -554,19 +728,23 @@ function reconfigureDocDir(tab) {
   setLanguage(tab, tab.lang, tab.langLocked);
 }
 
-/** The mode of the pane being worked in. */
-const modeNow = () => (focusB && viewB ? modeB : cur()?.mode);
+const modeNow = () => cur()?.mode;
+/** Shows the file of a pane as source or rendered. */
+function setPaneMode(p, mode) {
+  const tab = p.cur, at = tab && placeIn(tab, p);
+  if (!at || !L.hasRendered(tab.lang) || at.mode === mode) return false;
+  if (tab.readOnly && L.isCanvas(tab.lang)) { flash('A read-only canvas shows only its source'); return false; }
+  at.mode = mode;
+  if (L.isMarkdown(tab.lang)) {
+    p.view.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)), scrollIntoView: true });
+    p.view.dispatch({ effects: EditorView.scrollIntoView(p.view.state.selection.main.head, { y: 'center' }) });
+  }
+  return true;
+}
 function setMode(mode) {
-  if (focusB && viewB) { setModeB(mode); return; }
-  const tab = cur();
-  if (!tab || !L.hasRendered(tab.lang) || tab.mode === mode) return;
-  if (tab.readOnly && L.isCanvas(tab.lang)) { flash('A read-only canvas shows only its source'); return; }
-  tab.mode = mode;
-  if (L.isCanvas(tab.lang)) { refreshChrome(); scheduleSession(); if (mode === 'source') view.focus(); return; }
-  view.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)), scrollIntoView: true });
-  view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) });
+  if (!setPaneMode(pane, mode)) return;
   refreshChrome();
-  view.focus();
+  if (mode === 'source' || !L.isCanvas(cur().lang)) view.focus();
   scheduleSession();
 }
 
@@ -686,7 +864,7 @@ function applySettings() {
   setStayRendered(settings.stayRendered !== false);
   setAutoClose(settings.autoClose !== false);
   if (emojiMenu !== !!settings.emojiMenu) P.setEmojiMenu(emojiMenu = !!settings.emojiMenu);
-  view.requestMeasure();
+  for (const v of views()) v.requestMeasure();
   refreshChrome();
 }
 
@@ -699,21 +877,20 @@ function setSetting(k, v) {
 /** Puts a changed setting to use in this window. */
 function settingChanged(k) {
   const v = settings[k];
-  if (k === 'wrap') view.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
-  if (k === 'whitespace') view.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
+  if (k === 'wrap') for (const v2 of views()) v2.dispatch({ effects: wrapConf.reconfigure(v ? EditorView.lineWrapping : []) });
+  if (k === 'whitespace') for (const v2 of views()) v2.dispatch({ effects: whitespaceConf.reconfigure(v ? highlightWhitespace() : []) });
   if (k === 'minimap') redrawMinimaps();
   if (k === 'focusMode' || k === 'typewriterMode') {
-    for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: writingConf.reconfigure(writingModes(writingOpts())) });
-    for (const t of tabs) if (t !== cur()) t.state = t.state.update({ effects: writingConf.reconfigure(writingModes(writingOpts())) }).state;
+    for (const t of tabs) applyTo(t, { effects: writingConf.reconfigure(writingModes(writingOpts())) });
   }
-  if (k === 'spell') for (const v2 of [view, viewB]) if (v2 && tabOfView(v2)) v2.dispatch({ effects: spellConf.reconfigure(spellcheck(v, tabOfView(v2).lang)) });
+  if (k === 'spell') for (const v2 of views()) if (tabOfView(v2)) v2.dispatch({ effects: spellConf.reconfigure(spellcheck(v, tabOfView(v2).lang)) });
   if (k === 'spell' || k === 'spellLang' || k === 'dictionary') applySpellLang();
   if (k === 'toolbar') renderToolbar();
   applySettings();
-  if (k === 'autoClose') for (const v2 of [view, viewB]) if (v2) v2.dispatch({ effects: autoCloseChanged() });
+  if (k === 'autoClose') for (const v2 of views()) v2.dispatch({ effects: autoCloseChanged() });
   if (k === 'remoteImages' || k === 'pictureChoices') redrawPictures();
-  if (k === 'stayRendered') for (const v2 of [view, viewB]) if (v2) v2.dispatch({}); // draw the note again
-  if (k === 'lineGap' || k === 'uiSize') for (const v2 of [view, viewB]) if (v2) v2.requestMeasure();
+  if (k === 'stayRendered') for (const v2 of views()) v2.dispatch({}); // draw the note again
+  if (k === 'lineGap' || k === 'uiSize') for (const v2 of views()) v2.requestMeasure();
   if (k === 'recentLimit') settings.recent = settings.recent.slice(0, Math.max(0, v | 0));
   if (k === 'side' || k === 'sideTab') refreshSide();
 }
@@ -828,7 +1005,7 @@ async function cmdExportHtml() {
 const BEAUTIFY_MAX = 5e6; // characters; about 4 seconds in which the window can't respond
 
 async function cmdBeautify() {
-  const tab = etab(), v = ev();
+  const tab = cur(), v = ev();
   if (!tab) return;
   if (tab.readOnly || tab.binary) { flash('This file is read-only'); return; }
   if (!canBeautify(tab.lang)) { flash(`Beautify doesn’t know ${L.displayName(tab.lang)} files`); return; }
@@ -858,11 +1035,11 @@ const commands = {
   'file.newWindow': () => P.openWindow({}),
   'file.closeWindow': () => P.closeWindow(),
   'file.open': cmdOpen,
-  'file.save': () => save(etab()),
-  'file.saveAs': () => save(etab(), { as: true }),
+  'file.save': () => save(cur()),
+  'file.saveAs': () => save(cur(), { as: true }),
   'file.saveAll': saveAll,
-  'file.saveToVault': () => save(etab(), { toVault: true }),
-  'file.close': () => closeTab(),
+  'file.saveToVault': () => save(cur(), { toVault: true }),
+  'file.close': () => closeTab(cur(), pane),
   'file.closeOthers': () => closeOthers(),
   'file.closedWindows': showClosedWindows,
   'file.print': cmdPrint,
@@ -906,7 +1083,7 @@ const commands = {
   'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
   'search.gotoLine': () => gotoLine(ev()),
   'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
-  'view.split': () => (viewB ? closeSplit() : openSplit(cur())),
+  'view.split': () => (isSplit() ? closeSplit() : openSplit(cur())),
   'view.palette': showPalette,
   'note.switch': () => NU.quickSwitcher(),
   'macro.record': () => MAC.toggleRecording(),
@@ -914,6 +1091,7 @@ const commands = {
   'macro.runMany': () => runMacroDialog(),
   'macro.save': () => saveMacro(),
   'file.compareWith': () => compareWith(),
+  'file.openDiff': () => openDiff(),
   'view.focus': () => setSetting('focusMode', !settings.focusMode),
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
   ...Object.fromEntries(['insert', 'format', 'rowAbove', 'rowBelow', 'colLeft', 'colRight', 'deleteRow', 'deleteCol'].map((k) => ['table.' + k, () => { tableCommands[k](ev()); ev().focus(); }])),
@@ -1015,7 +1193,7 @@ const menus = {
     ['New', 'file.new', 'Ctrl+N'], ['New Window', 'file.newWindow', 'Ctrl+Shift+N'], '-',
     ['New…', { sub: () => [['Canvas…', 'file.newCanvas', ''], ['Note from Template…', 'note.fromTemplate', ''], ['Daily Note', 'note.today', ''],
       ['Template…', 'file.saveTemplate', '', null, !cur() || !settings.vault]] }],
-    ['Open…', 'file.open', 'Ctrl+O'], ['Save', 'file.save', 'Ctrl+S'], ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'],
+    ['Open…', 'file.open', 'Ctrl+O'], ['Open Diff…', 'file.openDiff', ''], ['Save', 'file.save', 'Ctrl+S'], ['Save As…', 'file.saveAs', 'Ctrl+Alt+S'],
     ['Save to Vault…', 'file.saveToVault', ''], ['Save All', 'file.saveAll', 'Ctrl+Shift+S'], '-',
     ['Export…', { sub: () => [['PDF…', 'file.exportPdf', 'Ctrl+Shift+E'], ['HTML…', 'file.exportHtml', ''], ['DOCX…', 'file.exportWord', '']] }],
     ['Print…', 'file.print', 'Ctrl+P'], '-',
@@ -1043,8 +1221,8 @@ const menus = {
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
-    ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(etab()?.lang)], '-',
-    ['Split view', 'view.split', 'Ctrl+\\', !!viewB], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
+    ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(cur()?.lang)], '-',
+    ['Split view', 'view.split', 'Ctrl+\\', isSplit()], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
     ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
@@ -1065,7 +1243,7 @@ const menus = {
           c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
-      ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(etab()?.lang) || etab().readOnly]];
+      ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
   Language: () => languageItems(),
   Macro: () => {
@@ -1208,7 +1386,7 @@ function closeSub() { subPopup?.remove(); subPopup = null; }
 
 window.addEventListener('fp-flash', (e) => flash(e.detail));
 // A web picture was loaded by clicking it.
-window.addEventListener('fp-redraw', () => { for (const v of [view, viewB]) if (v) v.dispatch({}); });
+window.addEventListener('fp-redraw', () => { for (const v of views()) v.dispatch({}); });
 // Menus opened from inside the editor (the handles of a table).
 // With `back`, the menu was opened by keyboard: it takes the focus, and Esc hands it back.
 let menuBack = null;
@@ -1268,16 +1446,22 @@ function showShortcuts() {
 
 // ---------------------------------------------------------------- rendering chrome
 
-const tabsEl = $('tabs');
-let tabDrag = null; // a tab being dragged: { paint }
+let tabDrag = null; // a tab being dragged: { p, paint }
 
 function renderTabs() {
+  for (const p of panes) if (p.view) renderStrip(p);
+  reportTabs();
+}
+
+function renderStrip(p) {
+  const { tabsEl } = p;
+  const show = (t) => activate(tabs.indexOf(t), { to: p });
   tabsEl.innerHTML = '';
-  tabs.forEach((t, i) => {
+  tabsIn(p).forEach((t) => {
     const b = document.createElement('div');
-    b.className = 'tab' + (i === active ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '');
+    b.className = 'tab' + (t === p.cur ? ' active' : '') + (t.dirty ? ' dirty' : '') + (isVaultFile(t.path) ? ' vault' : '');
     b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', i === active ? 'true' : 'false');
+    b.setAttribute('aria-selected', t === p.cur ? 'true' : 'false');
     b.tabIndex = 0;
     const inVault = isVaultFile(t.path);
     if (inVault) attachFileTip(b, t.path, () => (t.dirty ? 'Unsaved changes' : ''));
@@ -1285,14 +1469,14 @@ function renderTabs() {
     b.innerHTML = (inVault ? VAULT_ICON : '<span class="dot"></span>') + '<span class="nm"></span>' + (t.secure ? SEC.LOCK_ICON : '') + (t.readOnly ? '<span class="ro">read-only</span>' : '') + '<button class="x" aria-label="Close tab"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><svg class="mark" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5L8 8M2.5 7L3.5 8"/></svg>';
     b.querySelector('.nm').textContent = t.name;
     b.addEventListener('mousedown', (e) => {
-      if (e.button === 1) { e.preventDefault(); closeTab(i); return; }
+      if (e.button === 1) { e.preventDefault(); closeTab(t, p); return; }
       if (e.target.closest('.x')) return;
       if (e.button !== 0) return;
       e.preventDefault(); // or dragging the tab over the note would select its text
-      activate(i);
+      show(t);
     });
-    b.querySelector('.x').addEventListener('click', (e) => { e.stopPropagation(); closeTab(i); });
-    b.addEventListener('keydown', (e) => { if (e.key === 'Enter') activate(i); });
+    b.querySelector('.x').addEventListener('click', (e) => { e.stopPropagation(); closeTab(t, p); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter') show(t); });
     b.addEventListener('contextmenu', async (e) => {
       e.preventDefault();
       const others = await P.otherWindows();
@@ -1302,30 +1486,36 @@ function renderTabs() {
       ];
       if (t.path && O.get(t.path)) items.push(['Save to Original…', () => saveToOriginal(t.path)]);
       if (settings.historyEnabled) items.push(['Open Previous Version', { sub: () => versionItems(t) }, '', null, !t.path]);
-      items.push(['Open in split view', () => openSplit(t)],
+      if (!isSplit()) items.push(['Open in Split View', () => openSplit(t)]);
+      else {
+        items.push(['Move to Other Pane', () => moveToPane(t, p, otherPane(p))]);
+        if (!t.twin && canTwin(t)) items.push(['Open in Both Panes', () => openSplit(t, true)]);
+      }
+      items.push(
         ['Open in New Window', () => W.toNewWindow(t), '', null, tabs.length < 2 || !W.canMove(t)]);
       if (others.length) items.push(['Move to Window', { sub: () => W.windowItems(t, others) }, '', null, !W.canMove(t)]);
-      items.push('-', ['Close', () => closeTab(i)], ['Close others', () => closeOthers(i)], '-',
+      items.push('-', ['Close', () => closeTab(t, p)], ['Close others', () => closeOthers(t, p)], '-',
         ['Copy file path', () => t.path && navigator.clipboard.writeText(t.path).catch(() => {}), '', null, !t.path],
         ['Open containing folder', () => P.revealPath(t.path).catch((err) => P.showError(String(err))), '', null, !t.path]);
       showPopup(items, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) });
     });
     tabsEl.appendChild(b);
   });
-  if (tabDrag) tabDrag.paint(); // redrawn in the middle of a drag: put everything back where it was
+  if (tabDrag?.p === p) tabDrag.paint(); // redrawn in the middle of a drag: put everything back where it was
   else tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  renderPaneB();
-  reportTabs();
 }
 
-/** Moves a tab to another place in the strip; the current tab stays current. */
-function moveTab(tab, to) {
-  const from = tabs.indexOf(tab);
-  if (from < 0 || from === to) return;
-  const current = tabs[active];
-  tabs.splice(from, 1);
-  tabs.splice(to, 0, tab);
-  active = tabs.indexOf(current);
+/** Puts a tab at place `to` among those of pane `p`. */
+function orderTab(tab, to, p) {
+  tabs.splice(tabs.indexOf(tab), 1);
+  const list = tabsIn(p);
+  tabs.splice(list[to] ? tabs.indexOf(list[to]) : list.length ? tabs.indexOf(list[list.length - 1]) + 1 : tabs.length, 0, tab);
+}
+
+/** Moves a tab to another place in its strip; the current tab stays current. */
+function moveTab(tab, to, p) {
+  if (!tabs.includes(tab) || tabsIn(p).indexOf(tab) === to) return;
+  orderTab(tab, to, p);
   renderTabs();
   scheduleSession();
 }
@@ -1339,14 +1529,17 @@ function moveTab(tab, to) {
 //
 // Away from the strip the tab comes loose: let go there, it moves to the window under the pointer,
 // or gets a window of its own (#45). On Linux the desktop takes over from there, with a picture of
-// the tab's contents (tabdrag.rs); elsewhere its name follows the pointer.
+// the tab's contents (tabdrag.rs); elsewhere its name follows the pointer. Let go over the other pane,
+// or without a split over the right side of the note, it opens there (dropTab).
 const inWindow = (e) => e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
 const tabGap = document.createElement('div');
 tabGap.className = 'tab-gap';
-tabsEl.addEventListener('pointerdown', (e) => {
+for (const p of panes) p.tabsEl.addEventListener('pointerdown', (e) => {
+  const { tabsEl } = p;
   const el = e.target.closest('.tab');
   if (e.button !== 0 || !el || e.target.closest('.x')) return;
-  const tab = tabs[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
+  const place = () => tabsIn(p).indexOf(tab);
+  const tab = tabsIn(p)[[...tabsEl.querySelectorAll('.tab')].indexOf(el)];
   const x0 = e.clientX, y0 = e.clientY;
   let x = x0, scroll0 = 0, frame = 0, to = -1, left = 0, away = false, ghost = null, others = false, native = '', letGo = null, last = e;
   P.otherWindows().then((l) => { others = l.length > 0; });
@@ -1354,7 +1547,7 @@ tabsEl.addEventListener('pointerdown', (e) => {
   // interface size is applied; the pointer's are not.
   const scale = settings.uiSize / 9.75;
   const paint = () => {
-    const els = [...tabsEl.querySelectorAll('.tab')], from = tabs.indexOf(tab), me = els[from];
+    const els = [...tabsEl.querySelectorAll('.tab')], from = place(), me = els[from];
     if (!me) return stop();
     me.classList.toggle('away', away);
     if (away) {
@@ -1399,19 +1592,21 @@ tabsEl.addEventListener('pointerdown', (e) => {
     x = ev.clientX;
     if (!tabDrag) {
       if (Math.hypot(x - x0, ev.clientY - y0) < 4) return; // straight down counts too: that takes it out
-      tabDrag = { paint };
+      tabDrag = { p, paint };
       scroll0 = tabsEl.scrollLeft;
       tabsEl.classList.add('reordering');
       tabsEl.setPointerCapture(e.pointerId); // keeps the drag going outside the window
       frame = requestAnimationFrame(scroll);
     }
     const r = tabsEl.getBoundingClientRect();
-    away = (tabs.length > 1 || others) && W.canMove(tab)
-      && (ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40 || x < -60 || x > innerWidth + 60);
+    const at = { x, y: ev.clientY }, strip = isSplit() && placeInStrip(at);
+    away = (tabs.length > 1 || others) && (isSplit() || W.canMove(tab))
+      && (ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40 || x < -60 || x > innerWidth + 60 || (strip && strip.p !== p));
     if (away && !native) carry();
     if (away && native === 'no' && !ghost) document.body.appendChild(ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: '↗ ' + tab.name }));
     if (!away) { ghost?.remove(); ghost = null; }
     if (ghost) ghost.style.transform = `translate(${x + 12}px, ${ev.clientY + 10}px)`;
+    if (native !== 'yes') showDrop(away ? at : null, p);
     paint();
   };
   // The picture is taken of the page as it is now, so the name isn't shown until it's known to be needed.
@@ -1419,14 +1614,15 @@ tabsEl.addEventListener('pointerdown', (e) => {
     native = 'asked';
     // Set first: a tab let go at once can be dropped before the answer is here.
     carriedTab = {
+      p,
       done: (end) => {
         stop();
         renderTabs();
-        const at = end.label === P.ownLabel ? placeInStrip(end) : -1, from = tabs.indexOf(tab);
-        if (from < 0 || end.what === 'cancel') return;
-        if (end.what === 'missed') W.dropped(tab, inWindow(last));
-        else if (at >= 0) moveTab(tab, at > from ? at - 1 : at);
-        else W.carried(tab, end.label === P.ownLabel ? {} : end);
+        if (!tabs.includes(tab) || end.what === 'cancel') return;
+        const missed = end.what === 'missed', own = end.label === P.ownLabel;
+        const at = missed ? inWindow(last) && { x: last.clientX, y: last.clientY } : own && end;
+        if (at && dropTab(tab, p, at)) return;
+        if (missed) W.dropped(tab, inWindow(last)); else W.carried(tab, own ? {} : end);
       }
     };
     const on = await P.startTabDrag(tabPicture(tab));
@@ -1438,6 +1634,7 @@ tabsEl.addEventListener('pointerdown', (e) => {
   };
   const stop = () => {
     ghost?.remove();
+    showDrop(null);
     unhook();
     tabDrag = null;
     tabsEl.classList.remove('reordering');
@@ -1453,9 +1650,9 @@ tabsEl.addEventListener('pointerdown', (e) => {
     if (!tabDrag) return stop();
     const seen = left - tabsEl.scrollLeft;
     stop();
-    if (at === tabs.indexOf(tab)) renderTabs(); else moveTab(tab, at);
+    if (at === place()) renderTabs(); else moveTab(tab, at, p);
     // From where it was let go, it glides into its place.
-    const me = tabsEl.querySelectorAll('.tab')[tabs.indexOf(tab)];
+    const me = tabsEl.querySelectorAll('.tab')[place()];
     if (!me || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const by = seen - (me.offsetLeft - tabsEl.scrollLeft), lift = { position: 'relative', zIndex: 1 };
     me.animate([{ ...lift, transform: `translateX(${by}px)` }, { ...lift, transform: 'none' }], { duration: 120, easing: 'ease-out' });
@@ -1466,9 +1663,10 @@ tabsEl.addEventListener('pointerdown', (e) => {
     if (!tabDrag || !away) { finish(to); return; }
     stop();
     renderTabs();
+    if (inWindow(ev) && dropTab(tab, p, { x: ev.clientX, y: ev.clientY })) return;
     W.dropped(tab, inWindow(ev));
   };
-  const cancel = () => { carriedTab = null; finish(tabs.indexOf(tab)); };
+  const cancel = () => { carriedTab = null; finish(place()); };
   const key = (ev) => {
     if (ev.key !== 'Escape' || !tabDrag) return;
     ev.preventDefault();
@@ -1483,7 +1681,7 @@ tabsEl.addEventListener('pointerdown', (e) => {
 
 /** What the picture of a dragged tab shows (tabdrag.rs): its document, in the theme's colours. */
 function tabPicture(tab) {
-  const r = $('editor-host').getBoundingClientRect(), css = getComputedStyle(document.documentElement);
+  const r = pane.hostEl.getBoundingClientRect(), css = getComputedStyle(document.documentElement);
   const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const colour = (name) => {
     paint.fillStyle = css.getPropertyValue(name).trim();
@@ -1493,19 +1691,22 @@ function tabPicture(tab) {
   return { name: tab.name, x: r.left, y: r.top, w: r.width, h: r.height, bar: colour('--pn'), text: colour('--tx'), line: colour('--ac') };
 }
 
-let carriedTab = null; // the tab of this window that the desktop is carrying: { done(end) }
+let carriedTab = null; // the tab of this window that the desktop is carrying: { p, done(end) }
 const dropLine = Object.assign(document.createElement('div'), { className: 'tab-drop' });
+/** Shows where a tab held at a point would go: a line in a tab bar, or the part of the note it would open in. */
+function showDrop(at, from = null) {
+  const strip = placeInStrip(at), z = strip ? null : zoneAt(at);
+  showZone(z && z.p !== from && (isSplit() || z.p === panes[1]) ? z : null);
+  if (!strip) { dropLine.remove(); return; }
+  const { tabsEl } = strip.p, els = tabsEl.querySelectorAll('.tab'), last = els[els.length - 1];
+  dropLine.style.left = (strip.i < els.length ? els[strip.i].offsetLeft : last.offsetLeft + last.offsetWidth) - 1 + 'px';
+  if (dropLine.parentNode !== tabsEl) tabsEl.appendChild(dropLine);
+}
 P.onTabDrag({
-  // A tab, of this window or another, is held over this one: a line shows where it would go.
-  over(at) {
-    const i = placeInStrip(at), els = tabsEl.querySelectorAll('.tab');
-    if (i < 0) { dropLine.remove(); return; }
-    const last = els[els.length - 1];
-    dropLine.style.left = (i < els.length ? els[i].offsetLeft : last.offsetLeft + last.offsetWidth) - 1 + 'px';
-    if (!dropLine.isConnected) tabsEl.appendChild(dropLine);
-  },
+  // A tab, of this window or another, is held over this one.
+  over(at) { showDrop(at, carriedTab?.p); },
   end(end) {
-    dropLine.remove();
+    showDrop(null);
     const c = carriedTab;
     carriedTab = null;
     c?.done(end);
@@ -1513,45 +1714,47 @@ P.onTabDrag({
 });
 
 // The tab strip's own scroll bar, below the tabs (#21).
-const tabsSb = $('tabs-sb'), tabsThumb = tabsSb.querySelector('.tabs-sb-thumb');
-function paintTabsBar() {
-  const { scrollWidth: sw, clientWidth: cw, scrollLeft: sl } = tabsEl;
-  tabsSb.hidden = sw <= cw + 1;
-  if (tabsSb.hidden) return;
-  const w = Math.max(30, cw * cw / sw);
-  tabsThumb.style.width = w + 'px';
-  tabsThumb.style.left = (sw > cw ? sl / (sw - cw) * (cw - w) : 0) + 'px';
-}
-tabsEl.addEventListener('scroll', paintTabsBar);
-new ResizeObserver(paintTabsBar).observe(tabsEl);
-new MutationObserver(paintTabsBar).observe(tabsEl, { childList: true });
-// A plain mouse wheel over the tabs scrolls them sideways.
-tabsEl.addEventListener('wheel', (e) => {
-  if (tabsEl.scrollWidth <= tabsEl.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-  e.preventDefault();
-  tabsEl.scrollLeft += e.deltaY;
-}, { passive: false });
-tabsSb.addEventListener('pointerdown', (e) => {
-  e.preventDefault();
-  const cw = tabsEl.clientWidth, sw = tabsEl.scrollWidth, w = tabsThumb.offsetWidth;
-  const ratio = (sw - cw) / Math.max(1, cw - w);
-  if (e.target !== tabsThumb) {
-    // A click on the track pages toward it.
-    const r = tabsThumb.getBoundingClientRect();
-    tabsEl.scrollLeft += (e.clientX < r.left ? -1 : 1) * cw * 0.9;
-    return;
+for (const { tabsEl, tabsBar: tabsSb } of panes) {
+  const tabsThumb = tabsSb.querySelector('.tabs-sb-thumb');
+  function paintTabsBar() {
+    const { scrollWidth: sw, clientWidth: cw, scrollLeft: sl } = tabsEl;
+    tabsSb.hidden = sw <= cw + 1;
+    if (tabsSb.hidden) return;
+    const w = Math.max(30, cw * cw / sw);
+    tabsThumb.style.width = w + 'px';
+    tabsThumb.style.left = (sw > cw ? sl / (sw - cw) * (cw - w) : 0) + 'px';
   }
-  const x0 = e.clientX, s0 = tabsEl.scrollLeft;
-  tabsSb.classList.add('drag');
-  tabsSb.setPointerCapture(e.pointerId);
-  const move = (ev) => { tabsEl.scrollLeft = s0 + (ev.clientX - x0) * ratio; };
-  const up = () => { tabsSb.classList.remove('drag'); tabsSb.removeEventListener('pointermove', move); tabsSb.removeEventListener('pointerup', up); tabsSb.removeEventListener('pointercancel', up); };
-  tabsSb.addEventListener('pointermove', move);
-  tabsSb.addEventListener('pointerup', up);
-  tabsSb.addEventListener('pointercancel', up);
-});
+  tabsEl.addEventListener('scroll', paintTabsBar);
+  new ResizeObserver(paintTabsBar).observe(tabsEl);
+  new MutationObserver(paintTabsBar).observe(tabsEl, { childList: true });
+  // A plain mouse wheel over the tabs scrolls them sideways.
+  tabsEl.addEventListener('wheel', (e) => {
+    if (tabsEl.scrollWidth <= tabsEl.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    tabsEl.scrollLeft += e.deltaY;
+  }, { passive: false });
+  tabsSb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const cw = tabsEl.clientWidth, sw = tabsEl.scrollWidth, w = tabsThumb.offsetWidth;
+    const ratio = (sw - cw) / Math.max(1, cw - w);
+    if (e.target !== tabsThumb) {
+      // A click on the track pages toward it.
+      const r = tabsThumb.getBoundingClientRect();
+      tabsEl.scrollLeft += (e.clientX < r.left ? -1 : 1) * cw * 0.9;
+      return;
+    }
+    const x0 = e.clientX, s0 = tabsEl.scrollLeft;
+    tabsSb.classList.add('drag');
+    tabsSb.setPointerCapture(e.pointerId);
+    const move = (ev) => { tabsEl.scrollLeft = s0 + (ev.clientX - x0) * ratio; };
+    const up = () => { tabsSb.classList.remove('drag'); tabsSb.removeEventListener('pointermove', move); tabsSb.removeEventListener('pointerup', up); tabsSb.removeEventListener('pointercancel', up); };
+    tabsSb.addEventListener('pointermove', move);
+    tabsSb.addEventListener('pointerup', up);
+    tabsSb.addEventListener('pointercancel', up);
+  });
 
-tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); });
+  tabsEl.addEventListener('dblclick', (e) => { if (e.target === tabsEl) newTab(); });
+}
 
 function refreshTitle() {
   const t = cur();
@@ -1562,26 +1765,25 @@ function refreshTitle() {
 
 // ---------------------------------------------------------------- canvas board (.canvas)
 
-let canvasView = null;
-/** Shows the board over the editor when the current tab is a canvas in Rendered mode. */
-function syncCanvas() {
-  const t = cur();
-  const want = !!t && L.isCanvas(t.lang) && t.mode === 'rendered';
-  if (want && !canvasView) {
-    canvasView = new CanvasView(host, {
-      getText: () => view.state.doc.toString(),
-      setText: (text) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }),
-      undo: () => undo(view),
-      redo: () => redo(view),
+/** Shows the board over a pane's editor when its tab is a canvas in Rendered mode. */
+function syncCanvas(p) {
+  const t = p.cur;
+  const want = !!p.view && !!t && L.isCanvas(t.lang) && placeIn(t, p)?.mode === 'rendered';
+  if (want && !p.canvas) {
+    p.canvas = new CanvasView(p.hostEl, {
+      getText: () => p.view.state.doc.toString(),
+      setText: (text) => p.view.dispatch({ changes: { from: 0, to: p.view.state.doc.length, insert: text } }),
+      undo: () => undo(p.view),
+      redo: () => redo(p.view),
       vault: () => settings.vault,
-      openPath: (p) => openPaths([p]),
+      openPath: (path) => openPaths([path]),
       flash,
       ask: (title, value) => askName(title, value, 'OK')
     });
   }
-  if (!canvasView) return;
-  if (want && canvasView.tab !== t) { if (canvasView.visible) canvasView.hide(); canvasView.show(t); }
-  else if (!want && canvasView.visible) canvasView.hide();
+  if (!p.canvas) return;
+  if (want && p.canvas.tab !== t) { if (p.canvas.visible) p.canvas.hide(); p.canvas.show(t); }
+  else if (!want && p.canvas.visible) p.canvas.hide();
 }
 
 async function newCanvas(dir = settings.vault) {
@@ -1602,7 +1804,7 @@ const toolbarEl = $('toolbar');
 /** Commands that are on or off, shown on their buttons. */
 const TOGGLES = {
   'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': minimapShown,
-  'view.split': () => !!viewB, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
+  'view.split': isSplit, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
   'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
   'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
 };
@@ -1668,8 +1870,7 @@ function modeButton(b, mode, can = true) {
 const minimapSize = new ResizeObserver(() => placeTools(false));
 function placeTools(watch = true) {
   if (watch) minimapSize.disconnect();
-  for (const v of [view, viewB]) {
-    if (!v) continue;
+  for (const v of views()) {
     const gutter = v.dom.querySelector('.cm-minimap-gutter');
     if (watch && gutter) minimapSize.observe(gutter);
     v.requestMeasure({
@@ -1684,12 +1885,16 @@ function refreshChrome() {
   const t = cur();
   if (!t) return;
   const isMd = L.isMarkdown(t.lang);
-  const hasR = L.hasRendered(t.lang);
   showToolbarFor(toolbarEl, isMd);
-  modeButton($('pane-a-mode'), t.mode, hasR && !(t.readOnly && L.isCanvas(t.lang)));
-  $('pane-a-mode').parentElement.hidden = !hasR;
+  for (const p of panes) {
+    if (p.view && p.cur) {
+      const { lang, readOnly } = p.cur, can = L.hasRendered(lang);
+      modeButton(p.modeEl, placeIn(p.cur, p).mode, can && !(readOnly && L.isCanvas(lang)));
+      p.modeEl.parentElement.hidden = !can;
+    }
+    syncCanvas(p);
+  }
   placeTools();
-  syncCanvas();
   refreshToggles();
   document.querySelector('.side-toggle').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
   $('st-lang').textContent = L.displayName(t.lang);
@@ -1827,7 +2032,7 @@ function refreshCanvasOutline(t) {
     b.title = o.text;
     b.addEventListener('click', () => {
       if (t.mode !== 'rendered') setMode('rendered');
-      canvasView?.focusNode(o.id);
+      pane.canvas?.focusNode(o.id);
     });
     list.appendChild(b);
   }
@@ -1988,6 +2193,31 @@ function reloadNotesSoon() { clearTimeout(notesReload); notesReload = setTimeout
 /** After files in the vault were added, moved or deleted here: the other windows look again too. */
 function vaultChanged(moved = null) { refreshVault(); P.tellWindows('vault', moved); }
 
+// Files picked in the Vault list with Ctrl+click or Shift+click, in the order they were picked.
+let picked = [], pickedFrom = null;
+function setPicked(paths) {
+  picked = paths;
+  for (const b of $('vault-list').querySelectorAll('.ol')) b.classList.toggle('picked', picked.includes(b.dataset.path));
+}
+function pickInVault(e, path) {
+  if (e.shiftKey) {
+    const all = [...$('vault-list').querySelectorAll('.ol:not(.dir)')].map((b) => b.dataset.path);
+    const i = Math.max(0, all.indexOf(pickedFrom)), j = all.indexOf(path);
+    setPicked(all.slice(Math.min(i, j), Math.max(i, j) + 1));
+  } else {
+    pickedFrom = path;
+    setPicked(picked.includes(path) ? picked.filter((p) => p !== path) : [...picked, path]);
+  }
+}
+function pickedMenu() {
+  const paths = [...picked];
+  return [
+    ['Diff View', () => { setPicked([]); diffFiles(...paths); }, '', null, paths.length !== 2],
+    [`Open ${paths.length} Files`, () => { setPicked([]); openPaths(paths); }], '-',
+    ['Clear Selection', () => setPicked([])]
+  ];
+}
+
 async function refreshVault({ notesToo = true } = {}) {
   if (notesToo) reloadNotesSoon();
   const list = $('vault-list');
@@ -2020,17 +2250,23 @@ async function refreshVault({ notesToo = true } = {}) {
       if (it.secure) { b.insertAdjacentHTML('beforeend', SEC.LOCK_ICON); b.classList.add('secure'); }
       if (it.dir) b.title = it.path;
       else attachFileTip(b, it.path);
-      b.addEventListener('click', () => {
+      b.addEventListener('click', (e) => {
+        if (!it.dir && (e.ctrlKey || e.metaKey || e.shiftKey)) { pickInVault(e, it.path); return; }
+        setPicked([]);
+        if (!it.dir) pickedFrom = it.path;
         if (it.dir) { settings.vaultOpen[it.path] = !open; refreshVault({ notesToo: false }); scheduleSettings(); }
         else openPaths([it.path]);
       });
       b.dataset.path = it.path;
       b.dataset.dir = it.dir ? '1' : '';
+      b.classList.toggle('picked', picked.includes(it.path));
       b.addEventListener('mousedown', (e) => startVaultDrag(e, it, b));
       b.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         e.stopPropagation();
         hideTip();
+        if (picked.length > 1 && picked.includes(it.path)) { showPopup(pickedMenu(), pointAt(e)); return; }
+        setPicked([]);
         showPopup(it.dir ? folderMenu(it.path) : vaultFileMenu(it.path), pointAt(e));
       });
       list.appendChild(b);
@@ -2038,6 +2274,8 @@ async function refreshVault({ notesToo = true } = {}) {
     }
   };
   walk(entries, 0);
+  const there = new Set([...list.querySelectorAll('.ol')].map((b) => b.dataset.path));
+  picked = picked.filter((p) => there.has(p)); // not one that was deleted, or is in a folder now closed
   if (!entries.length) list.appendChild(Object.assign(document.createElement('div'), { className: 'side-empty', textContent: 'No files here yet.' }));
 }
 
@@ -2074,6 +2312,8 @@ function vaultFileMenu(path) {
   const dir = P.dirName(path);
   return [
     ['Open', () => openPaths([path])],
+    [isSplit() ? 'Open in Other Pane' : 'Open in Split View', () => openPaths([path], { to: isSplit() ? otherPane(pane) : panes[1] })],
+    ['Diff View', () => {}, 'Ctrl+click two files', null, true],
     ['Save to Original…', () => saveToOriginal(path), '', null, !O.get(path)],
     '-',
     ['Rename…', () => renameVaultPath(path, false)],
@@ -2139,7 +2379,7 @@ async function closeSecureTabs() {
   for (let i = tabs.length - 1; i >= 0; i--) {
     if (!tabs[i]?.secure) continue;
     const before = tabs.length, tab = tabs[i];
-    await closeTab(i);
+    await closeTab(tab);
     if (tabs.length === before && tabs.includes(tab)) return false; // cancelled
   }
   await saveSessionNow();
@@ -2250,7 +2490,7 @@ let vaultDrag = null;
 function startVaultDrag(e, it, row) {
   if (e.button !== 0) return;
   const x0 = e.clientX, y0 = e.clientY;
-  let ghost = null, target = null;
+  let ghost = null, target = null, zone = null;
   const setTarget = (t) => {
     if (target?.el === t?.el) return;
     target?.el.classList.remove('drop-target');
@@ -2268,6 +2508,8 @@ function startVaultDrag(e, it, row) {
     }
     ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 10}px)`;
     const t = vaultDropDirAt(ev.clientX, ev.clientY);
+    zone = it.dir ? null : zoneAt({ x: ev.clientX, y: ev.clientY });
+    showZone(zone);
     setTarget(t && !(it.dir && (P.samePath(t.dir, it.path) || P.inside(t.dir, it.path))) ? t : null);
   };
   const up = () => {
@@ -2275,6 +2517,7 @@ function startVaultDrag(e, it, row) {
     window.removeEventListener('mouseup', up);
     if (!ghost) return;
     ghost.remove();
+    showZone(null);
     row.classList.remove('dragging');
     const t = target;
     setTarget(null);
@@ -2282,6 +2525,7 @@ function startVaultDrag(e, it, row) {
     window.addEventListener('click', (ev) => { ev.stopPropagation(); ev.preventDefault(); }, { capture: true, once: true });
     setTimeout(() => { vaultDrag = null; }, 0);
     if (t) dropIntoFolder(it.path, it.dir, t.dir);
+    else if (zone) openPaths([it.path], { to: zone.p });
   };
   window.addEventListener('mousemove', move);
   window.addEventListener('mouseup', up);
@@ -2337,9 +2581,8 @@ async function saveToOriginal(path) {
   }
   if (!(await P.confirm(msg, 'Save'))) return;
   try {
-    if (text != null) await P.writeText(o.source, text);
-    else await P.writeText(o.source, await SEC.withUnlock(() => P.readText(path)));
-  } catch (e) { P.showError('Could not save to the original location.\n\n' + e); return; }
+    await writeFile(o.source, text ?? await SEC.withUnlock(() => P.readText(path)));
+  } catch (e) { adminFailed('Could not save to the original location.', e); return; }
   flash('Saved to ' + abbreviatePath(o.source, 70));
 }
 
@@ -2401,6 +2644,7 @@ async function loadSettings() {
   if (typeof settings.remoteImages === 'boolean') settings.remoteImages = settings.remoteImages ? 'ask' : 'deny';
   if (!['always', 'ask', 'deny'].includes(settings.remoteImages)) settings.remoteImages = 'ask';
   if (!settings.pictureChoices || typeof settings.pictureChoices !== 'object') settings.pictureChoices = {};
+  delete settings.splitOther; // before 1.6.3: whether split view showed the other mode. Now it always does.
   delete settings.minimapWarn; // a 1.5 preview had a warning for long notes; the minimap no longer needs it
   // Before 1.6 line spacing was a multiple of the 14 px editor text and the side panel's in px; now both are in pt.
   if (typeof settings.lineSpacing === 'number') { settings.lineGap = Math.round((settings.lineSpacing - 1) * 14 * 0.75 * 2) / 2; delete settings.lineSpacing; }
@@ -2440,12 +2684,14 @@ window.addEventListener('focus', () => { lastUsed = Date.now(); });
 
 async function writeSession() {
   if (!settings.vault || restoring || ended) return;
-  if (active >= 0 && tabs[active]) { tabs[active].state = view.state; rememberScroll(); }
+  keepStates();
+  for (const p of panes) if (p.view) rememberScroll(p);
   const vault = settings.vault, id = sessionId; // a change of vault meanwhile is for the next write
   const dir = S.tempDir(vault), at = P.join(dir, S.sessionFile(id));
   const keep = new Set();
   const records = [];
-  for (const t of tabs) {
+  for (const t of [...tabs]) {
+    if (t.admin === 'read') continue; // what only an administrator may read isn't kept anywhere else
     const needsTemp = !t.readOnly && (t.dirty || !t.path);
     let temp = null;
     if (needsTemp) {
@@ -2472,13 +2718,15 @@ async function writeSession() {
     }
     records.push({
       uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary, readOnly: !!t.readOnly,
-      baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp, secure: !!t.secure
+      baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp, secure: !!t.secure,
+      ...(t.side ? { side: 1 } : {}), ...(t.twin ? { twin: { mode: t.twin.mode, scrollTop: t.twin.scrollTop || 0 } } : {})
     });
   }
   // Secure tabs that couldn't be reopened because the folders stayed locked: keep them.
   records.push(...heldRecords);
   // Skip the write (and its fsync) when nothing in the session changed.
-  const data = { v: 2, active, tabs: records, used: lastUsed, ...(closedAt ? { closed: closedAt } : {}) };
+  const shown = isSplit() ? { split: { shown: panes.map((p) => p.cur?.uid), used: pane.n } } : {};
+  const data = { v: 2, active: Math.max(0, records.findIndex((x) => x.uid === cur()?.uid)), tabs: records, ...shown, used: lastUsed, ...(closedAt ? { closed: closedAt } : {}) };
   const json = at + JSON.stringify(data);
   if (json === lastSession) return;
   await S.writeSessionFile(vault, id, data);
@@ -2520,7 +2768,7 @@ async function restoreRecord(r) {
   if (r.binary && r.path) {
     try {
       const o = await P.openFile(r.path);
-      if (o.kind === 'binary') return makeTab({ ...r, text: binaryText(o), binary: true });
+      if (o.kind === 'binary') { const tab = await makeTab({ ...r, text: binaryText(o), binary: true }); if (r.side) tab.side = 1; return tab; }
     } catch { return null; }
   }
   let text = null, disk = null, diskOk = false;
@@ -2533,11 +2781,13 @@ async function restoreRecord(r) {
   if (text == null) text = disk;
   if (text == null) return null;
   const tab = await makeTab({ ...r, text });
+  if (r.side) tab.side = 1;
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
   tab.tempDoc = r.temp ? tab.state.doc : null;
   tab.tempFile = r.temp ? P.join(S.tempDir(settings.vault), r.temp) : null;
   if (tab.tempFile) drafts.add(tab.tempFile);
+  if (r.twin && canTwin(tab)) await addTwin(tab, r.twin.mode, r.twin.scrollTop);
   // An existing file with unsaved edits from last time: offer restore / revert.
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
@@ -2552,7 +2802,7 @@ async function restoreRecord(r) {
 async function reopenHeld() {
   const held = heldRecords;
   heldRecords = [];
-  for (const r of held) { const t = await restoreRecord(r); if (t) { tabs.push(t); } }
+  for (const r of held) { const t = await restoreRecord(r); if (t) { if (!isSplit()) { t.side = 0; t.twin = null; } tabs.push(t); } }
   if (held.length) { renderTabs(); scheduleSession(0); }
 }
 
@@ -2590,7 +2840,19 @@ async function restoreSession(init) {
   const files = init ? [] : await P.startupFiles();
   if (init?.tab) await W.takeTab(init.tab);
   else if (!tabs.length && !files.length) tabs.push(await makeTab({ lang: newFileLang() }));
-  if (tabs.length && !init?.tab) activate(Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
+  if (tabs.length && !init?.tab) {
+    const known = (uid) => tabs.find((t) => t.uid === uid);
+    if (panes.every((p) => tabsIn(p).length)) { // it was split
+      openPaneB();
+      for (const p of panes) { const t = known(data?.split?.shown?.[p.n]); showIn(p, t && placeIn(t, p) ? t : tabsIn(p)[0]); }
+      const p = panes[data?.split?.used] || pane;
+      activate(tabs.indexOf(p.cur), { to: p });
+    } else {
+      for (const t of tabs) { t.side = 0; t.twin = null; }
+      const t = known(data?.tabs[data.active]?.uid);
+      activate(t ? tabs.indexOf(t) : Math.min(Math.max(0, data?.active ?? 0), tabs.length - 1));
+    }
+  }
   if (files.length) await openPaths(files);
   refreshSide();
   // A file opened while ForgePad is running (Explorer, "Open with…") comes here (#38).
@@ -2629,8 +2891,9 @@ P.onWindowAsk('close-secure', async () => {
   if (tabs.some((t) => t.secure && t.dirty)) await P.focusWindow(P.ownLabel);
   return closeSecureTabs();
 });
-P.onWindowAsk('save-session', async () => { await saveSettingsNow(); await saveSessionNow(); return true; });
+P.onWindowAsk('save-session', async () => { if (!(await settleAdminTabs())) return false; await saveSettingsNow(); await saveSessionNow(); return true; });
 P.onWindowAsk('quit', async () => {
+  if (!(await settleAdminTabs())) return false;
   await saveSettingsNow();
   await saveSessionNow();
   setTimeout(() => P.destroyWindow(), 50); // once the answer is on its way
@@ -2641,33 +2904,47 @@ P.onWindowAsk('quit', async () => {
 let quitting = false;
 async function exitAll() {
   quitting = true;
-  try { for (const w of await P.otherWindows()) await P.askWindow(w.label, 'quit'); }
+  try {
+    for (const w of await P.otherWindows()) if (!(await P.askWindow(w.label, 'quit', null, 10 * 60 * 1000))) { quitting = false; return; }
+  }
   catch (e) { quitting = false; throw e; }
   await P.closeWindow();
 }
 
-/** Before this window closes. The last one leaves its session open, to come back at the next start. */
+/** Unsaved text that isn't kept between sessions (files read as administrator) is saved or given up. False when cancelled. */
+async function settleAdminTabs() {
+  for (const t of tabs.filter((x) => x.admin === 'read' && x.dirty)) {
+    P.focusWindow(P.ownLabel);
+    activate(tabs.indexOf(t));
+    const choice = await P.askSaveChanges(t.name);
+    if (choice === 'cancel' || (choice === 'save' && !(await save(t)))) return false;
+    if (choice === 'discard') await removeTab(t);
+  }
+  return true;
+}
+
+/** Before this window closes; false keeps it open. The last one leaves its session open, to come back at the next start. */
 async function beforeClose() {
+  if (!(await settleAdminTabs())) { quitting = false; return false; }
   await saveSettingsNow();
   const others = quitting ? [] : await P.otherWindows();
   if (others.length) {
-    if (!tabs.some((t) => t.path || t.dirty) && !heldRecords.length) { await endSession(); return; }
+    if (!tabs.some((t) => (t.path || t.dirty) && t.admin !== 'read') && !heldRecords.length) { await endSession(); return true; }
     closedAt = Date.now();
     await saveSessionNow();
     await W.trimClosed();
     const n = tabs.filter((t) => t.dirty).length;
     if (n) P.askWindow(others[0].label, 'flash', `The closed window’s ${n === 1 ? 'unsaved file is' : n + ' unsaved files are'} kept: Ctrl+Shift+P › Recently Closed Windows`).catch(() => {});
-    return;
+    return true;
   }
   await saveSessionNow();
   await W.reopenJustClosed();
   await backupOnExit();
   await saveSettingsNow();
+  return true;
 }
 
 // ---------------------------------------------------------------- recovery banner and diff
-
-const bannerEl = $('banner');
 
 // ---------------------------------------------------------------- compare two files, macros
 
@@ -2679,25 +2956,60 @@ async function compareWith() {
   const pick = await new Promise((resolve) => {
     let done = false;
     openPalette([
-      ...others.map((t) => ({ label: t.name, keys: t.path ? P.dirName(t.path) : 'open tab', run: () => { done = true; resolve({ name: t.name, text: masterState(t).doc.toString() }); } })),
+      ...others.map((t) => ({ label: t.name, keys: t.path ? P.dirName(t.path) : 'open tab', run: () => { done = true; resolve(comparable(t)); } })),
       { label: 'Browse for a file…', keys: '', run: async () => {
         done = true;
         const [path] = await P.pickFiles();
         if (!path) return resolve(null);
-        try { resolve({ name: P.baseName(path), text: (await SEC.withUnlock(() => P.readText(path), P.baseName(path) + ' is in a secure folder.')).replace(/\r\n?/g, '\n') }); }
-        catch (e) { P.showError(String(e)); resolve(null); }
+        resolve(await sideOf(path));
       } }
     ], { placeholder: `Compare ${a.name} with…`, onClose: () => { if (!done) resolve(null); } });
   });
   if (!pick) return;
-  await showComparison({ name: a.name, text: masterState(a).doc.toString(), lang: a.lang }, pick);
+  await showComparison(comparable(a), pick);
 }
 
+/** One side of a comparison: an open tab, with its unsaved text. */
+const comparable = (t) => ({ name: t.name, path: t.path, text: masterState(t).doc.toString(), lang: t.lang, secure: !!t.secure, admin: t.admin });
+/** One side of a comparison: a file, as it is in its tab if it's open. Null when it can't be compared. */
+async function sideOf(path) {
+  const name = P.baseName(path), open = tabs.find((t) => samePath(t.path, path));
+  if (open && !open.binary) return comparable(open);
+  const o = open ? { kind: 'binary' } : await readFile(path);
+  if (!o) return null;
+  if (o.kind === 'binary') { await P.showError(`${name} isn’t a text file, so it can’t be compared.`); return null; }
+  return { name, path, text: o.text.replace(/\r\n?/g, '\n'), lang: L.detect(name), secure: !!o.secure, admin: o.admin ? 'read' : null };
+}
+
+/** Shows the differences between two files, in a tab of its own. */
+async function diffFiles(one, two) {
+  if (samePath(one, two)) { P.showInfo('That’s the same file twice. Pick two different ones.'); return; }
+  const a = await sideOf(one), b = a && await sideOf(two);
+  if (!b) return;
+  // Two files with the same name are told apart by their folders.
+  if (a.name === b.name) for (const x of [a, b]) x.name = P.join(P.baseName(P.dirName(x.path)), x.name);
+  await showComparison(a, b);
+}
+
+/** File › Open Diff…: two files at once, or one after the other when they're in different folders. */
+async function openDiff(pick = P.pickFiles) {
+  const files = await pick(undefined, 'Pick two files to compare');
+  if (!files.length) return;
+  if (files.length === 1) files.push(...await pick(undefined, `Pick the file to compare ${P.baseName(files[0])} with`));
+  if (files.length === 1) return;
+  if (files.length > 2) { P.showInfo('Only two files can be compared. Pick two, or pick one and then the other.'); return; }
+  await diffFiles(...files);
+}
+
+
 async function showComparison(a, b) {
-  const t = await newTab({ name: `${a.name} ↔ ${b.name}`, text: a.text, lang: a.lang, dirty: false });
-  t.mode = 'source';
+  const t = await newTab({ name: `${a.name} ↔ ${b.name}`, text: a.text, lang: a.lang, dirty: false, mode: 'source' });
+  // Its draft holds the text of both files: encrypted if one of them is, and none of an administrator's file.
+  t.secure = !!(a.secure || b.secure);
+  if (a.admin === 'read' || b.admin === 'read') t.admin = 'read';
   t.banner = { kind: 'compare2', a, b };
   setDiff(t, b.text);
+  renderTabs();
   renderBanner();
   setTimeout(() => { goToNextChunk(view); view.focus(); }, 50);
 }
@@ -2732,16 +3044,17 @@ async function saveMacro() {
   flash(`Saved “${name}”: it's in the Macro menu`);
 }
 
+/** Shows a tab's differences from `original` in its text; null ends that. */
 function setDiff(tab, original) {
   const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters, ignoreEnd];
   tab.diffOn = original != null;
-  if (tab.diffOn && tab.mode === 'rendered') {
-    tab.mode = 'source';
-    const eff = [diffConf.reconfigure(ext), modeConf.reconfigure(modeExtensions('source'))];
-    if (tab === cur()) view.dispatch({ effects: eff }); else tab.state = tab.state.update({ effects: eff }).state;
-  } else if (tab === cur()) view.dispatch({ effects: diffConf.reconfigure(ext) });
-  else tab.state = tab.state.update({ effects: diffConf.reconfigure(ext) }).state;
-  if (tab === cur()) refreshChrome();
+  if (!tab.diffOn) applyTo(tab, { effects: diffConf.reconfigure([]) });
+  else {
+    const p = panes[tab.side], effects = [diffConf.reconfigure(ext)];
+    if (tab.mode === 'rendered') { tab.mode = 'source'; effects.push(modeConf.reconfigure(modeExtensions('source'))); }
+    if (p.cur === tab) p.view.dispatch({ effects }); else tab.state = tab.state.update({ effects }).state;
+  }
+  refreshChrome();
 }
 
 /** A template's folder and filename lines are checked when the caret moves to another line. */
@@ -2768,10 +3081,12 @@ function editingNote(path, status) {
   return '';
 }
 
-function renderBanner() {
-  const t = cur();
+function renderBanner() { for (const p of panes) if (p.view && p.cur) renderBannerOf(p); }
+
+function renderBannerOf(p) {
+  const { bannerEl, cur: t } = p;
   const b = t?.banner;
-  const status = b || !NU.templateName(t?.path) ? null : NU.templateStatus(t.path, view.state.doc.toString());
+  const status = b || !NU.templateName(t?.path) ? null : NU.templateStatus(t.path, p.view.state.doc.toString());
   const note = b ? '' : editingNote(t?.path, status);
   bannerEl.classList.toggle('bad', !!status?.error);
   bannerEl.hidden = !b && !note;
@@ -2786,7 +3101,7 @@ function renderBanner() {
     const e = document.createElement('button');
     e.className = 'bt' + (primary ? ' primary' : '');
     e.textContent = label;
-    e.onclick = fn;
+    e.onclick = () => { focusPane(p); fn(); };
     return e;
   };
   bannerEl.innerHTML = '<span class="msg"></span>';
@@ -2797,9 +3112,14 @@ function renderBanner() {
     bannerEl.append(
       btn('◀ Previous change', () => { goToPreviousChunk(view); view.focus(); }),
       btn('Next change ▶', () => { goToNextChunk(view); view.focus(); }),
-      btn('Swap sides', () => { const i = tabs.indexOf(t); closeTabQuiet(i); showComparison(b.b, b.a); }),
-      btn('Close comparison', () => closeTabQuiet(tabs.indexOf(t)), true)
+      btn('Swap sides', async () => { await closeTabQuiet(t); showComparison(b.b, b.a); }),
+      btn('Close comparison', () => closeTabQuiet(t), true)
     );
+    return;
+  }
+  if (b.kind === 'admin') {
+    msg.textContent = `${t.name} was opened as administrator. ForgePad keeps no copy of it, so save your changes before you close it.`;
+    bannerEl.append(btn('Dismiss', () => { t.banner = null; renderBanner(); }));
     return;
   }
   if (b.kind === 'readonly') {
@@ -3015,7 +3335,7 @@ async function start() {
 function applySpellLang() {
   const ours = dictionaryFor(settings.spellLang, P.isWindows);
   document.documentElement.lang = ours ? ours.replace('_', '-') : settings.spellLang === 'system' ? navigator.language : 'en';
-  setSpelling(settings.spell, ours, Array.isArray(settings.dictionary) ? settings.dictionary : [], () => [view, viewB]);
+  setSpelling(settings.spell, ours, Array.isArray(settings.dictionary) ? settings.dictionary : [], views);
   P.setSpellLanguages(settings.spell && !ours, []).catch((e) => console.warn('spell languages', e));
 }
 
@@ -3048,11 +3368,12 @@ async function checkForUpdates(silent = false) {
   el.querySelector('[data-a=go]').onclick = async () => {
     el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
     const msg = el.querySelector('.ut-msg');
+    if (!(await settleAdminTabs())) { el.remove(); updateShown = false; return; }
     msg.textContent = 'Downloading the update…';
     await saveSettingsNow();
     await saveSessionNow();
     try {
-      for (const w of await P.otherWindows()) await P.askWindow(w.label, 'save-session');
+      for (const w of await P.otherWindows()) if (!(await P.askWindow(w.label, 'save-session', null, 10 * 60 * 1000))) { el.remove(); updateShown = false; return; }
       await u.install((f) => { if (f != null) msg.textContent = `Downloading the update… ${Math.round(f * 100)}%`; });
     } catch (e) {
       el.remove(); updateShown = false;
@@ -3099,7 +3420,7 @@ onOverwriteChange((on) => {
   $('st-ovr').classList.toggle('on', on);
   refreshToggles();
   appEl.classList.toggle('overwrite', on);
-  for (const v of [view, viewB]) if (v) v.dispatch({}); // redraw block carets and classes
+  for (const v of views()) v.dispatch({}); // redraw block carets and classes
 });
 
 onBlockModeChange((on) => {
@@ -3111,9 +3432,6 @@ onBlockModeChange((on) => {
 
 // ---------------------------------------------------------------- doc helpers
 
-/** The tab's current document, wherever it lives. */
-const masterState = (tab) => (tab === cur() ? view.state : tab.state);
-
 /** Replace a tab's text with a minimal change (keeps the caret where it can). */
 function replaceDoc(tab, text) {
   const old = masterState(tab).doc.toString();
@@ -3123,12 +3441,11 @@ function replaceDoc(tab, text) {
   let b = 0;
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
   const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
-  if (tab === cur()) view.dispatch({ changes, annotations: allowEdit.of(true) });
-  else {
-    const tr = tab.state.update({ changes, annotations: allowEdit.of(true) });
-    tab.state = tr.state;
-    if (viewB && tabB === tab) viewB.dispatch({ changes: tr.changes, annotations: mirrored });
-  }
+  const p = panes[tab.side], spec = { changes, annotations: allowEdit.of(true) };
+  if (p.cur === tab) { p.view.dispatch(spec); return; }
+  const tr = tab.state.update(spec);
+  tab.state = tr.state;
+  mirror(tab, p, tr.changes);
 }
 
 function flash(msg) {
@@ -3142,93 +3459,107 @@ function flash(msg) {
 
 // ---------------------------------------------------------------- split view
 
-const paneB = $('pane-b');
-
-async function stateForB(tab, mode) {
-  const langExt = await safeLoad(tab.lang);
-  return createState({
-    doc: masterState(tab).doc.toString(),
-    lang: [langExt, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')],
-    langId: tab.lang, wrap: settings.wrap, whitespace: settings.whitespace, minimap: settings.minimap && tab.minimap !== 'off', spell: settings.spell, writing: writingOpts(),
-    readOnly: tab.binary || tab.readOnly,
-    mode: L.isMarkdown(tab.lang) ? mode : 'source',
-    extraKeys: formatKeys,
-    extensions: [htmlPaste, imagePaste, wikiExtension(), LK.linkNavExtension()],
-    onUpdate: (u) => {
-      if (!u.docChanged || u.transactions.some((t) => t.annotation(syncAnn))) return;
-      const t = tabB;
-      if (!t) return;
-      if (t === cur()) view.dispatch({ changes: u.changes, annotations: mirrored });
-      else {
-        t.state = t.state.update({ changes: u.changes, annotations: mirrored }).state;
-        refreshDirty(t);
-        scheduleSession();
-      }
-    }
-  });
+function openPaneB() {
+  const b = panes[1];
+  if (b.view) return;
+  openEditor(b);
+  b.el.hidden = false;
+  $('editor-host').classList.add('split');
 }
 
-async function openSplit(tab) {
-  if (!tab) return;
-  if (!viewB) {
-    viewB = new EditorView({ parent: $('pane-b-ed') });
-    viewB.contentDOM.addEventListener('focus', () => setFocusB(true));
-    paneB.hidden = false;
-    $('editor-host').classList.add('split');
-  }
-  // The same file twice is most useful as Source beside Rendered.
-  await showInB(tab, settings.splitOther !== false && tab === cur() ? (tab.mode === 'rendered' ? 'source' : 'rendered') : tab.mode);
-  refreshToggles();
-  viewB.focus();
-}
-
-async function showInB(tab, mode = modeB) {
-  if (!viewB || !tab) return;
-  tabB = tab;
-  modeB = L.isMarkdown(tab.lang) ? mode : 'source';
-  viewB.setState(await stateForB(tab, modeB));
-  renderPaneB();
-}
-
-function closeSplit() {
-  if (!viewB) return;
-  viewB.destroy();
-  viewB = null; tabB = null; focusB = false;
-  paneB.hidden = true;
+/** Takes the second pane away, whatever is in it. */
+function closePaneB() {
+  const b = panes[1];
+  if (!b.view) return;
+  if (b.canvas?.visible) b.canvas.hide();
+  cancelAnimationFrame(b.scrollRestore);
+  b.view.destroy();
+  b.view = b.cur = null;
+  b.el.hidden = true;
   $('editor-host').classList.remove('split');
-  setFocusB(false);
-  refreshToggles();
-  view.focus();
+  [pane] = panes;
+  view = pane.view;
 }
 
-function setFocusB(b) {
-  focusB = b && !!viewB;
-  $('pane-a').classList.toggle('focused', !focusB && !!viewB);
-  paneB.classList.toggle('focused', focusB);
+/** Back to one pane, with the tabs of both. The file being used stays in front, as it looks now. */
+function closeSplit() {
+  if (!isSplit()) return;
+  keepStates();
+  const [a] = panes, from = tabsIn(pane).length ? pane : otherPane(pane), shown = from.cur;
+  takeOver(shown, from);
+  const inA = tabsIn(a), order = [...inA, ...tabs.filter((t) => !inA.includes(t))];
+  for (const t of order) {
+    if (t !== shown) takeOver(t, a);
+    t.twin = null;
+    t.side = 0;
+  }
+  tabs.splice(0, tabs.length, ...order);
+  a.cur = null; // what it showed has been put away
+  closePaneB();
+  activate(tabs.indexOf(shown));
 }
 
-function setModeB(mode) {
-  if (!viewB || !L.isMarkdown(tabB?.lang)) return;
-  modeB = mode;
-  viewB.dispatch({ effects: modeConf.reconfigure(modeExtensions(mode)) });
-  viewB.dispatch({ effects: EditorView.scrollIntoView(viewB.state.selection.main.head, { y: 'center' }) });
-  renderPaneB();
-  viewB.focus();
+/** Can a file be in both panes? A comparison belongs to its bar, which only one can have. */
+const canTwin = (tab) => tab.banner?.kind !== 'compare2';
+
+/** Puts a tab in the other pane too, with its undo history. */
+async function addTwin(tab, mode = tab.mode, scrollTop = 0) {
+  if (tab.twin) return;
+  const state = await stateFor(tab, mode, { from: packState(masterState(tab)) });
+  const now = masterState(tab).doc; // it may have been typed in meanwhile
+  tab.twin = { mode, scrollTop, state: state.doc.eq(now) ? state : state.update({ changes: { from: 0, to: state.doc.length, insert: now }, annotations: mirrored }).state };
 }
 
-function renderPaneB() {
-  if (!viewB) return;
-  $('pane-b-file').textContent = (tabB?.dirty ? '● ' : '') + (tabB?.name || '');
-  $('pane-b-mode').hidden = !L.isMarkdown(tabB?.lang);
-  modeButton($('pane-b-mode'), modeB);
-  placeTools();
+/** Opens a tab in pane `p` as well as in the one it's in. */
+async function openBeside(tab, p) {
+  if (!canTwin(tab)) { moveToPane(tab, otherPane(p), p); return; }
+  // Two boards of one canvas would only be in each other's way.
+  await addTwin(tab, L.isCanvas(tab.lang) ? 'source' : tab.mode, tab.scrollTop);
+  if (!tabs.includes(tab) || !placeIn(tab, p)) return;
+  openPaneB();
+  activate(tabs.indexOf(tab), { to: p });
 }
 
-$('pane-a-mode').addEventListener('click', (e) => { setFocusB(false); setMode(e.currentTarget.dataset.to); });
-$('pane-b-mode').addEventListener('click', (e) => setModeB(e.currentTarget.dataset.to));
-$('pane-b-file').addEventListener('click', (e) => showPopup(tabs.map((t) => [(t.dirty ? '● ' : '') + t.name, () => showInB(t).then(() => viewB?.focus()), '', t === tabB]), e.currentTarget));
+/**
+ * Split view for a tab. The one being shown is then in both panes, a Markdown file as source and
+ * rendered (Preferences › General says which side); any other moves to the second pane.
+ */
+async function openSplit(tab, both = tab === cur()) {
+  if (!tab) return;
+  const from = placeIn(tab, pane) ? pane : otherPane(pane), to = isSplit() ? otherPane(from) : panes[1];
+  if (!both || !canTwin(tab)) {
+    if (tabsIn(from).length > 1) moveToPane(tab, from, to); else flash('Open another file to split the view');
+    return;
+  }
+  await openBeside(tab, to);
+  if (from.cur !== tab || to.cur !== tab || !L.isMarkdown(tab.lang)) return;
+  const right = settings.splitRendered === 'left' ? 'source' : 'rendered';
+  setPaneMode(panes[0], right === 'rendered' ? 'source' : 'rendered');
+  setPaneMode(panes[1], right);
+  refreshChrome();
+  scheduleSession();
+}
+
+/** Moves a tab from one pane to the other, which opens if need be. A pane left without tabs closes. */
+function moveToPane(tab, from, to, place = -1) {
+  if (!placeIn(tab, from) || from === to) return;
+  if (!to.view && tabsIn(from).length < 2) { openSplit(tab, true); return; }
+  keepStates();
+  openPaneB();
+  const i = tabsIn(from).indexOf(tab);
+  if (!tab.twin) {
+    const after = to.cur ? tabsIn(to).indexOf(to.cur) + 1 : 0;
+    tab.side = to.n;
+    orderTab(tab, place >= 0 ? place : after, to);
+  }
+  showIn(to, tab);
+  if (tab.twin) leavePane(tab, from); else if (from.cur === tab) showNext(from, i);
+  activate(tabs.indexOf(tab), { to });
+}
+
+for (const p of panes) p.modeEl.addEventListener('click', (e) => { focusPane(p); setMode(e.currentTarget.dataset.to); });
 new ResizeObserver(() => placeTools()).observe($('editor-host'));
-$('pane-b-close').addEventListener('click', closeSplit);
+$('pane-b-close').addEventListener('click', () => { focusPane(panes[0]); closeSplit(); });
 
 // ---------------------------------------------------------------- images: paste and drop
 
@@ -3341,7 +3672,7 @@ let picturePasteOn = null;
 function syncPicturePaste() {
   const el = document.activeElement;
   const v = el?.closest?.('.cm-editor') ? EditorView.findFromDOM(el.closest('.cm-editor')) : null;
-  const tab = v && (v === view || v === viewB) ? tabOfView(v) : null;
+  const tab = v && paneOf(v) ? tabOfView(v) : null;
   const on = !!tab && L.isMarkdown(tab.lang) && !tab.binary && !v.state.readOnly;
   if (on !== picturePasteOn) { picturePasteOn = on; P.setPicturePaste(on); }
 }
@@ -3355,7 +3686,7 @@ document.addEventListener('focusout', () => setTimeout(syncPicturePaste, 0));
  * keeps "load them", and otherwise this one picture loads.
  */
 async function pasteAsImage(clip) {
-  const v = ev(), tab = etab();
+  const v = ev(), tab = cur();
   if (!v || !tab || !L.isMarkdown(tab.lang) || v.state.readOnly) return;
   if (clip?.kind === 'files') return insertImageFiles(clip.paths);
   if (clip?.kind === 'web') {
@@ -3406,7 +3737,7 @@ async function checkDisk() {
   if (checking || restoring) return;
   checking = true;
   try {
-    const list = tabs.filter((t) => t.path);
+    const list = tabs.filter((t) => t.path && t.admin !== 'read'); // those can't be looked at
     if (!list.length) return;
     const stats = await P.statFiles(list.map((t) => t.path));
     for (let i = 0; i < list.length; i++) {
@@ -3418,7 +3749,7 @@ async function checkDisk() {
           t.banner = { kind: 'deleted' };
           t.saved = null; // there's no saved file to get back to
           if (!t.dirty && !t.readOnly) { t.dirty = true; renderTabs(); refreshTitle(); scheduleSession(); }
-          if (t === cur()) renderBanner();
+          renderBanner();
         }
         continue;
       }
@@ -3441,7 +3772,7 @@ async function checkDisk() {
         replaceDoc(t, disk);
         t.dirty = false;
         t.baseHash = h;
-        renderTabs(); refreshTitle(); renderPaneB();
+        renderTabs(); refreshTitle();
         if (t === cur()) refreshOutline();
         flash(t.readOnly ? `Updated ${t.name}: it was saved in another window` : `Reloaded ${t.name}: it was changed by another program`);
         scheduleSession();
@@ -3449,7 +3780,7 @@ async function checkDisk() {
         t.baseHash = h; // only the blank space at its end changed
       } else {
         t.banner = { kind: 'external', disk };
-        if (t === cur()) renderBanner();
+        renderBanner();
       }
     }
   } finally { checking = false; }
@@ -3491,7 +3822,7 @@ function showPalette() { closePopup(); openPalette(paletteItems()); }
 
 initFindInFiles({
   settings,
-  currentPath: () => etab()?.path,
+  currentPath: () => cur()?.path,
   async openAt(path, line, col, len) {
     await openPaths([path]);
     const t = cur();
@@ -3520,11 +3851,11 @@ function dropFiles(paths, x, y) {
   const over = vaultDropDirAt(x, y);
   if (over && settings.sideTab === 'vault') { copyIntoVault(paths, over.dir); return; }
   const text = document.elementFromPoint(x, y)?.closest('.cm-editor');
-  const v = text && [view, viewB].find((one) => one && one.dom.contains(text)), tab = v && tabOfView(v);
+  const v = text && views().find((one) => one.dom.contains(text)), tab = v && tabOfView(v);
   const link = tab && L.isMarkdown(tab.lang) && !v.state.readOnly ? paths.filter(isImagePath) : [];
   const open = paths.filter((p) => !link.includes(p));
   if (link.length) insertImageFiles(link, v);
-  if (open.length) openPaths(open);
+  if (open.length) openPaths(open, { to: isSplit() ? zoneAt({ x, y })?.p : null });
 }
 
 // Files dropped onto the window.
@@ -3540,4 +3871,4 @@ if (P.isTauri) {
 start().catch((e) => { console.error(e); P.showError('ForgePad could not start.\n\n' + (e?.message || e)); });
 
 // Handy for debugging from devtools.
-window.forgePad = window.forgeNotes = { view, tabs, session: () => sessionId, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, standaloneHtml, exportPdf: cmdPrint, suggestedName: () => suggestedName(cur()) };
+window.forgePad = window.forgeNotes = { get view() { return view; }, tabs, session: () => sessionId, settings, openPaths, save, run, lineTools, ev: () => ev(), pasteAsImage, openDiff, standaloneHtml, exportPdf: cmdPrint, suggestedName: () => suggestedName(cur()) };

@@ -5,6 +5,7 @@ mod backup;
 mod secure;
 mod sync;
 mod tabdrag;
+mod elevated;
 mod multiwindow;
 use base64::Engine;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
@@ -37,6 +38,7 @@ fn read_text(path: String) -> Result<String, String> {
 /// The data is flushed to the disk before the rename, so a power cut can't leave
 /// an empty file in its place. A symlink is followed (the file it points to is
 /// replaced, the link stays), and the replaced file's permissions are kept.
+/// Where the folder takes no new files but the file itself may be changed, it is written directly.
 pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let e = |x: std::io::Error| format!("{}: {x}", path.display());
     let is_link = fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false);
@@ -46,7 +48,14 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     tmp.push(".forgepad-tmp");
     let tmp = PathBuf::from(tmp);
     {
-        let mut f = fs::File::create(&tmp).map_err(e)?;
+        let mut f = match fs::File::create(&tmp) {
+            Err(no) if no.kind() == std::io::ErrorKind::PermissionDenied && old_perms.is_some() => {
+                let mut f = fs::OpenOptions::new().write(true).open(&target).map_err(e)?;
+                f.write_all(data).and_then(|()| f.set_len(data.len() as u64)).and_then(|()| f.sync_all()).map_err(e)?;
+                return Ok(());
+            }
+            made => made.map_err(e)?,
+        };
         f.write_all(data).map_err(e)?;
         f.sync_all().map_err(e)?;
     }
@@ -747,7 +756,7 @@ fn copy_file(from: String, to: String) -> Result<(), String> {
 
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
-enum Opened {
+pub(crate) enum Opened {
     Text { text: String, secure: bool },
     Binary { hex: String, size: u64, shown: u64 },
 }
@@ -793,19 +802,21 @@ fn hex_dump(bytes: &[u8]) -> String {
 /// Opens a file as text, or as a read-only hex view when it is binary.
 #[tauri::command]
 async fn open_file(path: String) -> Result<Opened, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let raw = fs::read(&path).map_err(err(&path))?;
-        let secure = secure::is_encrypted(&raw) || secure::in_secure_folder(Path::new(&path));
-        let bytes = secure::open_bytes(raw)?;
-        if looks_binary(&bytes) {
-            let shown = bytes.len().min(HEX_MAX);
-            Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
-        } else {
-            Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned(), secure })
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || opened(&path, fs::read(&path).map_err(err(&path))?))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What the page gets of a file with these bytes.
+pub(crate) fn opened(path: &str, raw: Vec<u8>) -> Result<Opened, String> {
+    let secure = secure::is_encrypted(&raw) || secure::in_secure_folder(Path::new(path));
+    let bytes = secure::open_bytes(raw)?;
+    if looks_binary(&bytes) {
+        let shown = bytes.len().min(HEX_MAX);
+        Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
+    } else {
+        Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned(), secure })
+    }
 }
 
 /// Whether `path` (which may not exist yet) is really inside `vault`, with links followed: the
@@ -1300,6 +1311,9 @@ pub(crate) fn dress_window(w: &tauri::WebviewWindow) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Some(code) = elevated::helper() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .manage(multiwindow::Windows::default())
         .on_window_event(multiwindow::on_event)
@@ -1365,6 +1379,8 @@ pub fn run() {
             set_picture_paste,
             copy_file,
             open_file,
+            elevated::write_text_as_admin,
+            elevated::open_file_as_admin,
             backup::backup_test,
             sync::backup_run,
             sync::backup_list_remote,
@@ -1395,6 +1411,27 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn writes_a_file_in_a_folder_it_may_not_change() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("forgepad-ro-{}", std::process::id()));
+        let file = dir.join("mine.conf");
+        let mode = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&file, "a longer text").unwrap();
+        mode(&dir, 0o555);
+        if fs::write(dir.join("probe"), "").is_err() {
+            write_atomic(&file, b"short").unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), "short");
+            mode(&file, 0o444);
+            assert!(write_atomic(&file, b"no").unwrap_err().contains("os error 13"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), "short");
+        } // root may write anywhere
+        mode(&dir, 0o755);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn clipboard_html_source() {
         let clip = b"Version:0.9\r\nStartHTML:00000200\r\nEndHTML:00000300\r\nSourceURL:https://en.wikipedia.org/wiki/Main_Page\r\n<html><body>SourceURL:https://evil.example/</body></html>\0";

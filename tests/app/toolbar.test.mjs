@@ -1,5 +1,5 @@
-// The toolbar people arrange, icons in the menus, each pane's own Source / Rendered button, split view
-// in the other mode, and closing brackets.
+// The toolbar people arrange, icons in the menus, each pane's own Source / Rendered button,
+// and closing brackets.
 import { test, until, wait } from './app.mjs';
 
 await test({ files: { 'a.md': '# A\n\ntext\n', 'b.md': '# B\n\nmore\n', 'c.js': 'let x;\n' } }, async (t) => {
@@ -45,20 +45,16 @@ await test({ files: { 'a.md': '# A\n\ntext\n', 'b.md': '# B\n\nmore\n', 'c.js': 
   const clear = () => ev(`return ['a','b'].every((p)=>{const g=document.querySelector('#pane-'+p+' .cm-minimap-gutter'),b=document.querySelector('#pane-'+p+' .pane-tools');return !g||!b.offsetWidth||b.getBoundingClientRect().right<=g.getBoundingClientRect().left})`);
   ok('the button stays clear of the minimap', await clear());
   await run('view.split'); await until(() => ev(`return !!document.querySelector('#pane-b .cm-editor')`), 'split');
-  same('splitting a rendered note shows its source beside it', [await rendered('a'), await rendered('b')], [true, false]);
+  await wait(100); same('splitting a note shows its source, and beside it rendered', [await rendered('a'), await rendered('b')], [false, true]);
   await wait(300); ok('both panes’ buttons are clear of the minimaps', await clear());
-  await keys(['ctrl', '/']); same('Ctrl+/ switches the pane being used', [await rendered('a'), await rendered('b')], [true, true]);
-  await run('view.split'); await run('view.source'); await run('view.split'); await wait(200);
-  same('and a source beside it rendered', [await rendered('a'), await rendered('b')], [false, true]);
-  await ev(`document.getElementById('pane-b-file').click()`); await t.item('b.md'); await until(() => ev(`return document.querySelector('#pane-b .cm-content').textContent.includes('more')`), 'other file'); ok('the pane’s file can be changed', await ev(`return document.getElementById('pane-b-file').textContent==='b.md'`));
+  await keys(['ctrl', '/']); same('Ctrl+/ switches the pane being used', [await rendered('a'), await rendered('b')], [false, false]);
   await run('view.split'); await run('view.rendered');
 
   // Brackets.
   await open('c.js'); await put('|'); await keys('('); same('a bracket is closed', await text(), '()'); await keys(['back']); same('and Backspace takes both', await text(), '');
   await run('settings.prefs'); await until(() => ev(`return !!document.querySelector('[data-k=autoClose]')`), 'preferences');
-  await ev(`for(const k of ['autoClose','splitOther']) document.querySelector('[data-k='+k+']').click(); document.getElementById('pref-done').click()`);
+  await ev(`for(const k of ['autoClose']) document.querySelector('[data-k='+k+']').click(); document.getElementById('pref-done').click()`);
   await put('|'); await keys('("'); same('turned off, only what is typed goes in', await text(), '("');
   await put('(|)'); await keys(['back']); same('and Backspace takes one', await text(), ')');
   await open('a.md'); await put('|'); await keys('['); same('in other tabs too', await text(), '[');
-  await run('view.split'); await wait(200); same('split view in the same mode, when chosen', [await rendered('a'), await rendered('b')], [true, true]);
 });

@@ -89,6 +89,7 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Vault drag and drop */
 .ol.drop-target, #vault-label.drop-target { background: color-mix(in srgb, #3fb950 22%, transparent); outline: 1px dashed #3fb950; outline-offset: -1px; }
 .ol.dragging { opacity: .5; }
+.ol.picked { background: var(--sel); outline: 1px solid var(--ac); outline-offset: -1px; }
 .tab .dot { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--bd); }
 .tab.dirty .dot { background: var(--n); border-color: var(--n); }
 .tab .vlt { width: 13px; height: 13px; flex: none; fill: none; stroke: #3fb950; stroke-width: 2; stroke-linecap: round; }
@@ -122,22 +123,24 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 
 .editor-host { flex: 1; min-height: 0; position: relative; display: flex; }
 .pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-#pane-a > .cm-editor, .pane-ed > .cm-editor { flex: 1; min-height: 0; height: 100%; }
-.pane-ed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pane-ed > .cm-editor { flex: 1; min-height: 0; height: 100%; }
+.pane-ed { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pane-b { border-left: 1px solid var(--bd); }
-.editor-host.split .pane.focused { box-shadow: inset 0 2px 0 var(--ac); }
-/* Source / Rendered, and in split view the file and Close: over the top right corner of each pane, beside
+/* In split view, the tabs of the pane that isn't being used are dimmer. */
+.editor-host.split .pane:not(.focused) .tab.active { box-shadow: inset 0 2px 0 var(--bd); color: var(--mu); }
+/* Where a file being dragged would open. */
+.pane-drop { position: absolute; z-index: 8; pointer-events: none; background: color-mix(in srgb, var(--ac) 14%, transparent); border: 1px dashed color-mix(in srgb, var(--ac) 60%, transparent); }
+/* Source / Rendered: over the top right corner of each pane, beside
    the minimap (--tools-right is set in main.js), so they take no room from the text. */
-.pane { position: relative; }
 .pane-tools { position: absolute; z-index: 6; top: 6px; right: calc(var(--tools-right, 0px) + 8px); display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 7px; background: var(--ch); border: 1px solid var(--bd); opacity: .7; transition: opacity .12s; user-select: none; }
 .pane-tools:hover, .pane-tools:focus-within { opacity: 1; }
 /* Source text starts below them, as the page in Rendered mode does. */
-.pane:has(> .pane-tools:not([hidden])) > .cm-editor:not(.cm-rendered) > .cm-scroller > .cm-content,
-.pane-ed > .cm-editor:not(.cm-rendered) > .cm-scroller > .cm-content { padding-top: 40px; }
+.pane-ed:has(> .pane-tools:not([hidden])) > .cm-editor:not(.cm-rendered) > .cm-scroller > .cm-content { padding-top: 40px; }
+/* Close split view: at the end of the second pane's tab bar, where it stays when the tabs scroll. */
+.pane-b .tabs-wrap { display: flex; background: var(--ch); }
+.pane-b .tabs { flex: 1; min-width: 0; }
+#pane-b-close { flex: none; width: 34px; height: 35px; border-radius: 0; border-left: 1px solid var(--bd); border-bottom: 1px solid var(--bd); }
 .pane-tools .ib { width: 26px; height: 24px; border-radius: 5px; }
-.pane-file { all: unset; box-sizing: border-box; cursor: default; max-width: 180px; padding: 3px 8px; border-radius: 5px; font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pane-file:hover { background: var(--sel); color: var(--tx); }
-.pane-file:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
 
 /* Status bar */
 .status { display: flex; align-items: center; gap: 18px; padding: 0 12px; height: 26px; background: var(--pn); border-top: 1px solid var(--bd); font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; user-select: none; }
@@ -349,7 +352,6 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .modal-actions .hint { margin-right: auto; align-self: center; }
 
 /* canvas board (.canvas) */
-#pane-a { position: relative; }
 .cv { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); outline: none; }
 .cv[hidden] { display: none; }
 /* The extra 8px at the top is always there for the tab strip's scroll bar, so nothing jumps when it appears. */

@@ -9,7 +9,7 @@ await test({ files: { 'a.md': 'First line, long enough to reach the other end of
   await open('a.md');
 
   await menu('File');
-  same('the File menu', await labels(), ['New', 'New Window', '-', 'New…', 'Open…', 'Save', 'Save As…', 'Save to Vault…', 'Save All', '-', 'Export…', 'Print…', '-', 'Recent files', 'Compare…', '-', 'Exit']);
+  same('the File menu', await labels(), ['New', 'New Window', '-', 'New…', 'Open…', 'Open Diff…', 'Save', 'Save As…', 'Save to Vault…', 'Save All', '-', 'Export…', 'Print…', '-', 'Recent files', 'Compare…', '-', 'Exit']);
   same('New…', await sub('New…'), ['Canvas…', 'Note from Template…', 'Daily Note', 'Template…']);
   same('Export…', await sub('Export…'), ['PDF…', 'HTML…', 'DOCX…']);
   same('Compare…', await sub('Compare…'), ['With Saved File', 'With Another File…']);
@@ -44,6 +44,6 @@ await test({ files: { 'a.md': 'First line, long enough to reach the other end of
   await ev(`document.getElementById('pane-b-mode').click()`); await wait(300);
   r = await clear('b'); ok('and in the second pane', below(r), r);
   await run('view.split'); await open('c.js'); await wait(200);
-  const top = await ev(`const p=document.getElementById('pane-a');return p.querySelector('.cm-line').getBoundingClientRect().top-p.getBoundingClientRect().top`);
+  const top = await ev(`const p=document.getElementById('pane-a-ed');return p.querySelector('.cm-line').getBoundingClientRect().top-p.getBoundingClientRect().top`);
   ok('a file without the icon has no space for it', top < 20, top);
 });

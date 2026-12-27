@@ -4,6 +4,35 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Saving system files.** When you may not change a file, such as one in `/etc`, ForgePad offers to save it as
+  administrator: Linux asks for your password, Windows for permission. On Linux, files you may not even read can be
+  opened that way too; no copy of their text is kept in the vault.
+- **Diff View**: pick two files in the Vault list with `Ctrl+click` (or a row of them with `Shift+click`), then
+  right-click them.
+- **File › Open Diff…** compares any two files.
+- **Open in Split View** in the right-click menu of files in the Vault list.
+
+### Changed
+
+- **Split view has tabs in both panes.** Drag a tab to the other pane to move it there, or to the right side of
+  the note to split the view. Files dragged from the Vault list open in the pane you drop them on. Menus,
+  shortcuts, the outline and the status bar are for the pane you're using, and the split comes back at the
+  next start.
+- In split view, dragging a tab onto a pane no longer opens a new window. Drag it out of the window for that.
+- **Markdown in split view** (Preferences › General): the rendered side is on the right or on the left. This replaces
+  “Split view shows the other display mode”.
+
+### Fixed
+
+- Comparisons of Markdown files are shown as source, so the buttons beside a change are no longer cut off.
+- A file you may change in a folder you may not can be saved.
+
+### Security
+
+- A comparison with a file from a secure folder no longer leaves its text unencrypted among the vault's drafts.
+
 ## 1.6.2 (2026-12-26)
 
 ### Added
