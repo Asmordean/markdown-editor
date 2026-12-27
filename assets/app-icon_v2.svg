@@ -1,23 +1,41 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-vc-generated-classes="cls:4" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-vc-generated-classes="cls:8" viewBox="0 0 256 256">
   <defs>
     <style>
-      .cls-1{fill:#ffffff;stroke:#33415f;stroke-width:8;stroke-linejoin:round}
-      .cls-2{fill:#f58b24;stroke:#33415f;stroke-width:8;stroke-miterlimit:10}
-      .cls-3{fill:#7585a8;stroke:#33415f;stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
-      .cls-4{fill:none;stroke:#7c8aa7;stroke-width:14;stroke-linecap:round;stroke-miterlimit:10}
+      .cls-1{fill:#f1f2f9;stroke:#33415f;stroke-width:8;stroke-linejoin:round}
+      .cls-2{fill:#ffffff;stroke:#33415f;stroke-width:8;stroke-linejoin:round}
+      .cls-3{fill:#f58b24;stroke:#33415f;stroke-width:8;stroke-miterlimit:10}
+      .cls-4{fill:#7585a8;stroke:#33415f;stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
+      .cls-5{fill:none;stroke:#7c8aa7;stroke-width:14;stroke-linecap:round;stroke-miterlimit:10}
+      .cls-6{fill:#f58b24}
+      .cls-7{fill:#ffe27d}
+      .cls-8{fill:none;stroke:#b3c1e7;stroke-width:8;stroke-linecap:round;stroke-miterlimit:10}
     </style>
+    <filter id="filter-1" filterUnits="userSpaceOnUse" x="1.402" y="-14.2895" width="222.7372" height="275.6011" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="-2" dy="5" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-2" filterUnits="userSpaceOnUse" x="109.4232" y="-19.7895" width="120.216" height="111.1611" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="6"/><feOffset dx="-3" dy="3" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.5"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-3" filterUnits="userSpaceOnUse" x="51.8687" y="87.7897" width="165.6387" height="165.6387" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="4.5"/><feOffset dx="0" dy="7" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="filter-4" filterUnits="userSpaceOnUse" x="109.7643" y="51.8079" width="157.3338" height="157.3338" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dx="0" dy="7" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
   <title>app-icon_v2</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M199.6392 71.3717 L199.6392 244.6971 C199.6392 245.8649 198.6925 246.8116 197.5246 246.8116 L22.0165 246.8116 C20.8487 246.8116 19.902 245.8649 19.902 244.6971 L19.902 16.3251 C19.902 15.1573 20.8487 14.2105 22.0165 14.2105 L133.4232 14.2105" class="cls-1"/>
-    <path d="M199.6392 71.3717 L135.5378 71.3717 C134.3699 71.3717 133.4232 70.425 133.4232 69.2571 L133.4232 14.2105 Z" class="cls-1"/>
-    <g>
-      <path d="M75.6616 217.6501 L171.7291 121.5826 C172.1196 121.1921 172.7528 121.1921 173.1433 121.5826 L187.7145 136.1538 C188.105 136.5443 188.105 137.1775 187.7145 137.568 L91.647 233.6355 C91.2565 234.026 90.6233 234.026 90.2328 233.6355 L75.6616 219.0643 C75.2711 218.6738 75.2711 218.0406 75.6616 217.6501 Z" class="cls-2"/>
-      <path d="M205.6059 188.1416 L196.6138 179.1497 C196.6138 179.1497 198.3984 170.9494 194.4127 166.9637 C190.4349 162.9859 182.2266 164.7626 182.2266 164.7626 L144.427 126.9635 L134.7643 92.2828 L140.2392 86.8079 L174.9199 96.4706 L212.7191 134.2702 C212.7191 134.2702 210.9423 142.4785 214.9201 146.4563 C218.9058 150.442 227.3702 148.9214 227.3702 148.9214 L236.098 157.6494 Z" class="cls-3"/>
+    <g filter="url(#filter-1)">
+      <path d="M202.6392 64.3717 L202.6392 237.6971 C202.6392 238.8649 201.6925 239.8116 200.5246 239.8116 L25.0165 239.8116 C23.8487 239.8116 22.902 238.8649 22.902 237.6971 L22.902 9.3251 C22.902 8.1573 23.8487 7.2105 25.0165 7.2105 L136.4232 7.2105" class="cls-1"/>
     </g>
-    <line x1="54.1751" y1="85.8039" x2="109.656" y2="85.8039" class="cls-4"/>
-    <line x1="42.6023" y1="121.7514" x2="117.4579" y2="121.7514" class="cls-4"/>
-    <line x1="42.6023" y1="157.6988" x2="83.625" y2="157.6988" class="cls-4"/>
+    <g filter="url(#filter-2)">
+      <path d="M202.6392 64.3717 L138.5378 64.3717 C137.3699 64.3717 136.4232 63.425 136.4232 62.2571 L136.4232 7.2105 Z" class="cls-2"/>
+    </g>
+    <g filter="url(#filter-3)">
+      <path d="M78.6616 210.6501 L174.7291 114.5826 C175.1196 114.1921 175.7528 114.1921 176.1433 114.5826 L190.7145 129.1538 C191.105 129.5443 191.105 130.1775 190.7145 130.568 L94.647 226.6355 C94.2565 227.026 93.6233 227.026 93.2328 226.6355 L78.6616 212.0643 C78.2711 211.6738 78.2711 211.0406 78.6616 210.6501 Z" class="cls-3"/>
+    </g>
+    <g filter="url(#filter-4)">
+      <path d="M208.6059 181.1416 L199.6138 172.1497 C199.6138 172.1497 201.3984 163.9494 197.4127 159.9637 C193.4349 155.9859 185.2266 157.7626 185.2266 157.7626 L147.427 119.9635 L137.7643 85.2828 L143.2392 79.8079 L177.9199 89.4706 L215.7191 127.2702 C215.7191 127.2702 213.9423 135.4785 217.9201 139.4563 C221.9058 143.442 230.3702 141.9214 230.3702 141.9214 L239.098 150.6494 Z" class="cls-4"/>
+    </g>
+    <line x1="57.1751" y1="78.8039" x2="112.656" y2="78.8039" class="cls-5"/>
+    <line x1="45.6023" y1="114.7514" x2="120.4579" y2="114.7514" class="cls-5"/>
+    <line x1="45.6023" y1="150.6988" x2="86.625" y2="150.6988" class="cls-5"/>
+    <path d="M83.7372 211.0183 L157.2336 137.5219 C157.6241 137.1314 158.2573 137.1314 158.6478 137.5219 L167.5067 146.3808 C167.8972 146.7713 167.8972 147.4045 167.5067 147.795 L94.0103 221.2914 C93.6197 221.6819 92.9866 221.6819 92.596 221.2914 L83.7372 212.4326 C83.3467 212.042 83.3467 211.4089 83.7372 211.0183 Z" class="cls-6"/>
+    <path d="M83.7097 210.7328 L157.2061 137.2364 C157.5966 136.8459 158.2298 136.8459 158.6203 137.2364 L162.3426 140.9587 C162.7331 141.3493 162.7331 141.9824 162.3426 142.373 L88.8462 215.8693 C88.4557 216.2599 87.8225 216.2599 87.432 215.8693 L83.7097 212.147 C83.3192 211.7565 83.3192 211.1234 83.7097 210.7328 Z" class="cls-7"/>
+    <polyline points="153.1236,93.4827 171.9195,99.3303 203.1572,130.568" class="cls-8"/>
+    <path d="M207.9612 143.9227 C207.9612 143.9227 213.176 149.2356 215.9533 150.6988 C218.2725 151.9207 222.3491 152.2693 222.3491 152.2693" class="cls-8"/>
   </g>
 </svg>

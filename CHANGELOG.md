@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.6.3 (2026-12-27)
+
 ### Added
 
 - **Saving system files.** When you may not change a file, such as one in `/etc`, ForgePad offers to save it as
@@ -23,6 +25,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 - In split view, dragging a tab onto a pane no longer opens a new window. Drag it out of the window for that.
 - **Markdown in split view** (Preferences › General): the rendered side is on the right or on the left. This replaces
   “Split view shows the other display mode”.
+- The app icon has some depth: shadows, and highlights on the hammer.
 
 ### Fixed
 
