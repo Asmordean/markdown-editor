@@ -103,33 +103,50 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | @mermaid-js/diagram-zenuml | 13.0.0 | MIT |
 | @mermaid-js/mermaid-base | 13.0.0 | MIT |
 | @mermaid-js/shared | 13.0.0 | MIT |
+| @prettier/plugin-php | 0.26.0 | MIT |
+| @prettier/plugin-xml | 3.4.2 | MIT |
 | @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-process | 2.4.0 | MIT OR Apache-2.0 |
 | @tauri-apps/plugin-updater | 2.14.1 | MIT OR Apache-2.0 |
 | @types/node | 26.6.12 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
+| @xml-tools/parser | 1.0.12 | Apache-2.0 |
+| argparse | 2.0.1 | Python-2.0 |
 | argparse | 3.0.4 | PSF-2.0 |
+| chevrotain | 7.1.1 | Apache-2.0 |
 | commander | 15.1.0 | MIT |
+| commander | 2.20.3 | MIT |
 | crelt | 1.0.7 | MIT |
 | dictionary-en | 4.0.0 | (MIT AND BSD) |
 | dictionary-en-ca | 3.0.0 | (MIT AND BSD) |
 | dictionary-en-gb | 3.0.0 | (MIT AND BSD) |
+| discontinuous-range | 1.0.0 | MIT |
 | docx | 9.18.0 | MIT |
 | dompurify | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | entities | 8.1.0 | BSD-2-Clause |
 | fflate | 0.8.4 | MIT |
 | is-buffer | 2.0.5 | MIT |
 | katex | 0.19.1 | MIT |
+| linguist-languages | 9.6.0 | MIT |
 | linkify-it | 6.1.2 | MIT |
 | lucide | 1.96.0 | ISC |
 | markdown-it | 15.1.1 | MIT |
 | markdown-it-footnote | 4.1.0 | MIT |
 | mdurl | 2.1.0 | MIT |
 | mermaid | 13.0.0 | MIT |
+| moo | 0.5.3 | BSD-3-Clause |
 | nanoid | 6.0.2 | MIT |
+| nearley | 2.20.1 | MIT |
 | nspell | 2.1.5 | MIT |
+| php-parser | 3.7.0 | BSD-3-Clause |
+| prettier | 3.10.3 | MIT |
 | punycode.js | 2.3.1 | MIT |
+| railroad-diagrams | 1.0.0 | CC0-1.0 |
+| randexp | 0.4.6 | MIT |
+| regexp-to-ast | 0.5.0 | MIT |
+| ret | 0.1.15 | MIT |
+| sql-formatter | 15.10.1 | MIT |
 | style-mod | 4.1.5 | MIT |
 | uc.micro | 3.0.0 | MIT |
 | undici-types | 8.9.0 | MIT |

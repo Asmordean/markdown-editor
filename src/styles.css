@@ -545,6 +545,10 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 
 /* Spelling: the wavy line, drawn by us or by the webview's own checker. */
 .cm-misspelled { text-decoration: underline wavy #e5484d 1px; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.cm-mistake { text-decoration: underline wavy var(--vc2) 1px; text-decoration-skip-ink: none; text-underline-offset: 2px; }
+.cm-mistake .cm-matchingBracket, .cm-mistake .cm-nonmatchingBracket { outline: none !important; } /* it would cover the line */
+/* Two classes, to win over the editor's own border for tooltips. */
+.cm-editor .cm-tooltip.cm-mistake-tip { max-width: 480px; padding: 5px 9px; font-family: var(--ui); font-size: 12px; line-height: 1.45; border-left: 3px solid var(--vc2); }
 ::spelling-error { text-decoration: underline wavy #e5484d 1px; }
 .dict-words { width: 100%; box-sizing: border-box; padding: 8px 10px; background: var(--bg); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; font: 13px/1.6 var(--mono); resize: vertical; }
 

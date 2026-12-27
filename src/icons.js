@@ -11,7 +11,7 @@ import {
   ListTodo, Lock, LogOut, Merge, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
   RemoveFormatting, Repeat, RotateCcw, RotateCw, Server, Settings, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
   Strikethrough, Subscript, Superscript, Table, TableColumnsSplit, TableRowsSplit, TextCursor, TextQuote,
-  TextSelect, Trash2, Type, Vault, WholeWord, Workflow
+  TextSelect, Trash2, Type, Vault, WandSparkles, WholeWord, Workflow
 } from 'lucide';
 
 const OWN = {
@@ -52,7 +52,7 @@ const LUCIDE = {
   'file.closeWindow': SquareX, 'file.closedWindows': RotateCcw, 'vault.choose': FolderOpen, 'vault.refresh': RotateCw, 'file.exit': LogOut, 'edit.pastePlain': ClipboardType,
   'edit.selectAll': TextSelect, 'note.insertTemplate': FileInput, 'edit.overwrite': Type,
   'edit.columnEditor': Columns3, 'edit.addNext': ListPlus, 'edit.selectAllMatches': ListChecks,
-  'edit.singleCursor': TextCursor, 'edit.addWord': BookA, 'search.inFiles': FolderSearch, 'search.gotoLine': Hash,
+  'edit.singleCursor': TextCursor, 'edit.addWord': BookA, 'edit.beautify': WandSparkles, 'search.inFiles': FolderSearch, 'search.gotoLine': Hash,
   'nav.back': ArrowLeft, 'nav.forward': ArrowRight, 'view.palette': Command, 'view.source': CodeXml,
   'view.rendered': BookOpen, 'view.toggleMode': Eye, 'view.split': Columns2, 'view.sidebar': PanelLeft,
   'view.minimap': PanelRight, 'view.focus': Focus, 'view.typewriter': Keyboard, 'view.zoomReset': Percent,

@@ -19,6 +19,7 @@ import { writingModes } from './focus.js';
 import { colourCodes } from './colourcodes.js';
 import { listKeys } from './lists.js';
 import { spellcheck } from './spell.js';
+import { mistakes } from './mistake.js';
 import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBlockMode } from './column.js';
 import { showMinimap } from './minimap.js';
 import { rowSelection } from './selection.js';
@@ -190,6 +191,7 @@ export function createState(opts) {
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),
       spellConf.of(spellcheck(opts.spell, opts.langId)),
+      mistakes,
       diffConf.of([]),
       readOnlyConf.of(readOnlyExt(opts.readOnly)),
       ...(opts.extensions || []),

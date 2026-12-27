@@ -23,6 +23,8 @@ import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
 import { icon } from './icons.js';
+import { beautify, canBeautify, mistakeIn } from './beautify.js';
+import { clearMistake, showMistake } from './mistake.js';
 import { DEFAULT_TOOLBAR, configureToolbar, drawToolbar, showToolbarFor } from './toolbar.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
@@ -823,6 +825,32 @@ async function cmdExportHtml() {
   catch (e) { P.showError('Could not export.\n\n' + e); }
 }
 
+const BEAUTIFY_MAX = 5e6; // characters; about 4 seconds in which the window can't respond
+
+async function cmdBeautify() {
+  const tab = etab(), v = ev();
+  if (!tab) return;
+  if (tab.readOnly || tab.binary) { flash('This file is read-only'); return; }
+  if (!canBeautify(tab.lang)) { flash(`Beautify doesn’t know ${L.displayName(tab.lang)} files`); return; }
+  const { doc } = v.state;
+  if (doc.length > BEAUTIFY_MAX) { flash('This file is too large to beautify'); return; }
+  flash('Beautifying…');
+  await new Promise((done) => setTimeout(done, 30)); // so that the message is drawn first
+  const text = doc.toString();
+  let changes, error;
+  try { changes = await beautify(text, tab.lang); } catch (e) { error = e; }
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t beautified'); return; }
+  if (error) {
+    const m = mistakeIn(error, text);
+    if (!m) throw error;
+    showMistake(v, m);
+    flash(`Not beautified: there’s a mistake on line ${v.state.doc.lineAt(v.state.selection.main.head).number}`);
+    return;
+  }
+  v.dispatch({ changes, effects: clearMistake(), ...(changes.length && { userEvent: 'input.beautify', scrollIntoView: true }) });
+  flash(changes.length ? 'Beautified' : 'Nothing to beautify');
+}
+
 // ---------------------------------------------------------------- commands
 
 const commands = {
@@ -934,6 +962,7 @@ const commands = {
   'fmt.list': toggleList,
   'fmt.task': () => linePrefix((t) => (/^\s*- \[[ xX]\]\s/.test(t) ? t.replace(/^(\s*)- \[[ xX]\]\s/, '$1') : t.replace(/^(\s*)(?:[-*+]\s+)?/, '$1- [ ] '))),
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
+  'edit.beautify': cmdBeautify,
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
@@ -961,7 +990,7 @@ const shortcuts = {
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
   'C-Tab': 'view.nextTab', 'C-S-Tab': 'view.prevTab', 'C-PageDown': 'view.nextTab', 'C-PageUp': 'view.prevTab',
   'C-/': 'view.toggleMode', 'C-S-l': 'view.sidebar', 'C-=': 'view.zoomIn', 'C-+': 'view.zoomIn', 'C-S-+': 'view.zoomIn',
-  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
+  'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'A-S-f': 'edit.beautify', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
   'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
 window.addEventListener('keydown', (e) => {
@@ -1035,7 +1064,8 @@ const menus = {
           c('deleteRow', 'Delete row'), c('deleteCol', 'Delete column'), '-',
           c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
-      } }]];
+      } }], '-',
+      ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(etab()?.lang) || etab().readOnly]];
   },
   Language: () => languageItems(),
   Macro: () => {
@@ -1231,7 +1261,7 @@ function showShortcuts() {
   const rows = [
     ['Ctrl+N / Ctrl+O / Ctrl+S', 'New, open, save'], ['Ctrl+W', 'Close tab'], ['Ctrl+Shift+N / Ctrl+Shift+W', 'New window, close window'], ['Ctrl+Tab', 'Next tab'], ['Ctrl+Shift+O', 'Open a note by name'], ['Ctrl+Shift+P', 'Command palette'],
     ['Ctrl+/', 'Toggle Source / Rendered'], ['Ctrl+Shift+L', 'Toggle side panel'], ['Ctrl+F / Ctrl+H', 'Find / Replace'],
-    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Ctrl+click', 'Add a caret'], ['Ctrl+mouse wheel', 'Zoom'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
+    ['Ctrl+B / Ctrl+I / Ctrl+K', 'Bold, italic, link'], ['Ctrl+Shift+X', 'Strikethrough'], ['Ctrl+Shift+B', 'Block selection mode'], ['Insert', 'Overwrite mode'], ['Alt+drag / Alt+Shift+arrows', 'Column select'], ['Drag inside a block', 'Move it (Ctrl copies it)'], ['Ctrl+Alt+D / Ctrl+Alt+A', 'Add next / all occurrences'], ['Alt+C', 'Column Editor'], ['Shift+Alt+F', 'Beautify the file'], ['Ctrl+click', 'Add a caret'], ['Ctrl+mouse wheel', 'Zoom'], ['Ctrl+P', 'Print'], ['Ctrl+Shift+E', 'Export PDF'], ['Alt+Z', 'Word wrap'], ['Alt+T', 'Table toolbar and handles (in a cell)'], ['Shift+Enter', 'New line in a table cell'], ['Ctrl+Shift+V', 'Paste as plain text']
   ];
   showPopup(rows.map(([k, d]) => [d, () => {}, k]), $('menus'));
 }

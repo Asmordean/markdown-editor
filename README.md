@@ -155,6 +155,10 @@ editors I use into a single application without going too far overboard.
 - **Line tools** (Edit › Line operations, Convert case): sort, reverse, remove duplicate
   or empty lines, trim, tabs/spaces, join (`Ctrl+J`), duplicate (`Ctrl+D`), upper/lower
   case (`Ctrl+Shift+U` / `Ctrl+U`), title and sentence case.
+- **Beautify** (Format › Beautify, `Shift+Alt+F`): lays the whole file out again, for JavaScript, TypeScript,
+  JSON, HTML, CSS, SCSS, Less, Vue, XML, YAML, PHP, SQL and Markdown. It keeps the file's own indentation
+  (tabs, 2 or 4 spaces) and works offline. A file with a mistake in it stays as it was: the caret goes to
+  the mistake, which gets an orange underline and a note of what's wrong.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
@@ -385,6 +389,8 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/prefs.js` | Preferences and first-run dialogs |
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |
 | `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
+| `src/beautify.js` | Beautify: which formatter each language uses, and changing only what differs |
+| `src/mistake.js` | The orange underline where a file has a mistake that stopped Beautify |
 | `src/sametext.js` | When two texts count as the same: unsaved changes and comparisons |
 | `src/brackets.js` | Closing brackets and quotes automatically |
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |
