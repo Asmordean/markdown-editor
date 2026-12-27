@@ -437,7 +437,7 @@ Windows add the language under Settings › Time & language › Language & regio
 
 ## License
 
-The anvil in the app icon is Asmordean's own forge logo; the "FP" lettering was added for ForgePad.
+The app icon, a page and a hammer, is Asmordean's own drawing.
 
 MIT, see [LICENSE](LICENSE). Third-party packages and their licenses are listed in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (regenerate with

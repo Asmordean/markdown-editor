@@ -4,6 +4,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Changed
+
+- On Windows, the app icon is sharper at its two smallest sizes.
+
 ## 1.6.2 (2026-12-26)
 
 ### Added
