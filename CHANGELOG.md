@@ -11,11 +11,18 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   **Inline** in the bar above goes back to one text with the changes in it, and your choice is remembered.
 - **The status bar shows a file's encoding.** Click it to save the file in another one: UTF-8, UTF-8 with a BOM,
   UTF-16 or Windows-1252.
+- **Search and replace line breaks, tabs and other control characters**, like Notepad++'s Extended mode. Turn on
+  *extended* in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` button in Find in Files, and use `\n` or `\r\n`
+  for a line break, `\t` for a tab, `\\` for a backslash, and `\x41` or `\u0041` for any character. `\n` and `\r\n`
+  find every line break, whatever the file uses, and the file keeps its own.
+- Regular expressions know `\R` (any line break) and `\r\n`, and a replacement in Find in Files can have `\n` and `\t`.
 
 ### Changed
 
 - When two files are compared, the first one is now the original: its lines are marked − and the second one's +.
   Before, it was the other way round.
+- Without *extended*, the search panel looks for exactly what you type. It used to turn `\n`, `\t` and `\\` into
+  other characters without saying so, so a path such as `C:\new` wasn't found.
 
 ### Fixed
 
@@ -24,6 +31,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   the file keeps its encoding when it's saved. If you add a character that the encoding doesn't have, ForgePad
   offers to save the file as UTF-8.
 - UTF-16 text files open as text instead of in the hex view, and Find in Files searches them.
+- Regular expressions in Find in Files can match across lines. The list left those matches out, though Replace all
+  changed them.
 
 ## 1.6.3 (2026-12-28)
 

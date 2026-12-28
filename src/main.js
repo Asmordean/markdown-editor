@@ -36,6 +36,7 @@ import { chooseVaultFirstRun, openPreferences, modal } from './prefs.js';
 import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock, openColumnEditor, isBlockMode, setBlockMode, onBlockModeChange, isOverwrite, setOverwrite, onOverwriteChange } from './column.js';
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
+import { initSearch } from './search.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
@@ -69,7 +70,7 @@ const settings = {
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   autoClose: true, splitRendered: 'right', toolbar: null,
   diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
-  templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
+  templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [], searchExtended: false,
   recent: []
 };
 let configDir = '';
@@ -3872,6 +3873,7 @@ function showPalette() { closePopup(); openPalette(paletteItems()); }
 
 // ---------------------------------------------------------------- find in files hookup
 
+initSearch({ settings, setSetting });
 initFindInFiles({
   settings,
   currentPath: () => cur()?.path,
