@@ -38,6 +38,6 @@ await test({ files: { 'plain.txt': 'plain\n' }, settings: { defaultMode: 'source
   put('closed.txt', latin('needle \xe9\r\n')); put('closed16.txt', utf16('é needle\n')); await run('search.inFiles');
   await ev(`const s=(id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}))};s('ff-q','needle');s('ff-r','pin');document.getElementById('ff-q').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
   await until(() => ev(`return /2 files/.test(document.getElementById('ff-status').textContent)`), 'found in both'); await ev(`document.getElementById('ff-replace').click()`); await box(); await press('Replace all');
-  await until(() => hex(disk('closed.txt')) === hex(latin('pin \xe9\r\n')), 'replaced').catch(() => {});
+  await until(() => hex(disk('closed.txt')) === hex(latin('pin \xe9\r\n')) && hex(disk('closed16.txt')) === hex(utf16('é pin\n')), 'replaced').catch(() => {});
   same('Replace all keeps the encodings', [hex(disk('closed.txt')), hex(disk('closed16.txt'))], [hex(latin('pin \xe9\r\n')), hex(utf16('é pin\n'))]);
 });

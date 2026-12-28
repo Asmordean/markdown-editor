@@ -20,6 +20,7 @@ changes here. "The maintainer" is Asmordean; "the person you work for" is whoeve
 3. Add an entry to `CHANGELOG.md` under **Unreleased**, without being asked. Write what users
    will notice, under Added / Changed / Fixed / Security, with the issue or PR number if there is
    one. Update or remove the entry if the change is reworked or dropped.
+   If it changes how something unusual works, change its page in `src/help.md` (Help › ForgePad Help) too.
 4. Rebuild the dev binary and run `npm run test:app` and `cargo test --lib` (in `src-tauri/`). Add a
    test for new behaviour. Then the person you work for tries it on their desktop.
 5. Commit and push only when the person you work for says so. Use `Closes #N` in the commit for
@@ -106,6 +107,3 @@ Planned work that isn't started. Don't begin an item until the maintainer says s
 - **Custom icons in themes.** A theme's JSON could bring its own SVG icons for the commands in
   `src/icons.js`. Themes get shared, so the SVG has to be made safe first.
 - **Linters people can install** for file types such as YAML and JSON. Low priority.
-- **A more comprehensive help section.** On hold until the basic features settle, so the help
-  doesn't have to be rewritten as they change. Today there is only the Help panel in some dialogs, a
-  list of shortcuts, and the README. Cover paste formatting, Tab in lists and the table toolbar too.
