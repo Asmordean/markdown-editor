@@ -310,7 +310,7 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | ff | 0.14.0 | MIT/Apache-2.0 |
 | fiat-crypto | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause |
 | fiat-crypto | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |
-| field-offset | 0.3.6 | MIT OR Apache-2.0 |
+| field-offset | 0.3.8 | MIT OR Apache-2.0 |
 | filetime | 0.2.30 | MIT/Apache-2.0 |
 | find-crate | 0.6.3 | Apache-2.0 OR MIT |
 | find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
@@ -821,9 +821,9 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | xattr | 1.7.0 | MIT OR Apache-2.0 |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
-| zbus | 5.19.0 | MIT |
+| zbus | 5.19.1 | MIT |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 |
-| zbus_macros | 5.19.0 | MIT |
+| zbus_macros | 5.19.1 | MIT |
 | zbus_names | 4.3.5 | MIT |
 | zcheapstr | 1.4.0 | MIT |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
