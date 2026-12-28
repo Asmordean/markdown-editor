@@ -395,6 +395,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src-tauri/src/elevated.rs` | Reading and saving files as administrator (polkit, UAC) |
 | `src-tauri/src/tabdrag.rs` | The picture of a tab dragged out of its window (Linux) |
 | `src/prefs.js` | Preferences and first-run dialogs |
+| `src/help.md`, `src/help.js` | The text of Help › ForgePad Help, and its window and search |
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |
 | `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
 | `src/beautify.js` | Beautify: which formatter each language uses, and changing only what differs |

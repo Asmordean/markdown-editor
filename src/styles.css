@@ -573,3 +573,30 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .colour-sliders input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -3px; border-radius: 50%; background: #fff; border: 1px solid #777; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .colour-sliders input:focus-visible { outline: 2px solid #1b6ac9; outline-offset: 1px; border-radius: 4px; }
 .mi > svg.swatch rect { stroke: color-mix(in srgb, var(--tx) 30%, transparent); }
+
+/* Help (help.js). It isn't modal: clicks beside it reach the app. */
+.modal-wrap.modeless { background: none; pointer-events: none; }
+.modal-wrap.modeless .modal { pointer-events: auto; }
+.modal.hp-modal { width: 860px; height: min(620px, 100%); }
+.hp-modal .dlg-body { display: flex; padding: 0; overflow: hidden; }
+.hp-side { width: 260px; }
+.hp-side .pf-cat { flex-direction: column; align-items: stretch; gap: 3px; padding: 5px 10px; font-size: 13px; }
+.hp-group { padding: 12px 10px 4px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); }
+.hp-group:first-child { padding-top: 2px; }
+.hp-snip { font-size: 12px; font-weight: 400; line-height: 1.4; color: var(--mu); overflow-wrap: anywhere; }
+.hp-page { flex: 1; min-width: 0; overflow: auto; padding: 18px 26px 26px; outline: none; line-height: 1.6; user-select: text; }
+.hp-page:focus-visible { box-shadow: inset 0 0 0 2px var(--ac); }
+.modal .hp-title { margin: 0 0 12px; font-size: 19px; text-transform: none; letter-spacing: 0; color: var(--tx); }
+.hp-page p, .hp-page ul, .hp-page ol, .hp-page table, .hp-page pre, .hp-page blockquote { margin: 0 0 12px; }
+.hp-page ul, .hp-page ol { padding-left: 22px; }
+.hp-page li { margin: 4px 0; }
+.hp-page a { color: var(--ac); }
+.hp-page code { font-variant-ligatures: none; } /* == and ~~ as they're typed */
+.hp-page table { border-collapse: collapse; }
+.hp-page th, .hp-page td { padding: 5px 18px 5px 0; border-bottom: 1px solid var(--bd); text-align: left; vertical-align: top; }
+.hp-page th { color: var(--mu); font-weight: 600; }
+.hp-page pre { padding: 10px 14px; background: var(--ch); border-radius: 6px; overflow: auto; }
+.modal .hp-page pre code { padding: 0; background: none; }
+.hp-page blockquote { padding: 8px 14px; border-left: 3px solid var(--ac); background: var(--ch); }
+.hp-page blockquote p { margin: 0; }
+.hp-modal mark { background: color-mix(in srgb, var(--n) 35%, transparent); color: inherit; border-radius: 2px; }

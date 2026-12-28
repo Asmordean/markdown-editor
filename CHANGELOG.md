@@ -4,6 +4,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **ForgePad Help** (Help menu, `F1`): what's special about ForgePad and how to use it, with a search. It works
+  offline, and you can keep working in your note while it's open.
+
 ## 1.6.3 (2026-12-28)
 
 ### Added
