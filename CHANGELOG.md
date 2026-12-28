@@ -4,12 +4,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
-### Security
-
-- Linux: another program on your computer could cut ForgePad off from D-Bus, which it uses to read saved passphrases
-  and to open files in the window that's already open (RUSTSEC-2026-0724, fixed by updating `zbus`).
-
-## 1.6.3 (2026-12-27)
+## 1.6.3 (2026-12-28)
 
 ### Added
 
@@ -39,6 +34,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Security
 
+- Linux: another program on your computer could cut ForgePad off from D-Bus, which it uses to read saved passphrases
+  and to open files in the window that's already open (RUSTSEC-2026-0724, fixed by updating `zbus`).
 - A comparison with a file from a secure folder no longer leaves its text unencrypted among the vault's drafts.
 
 ## 1.6.2 (2026-12-26)
