@@ -54,7 +54,7 @@ export function minimap(on, patient = false) {
 const selectionClass = EditorView.editorAttributes.of((view) =>
   view.state.selection.ranges.some((r) => !r.empty) || blockHasWidth(view.state) ? { class: 'cm-hasSelection' } : null);
 
-const chrome = EditorView.theme({
+export const chrome = EditorView.theme({
   '&': { height: '100%', color: 'var(--tx)', backgroundColor: 'var(--bg)', fontSize: 'var(--ed-size)' },
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: 'var(--ed-lh, 1.6)' },
   '.cm-content': { caretColor: 'var(--ac)', padding: '10px 0' },

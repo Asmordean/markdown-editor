@@ -45,8 +45,8 @@ editors I use into a single application without going too far overboard.
 - **Notes vault.** On first launch you pick a vault folder. Unsaved and untitled tabs
   are kept in `<vault>/.temp`, so closing the app never loses anything (hot exit).
 - **Recovery with a diff.** If you edited an existing file and closed without saving,
-  the next launch reopens it with a banner: *Show changes* (a git-style diff with
-  accept/undo buttons per change), *Keep my changes*, or *Revert to saved file*.
+  the next launch reopens it with a banner: *Show changes* (your text beside the saved
+  file, or in one text, with a button to undo each change), *Keep my changes*, or *Revert to saved file*.
   File › Compare › With Saved File does the same any time. Blank space and empty lines at the end of a
   file don't count as a change, here or for the mark in a tab's corner that shows unsaved changes.
 - **Version history** (Preferences): every save also writes
@@ -165,7 +165,7 @@ editors I use into a single application without going too far overboard.
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
-  word wrap (`Alt+Z`), show whitespace, CRLF/LF preserved on save, drag-and-drop
+  word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
 ## Notes: links, tags, templates and daily notes
@@ -260,8 +260,8 @@ editors I use into a single application without going too far overboard.
   then Play back (`Ctrl+Shift+Space`) or *Run a macro multiple times…* (a count, or until the
   end of the file). Save a recorded macro by name; saved ones appear in the Macro menu.
 - **Compare two files** (File › Compare › With Another File…): pick an open tab or a file on
-  disk. The comparison opens in its own tab with − (faded) and + (bold) markers, line numbers
-  for both files, and Previous / Next change buttons. File › Open Diff… takes any two files, and so does Diff View
+  disk. The comparison opens in its own tab, with the files side by side or, with **Inline**, in one text. It has
+  − (faded) and + (bold) markers, line numbers for both files, and Previous / Next change buttons. File › Open Diff… takes any two files, and so does Diff View
   in the Vault list: `Ctrl+click` two files, then right-click.
 - **System files**: when only an administrator may change a file, ForgePad offers to save it that way. Linux asks for
   your password (this needs polkit's `pkexec`), Windows for permission (UAC). On Linux, files only an administrator
@@ -396,6 +396,8 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/main.js` | Tabs, split view, files, menus, toolbar, shortcuts, outline, vault, hot exit, recovery |
 | `src/storage.js` | Temp notes, each window's session file, and version history in the vault |
 | `src/windows.js`, `src-tauri/src/multiwindow.rs` | Several windows: moving tabs, closed windows, which window has which file |
+| `src/sidebyside.js`, `src/diffgutter.js` | Comparisons, side by side and inline |
+| `src-tauri/src/encoding.rs` | Files that aren't UTF-8 |
 | `src-tauri/src/elevated.rs` | Reading and saving files as administrator (polkit, UAC) |
 | `src-tauri/src/tabdrag.rs` | The picture of a tab dragged out of its window (Linux) |
 | `src/prefs.js` | Preferences and first-run dialogs |
