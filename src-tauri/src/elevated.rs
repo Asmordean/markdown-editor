@@ -4,6 +4,7 @@
 //! something small as administrator, and the system asks the person: on Linux polkit (`pkexec`) runs
 //! `tee` or `cat` with the file's name, on Windows UAC runs ForgePad's own `helper`, which writes the
 //! file and ends. The page asks first too (writeFile and readFile in src/main.js).
+use crate::encoding::{encode, Encoding};
 use crate::{opened, secure, Opened};
 use std::path::Path;
 
@@ -12,9 +13,10 @@ use std::path::Path;
 const CANCELLED: &str = "ADMIN_CANCELLED";
 
 #[tauri::command]
-pub async fn write_text_as_admin(path: String, contents: String, secure: Option<bool>) -> Result<(), String> {
+pub async fn write_text_as_admin(path: String, contents: String, secure: Option<bool>, encoding: Option<Encoding>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let data = secure::for_disk(Path::new(&path), contents.as_bytes(), secure.unwrap_or(false))?;
+        let bytes = encode(&contents, encoding.unwrap_or_default())?;
+        let data = secure::for_disk(Path::new(&path), &bytes, secure.unwrap_or(false))?;
         system::write(&real(&path)?, &data)
     })
     .await

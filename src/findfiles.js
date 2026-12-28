@@ -130,10 +130,10 @@ async function replaceAll() {
     const inTab = app.replaceInTab(path, fn);
     if (inTab != null) { if (inTab) changed++; continue; }
     try {
-      const text = await P.readText(path);
+      const { text, encoding } = await P.readFileText(path);
       const crlf = text.includes('\r\n');
       const out = fn(text.replace(/\r\n/g, '\n'));
-      if (out !== text.replace(/\r\n/g, '\n')) { await P.writeText(path, crlf ? out.replace(/\n/g, '\r\n') : out); changed++; }
+      if (out !== text.replace(/\r\n/g, '\n')) { await P.writeText(path, crlf ? out.replace(/\n/g, '\r\n') : out, false, encoding); changed++; }
     } catch (e) { failed.push(P.baseName(path)); }
   }
   $('ff-status').textContent = `Replaced in ${changed} file${changed === 1 ? '' : 's'}.` + (failed.length ? ' Failed: ' + failed.join(', ') : '');

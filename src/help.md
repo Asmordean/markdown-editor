@@ -16,7 +16,7 @@ Close ForgePad whenever you like. Unsaved and untitled tabs are kept in the vaul
 
 If you closed with unsaved edits to an existing file, it reopens with a bar offering:
 
-- **Show changes**: a diff, where you can accept or undo each change
+- **Show changes**: a [comparison](#compare-files), where you can undo each change
 - **Keep my changes**
 - **Revert to saved file**
 
@@ -140,13 +140,15 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 ## Compare files
 
-<!-- also: diff, difference, merge, git, changes, side by side -->
+<!-- also: diff, inline, difference, merge, git, changes, side by side -->
 
-- **With the saved version:** File › Compare › With Saved File shows your unsaved changes. Buttons accept or undo each one.
+- **With the saved version:** File › Compare › With Saved File shows your unsaved changes.
 - **With another file:** File › Compare › With Another File picks an open tab or a file on disk.
 - **Any two files:** File › Open Diff. In the Vault list, `Ctrl+click` two files, then right-click › **Diff View**.
 
-Removed text is marked − and faded, added text + and bold.
+The two texts are shown side by side, with the original on the left. Between two files, the first one is the original. **Inline** in the bar above shows one text with the changes in it, and your choice is remembered.
+
+Lines only in the original are marked − and faded, the other text's + and bold. The arrow at a change puts the original's text back. In the inline view, each change has buttons to keep or undo it.
 
 ## Colour codes
 
@@ -456,9 +458,11 @@ Help › About ForgePad shows the folder these files are in.
 
 ## New files and languages
 
-<!-- also: syntax highlighting, extension, default type, txt, markdown, highlighting, crlf, line endings -->
+<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting, crlf, line endings -->
 
 New files are Markdown unless you choose another type in Preferences › General. The file extension sets the highlighting. The Language menu, or the language's name in the status bar, overrides it for a tab.
+
+A file keeps its encoding when it's saved. To change it, click the encoding in the status bar: UTF-8, UTF-8 with a BOM, UTF-16 or Windows-1252. If you type a character that the encoding doesn't have, ForgePad offers to save the file as UTF-8.
 
 # Reference
 

@@ -10,8 +10,8 @@ await test({ files: { 'a.md': 'Some text\n' } }, async (t) => {
   const search = async (q) => { await ev(`const s=${at}.querySelector('.pf-search');s.value=arguments[0];s.dispatchEvent(new Event('input'))`, q); return listed(); };
   await t.open('a.md');
 
-  t.menu('Help');
-  await t.item('ForgePad Help');
+  // The menu closes if the window is still settling after the start: open it until the item is there.
+  await until(async () => { await t.menu('Help'); await t.item('ForgePad Help'); return true; }, 'Help menu');
   await until(() => ev(`return document.activeElement?.matches('.hp-modal .pf-search')`), 'help open with the search focused');
   same('starts at the first page', await title(), 'Unsaved work');
 
@@ -25,7 +25,7 @@ await test({ files: { 'a.md': 'Some text\n' } }, async (t) => {
 
   // What someone might type, and the page that should come first.
   for (const [q, page] of [['encrypt', 'Secure folders'], ['hot exit', 'Unsaved work'], ['how do I sort lines', 'Line tools'], ['multiple cursors', 'Several carets'],
-    ['sync', 'Remote Vault'], ['column mode', 'Block selection'], ['backlinks', 'Links between notes'], ['MERMAID', 'Diagrams'], ['{{cursor}}', 'Templates'], ['ctrl+alt+d', 'Several carets'], ['f1', 'Keyboard shortcuts']]) {
+    ['sync', 'Remote Vault'], ['side by side diff', 'Compare files'], ['encoding', 'New files and languages'], ['column mode', 'Block selection'], ['backlinks', 'Links between notes'], ['MERMAID', 'Diagrams'], ['{{cursor}}', 'Templates'], ['ctrl+alt+d', 'Several carets'], ['f1', 'Keyboard shortcuts']]) {
     same(`“${q}” finds ${page}`, (await search(q))[0], page);
   }
   same('shows the best result', await title(), 'Keyboard shortcuts');

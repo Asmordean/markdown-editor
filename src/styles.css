@@ -145,7 +145,8 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 /* Status bar */
 .status { display: flex; align-items: center; gap: 18px; padding: 0 12px; height: 26px; background: var(--pn); border-top: 1px solid var(--bd); font-size: 12px; color: var(--mu); white-space: nowrap; overflow: hidden; user-select: none; }
 .st-lang { all: unset; cursor: default; color: var(--ac); font-weight: 600; padding: 2px 6px; margin-left: -6px; border-radius: 4px; }
-.st-lang:hover { background: var(--sel); }
+.st-enc { all: unset; cursor: default; padding: 2px 4px; margin: 0 -4px; border-radius: 4px; }
+.st-lang:hover, .st-enc:hover { background: var(--sel); }
 
 /* Submenus */
 .mi .arrow { color: var(--mu); }
@@ -176,6 +177,20 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 
 .cm-diffStack > div { line-height: var(--ed-lh, 1.6); }
 .cm-chunkButtons button { font: 12px var(--ui); border-radius: 4px; border: 1px solid var(--bd); background: var(--ch); color: var(--tx); padding: 1px 8px; margin-right: 4px; }
+
+/* Comparisons side by side (src/sidebyside.js) */
+.pane-ed.side-by-side { flex-direction: row; }
+.pane-ed.side-by-side > .cm-editor { flex: 1 1 0; min-width: 0; }
+.pane-ed.side-by-side > .cm-editor > .cm-scroller > .cm-content { padding-bottom: calc(10px + var(--diff-pad, 0px)); }
+.pane-ed.side-by-side > .cm-original > .cm-scroller { scrollbar-width: none; }
+.cm-sideRight .cm-deletedChunk { display: none; }
+.cm-removedLine { background: color-mix(in srgb, var(--v) 12%, transparent); }
+.cm-removedLine > * { opacity: .75; }
+.cm-sideSpacer { background: color-mix(in srgb, var(--mu) 9%, transparent); }
+.cm-sideName { height: 26px; line-height: 26px; padding: 0 12px; font: 600 12px/26px var(--ui); color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-undo { position: relative; flex: none; width: 26px; overflow: hidden; background: var(--ch); border: solid var(--bd); border-width: 0 1px; }
+.side-undo button { all: unset; position: absolute; left: 2px; width: 22px; height: 20px; text-align: center; border-radius: 4px; color: var(--ac); font: 15px/20px var(--ui); cursor: pointer; }
+.side-undo button:hover, .side-undo button:focus-visible { background: var(--sel); }
 
 /* Dialogs */
 .modal-wrap { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 24px; }

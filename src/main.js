@@ -9,8 +9,9 @@ import { Annotation } from '@codemirror/state';
 import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { unifiedMergeView } from '@codemirror/merge';
+import { getOriginalDoc, unifiedMergeView } from '@codemirror/merge';
 import { diffGutters } from './diffgutter.js';
+import { sideBySide } from './sidebyside.js';
 import * as SEC from './secure.js';
 import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
@@ -67,7 +68,7 @@ const settings = {
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   autoClose: true, splitRendered: 'right', toolbar: null,
-  focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
+  diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [],
   recent: []
 };
@@ -160,10 +161,10 @@ function binaryText(o) {
   return note + o.hex;
 }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
-    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), langLocked,
+    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), encoding, savedEncoding, langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
     banner: readOnly ? { kind: 'readonly' } : null, binary, readOnly
   };
@@ -359,7 +360,7 @@ const textOf = (str) => Text.of(str.split('\n'));
 function refreshDirty(tab) {
   if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
-  const dirty = !tab.saved || !sameText(tab.saved, doc);
+  const dirty = !tab.saved || tab.encoding !== tab.savedEncoding || !sameText(tab.saved, doc);
   if (dirty === tab.dirty) return;
   tab.dirty = dirty;
   if (!dirty && tab.path) {
@@ -449,7 +450,7 @@ async function openPaths(paths, { to = null } = {}) {
     if (!opened) continue;
     const tab = opened.kind === 'binary'
       ? await makeTab({ path, text: binaryText(opened), lang: 'hex', binary: true })
-      : await makeTab({ path, text: opened.text, readOnly: !!other });
+      : await makeTab({ path, text: opened.text, encoding: opened.encoding, readOnly: !!other });
     tab.secure = !!opened.secure;
     if (opened.admin) { tab.admin = 'read'; tab.banner ||= { kind: 'admin' }; }
     P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
@@ -471,14 +472,14 @@ async function readFile(path) {
 }
 
 /** Writes a file. If only an administrator may, that's offered, or done without asking when `admin`. True when it took that. */
-async function writeFile(path, text, secure = false, admin = false) {
+async function writeFile(path, text, secure = false, admin = false, encoding = 'UTF-8') {
   if (!admin) {
-    try { await SEC.withUnlock(() => P.writeText(path, text, secure), `${P.baseName(path)} is in a secure folder.`); return false; }
+    try { await SEC.withUnlock(() => P.writeText(path, text, secure, encoding), `${P.baseName(path)} is in a secure folder.`); return false; }
     catch (e) { if (!P.canWriteAsAdmin || !P.isDenied(e)) throw e; }
     const how = P.isWindows ? 'Windows will ask you to allow it.' : 'You’ll be asked for your password.';
     if (!(await P.confirm(`You don’t have permission to change ${P.baseName(path)}.\n\n${path}\n\nSave it as administrator? ${how}`, 'Continue'))) throw P.ADMIN_CANCELLED;
   }
-  await SEC.withUnlock(() => P.writeTextAsAdmin(path, text, secure));
+  await SEC.withUnlock(() => P.writeTextAsAdmin(path, text, secure, encoding));
   return true;
 }
 
@@ -559,8 +560,20 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!ok) return false;
   }
   let asAdmin;
-  try { asAdmin = await writeFile(path, text, keepEncrypted, !!tab.admin && path === cameFrom); }
-  catch (e) { await adminFailed('Could not save.', e); return false; }
+  let { encoding } = tab;
+  const write = () => writeFile(path, text, keepEncrypted, !!tab.admin && path === cameFrom, encoding);
+  try {
+    asAdmin = await write().catch(async (e) => {
+      const lacks = P.cantEncode(e);
+      if (!lacks) throw e;
+      if (!(await P.confirm(`${tab.name} is saved as ${encoding}, which doesn’t have the character “${lacks}”.\n\nSave the file as UTF-8 instead? That has every character.`, 'Use UTF-8'))) return null;
+      encoding = 'UTF-8';
+      return write();
+    });
+  } catch (e) { await adminFailed('Could not save.', e); return false; }
+  if (asAdmin === null) return false;
+  if (encoding !== tab.encoding) { tab.encoding = encoding; flash(`${P.baseName(path)} is now ${encoding}`); }
+  tab.savedEncoding = encoding;
   // Its next saves go straight to the password.
   tab.admin = asAdmin ? (path === cameFrom && tab.admin) || 'write' : null;
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
@@ -569,7 +582,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
-  tab.dirty = !sameText(doc, masterState(tab).doc); // typed while it was being written
+  tab.dirty = tab.encoding !== tab.savedEncoding || !sameText(doc, masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -883,6 +896,10 @@ function settingChanged(k) {
   if (k === 'focusMode' || k === 'typewriterMode') {
     for (const t of tabs) applyTo(t, { effects: writingConf.reconfigure(writingModes(writingOpts())) });
   }
+  if (k === 'diffSideBySide') {
+    for (const t of tabs) if (t.diffOn) setDiff(t, getOriginalDoc(masterState(t)).toString());
+    renderBanner();
+  }
   if (k === 'spell') for (const v2 of views()) if (tabOfView(v2)) v2.dispatch({ effects: spellConf.reconfigure(spellcheck(v, tabOfView(v2).lang)) });
   if (k === 'spell' || k === 'spellLang' || k === 'dictionary') applySpellLang();
   if (k === 'toolbar') renderToolbar();
@@ -1143,6 +1160,7 @@ const commands = {
   'edit.beautify': cmdBeautify,
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.open': async () => (await import('./help.js')).openHelp(),
+  'file.encoding': showEncodingMenu,
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
   'help.about': () => P.showInfo('ForgePad ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
@@ -1280,7 +1298,8 @@ const menus = {
 /** Commands without a menu item: keys, a tab's right-click menu, the toolbar and the command palette have them. */
 const NOT_IN_MENUS = [
   ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''],
-  ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], ['Recently Closed Windows…', 'file.closedWindows', '']
+  ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], ['Recently Closed Windows…', 'file.closedWindows', ''],
+  ['Encoding…', 'file.encoding', '']
 ];
 
 function languageItems() {
@@ -1433,6 +1452,20 @@ function addRecent(path) {
   if (!path || (settings.vault && P.inside(path, S.tempDir(settings.vault)))) return;
   settings.recent = [path, ...settings.recent.filter((p) => !samePath(p, path))].slice(0, Math.max(0, settings.recentLimit | 0));
   scheduleSettings();
+}
+
+/** The encodings to save the file in, over the status bar. The text stays as it is. */
+function showEncodingMenu() {
+  const t = cur();
+  if (!t || t.binary || t.readOnly) { flash('The encoding can’t be changed here'); return; }
+  showPopup([['Save this file as', () => {}, '', null, true], ...P.ENCODINGS.map((e) => [e, () => setEncoding(t, e), '', t.encoding === e])], $('st-enc'), { above: true });
+}
+function setEncoding(tab, encoding) {
+  if (tab.encoding === encoding) return;
+  tab.encoding = encoding;
+  refreshDirty(tab);
+  refreshChrome();
+  scheduleSession();
 }
 
 function showLanguageMenu(anchor) { showPopup(languageItems(), anchor, { above: true }); }
@@ -1900,6 +1933,7 @@ function refreshChrome() {
   refreshToggles();
   document.querySelector('.side-toggle').title = (settings.side ? 'Collapse' : 'Open') + ' the side panel (Ctrl+Shift+L)';
   $('st-lang').textContent = L.displayName(t.lang);
+  $('st-enc').textContent = t.binary ? 'Binary' : t.encoding;
   $('st-eol').textContent = t.eol;
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
@@ -2583,7 +2617,8 @@ async function saveToOriginal(path) {
   }
   if (!(await P.confirm(msg, 'Save'))) return;
   try {
-    await writeFile(o.source, text ?? await SEC.withUnlock(() => P.readText(path)));
+    const from = tab ? { text, encoding: tab.encoding } : await SEC.withUnlock(() => P.readFileText(path));
+    await writeFile(o.source, from.text, false, false, from.encoding);
   } catch (e) { adminFailed('Could not save to the original location.', e); return; }
   flash('Saved to ' + abbreviatePath(o.source, 70));
 }
@@ -2719,7 +2754,7 @@ async function writeSession() {
       t.tempFile = null;
     }
     records.push({
-      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, binary: !!t.binary, readOnly: !!t.readOnly,
+      uid: t.uid, path: t.path, name: t.name, lang: t.lang, langLocked: t.langLocked, mode: t.mode, dirty: t.dirty, eol: t.eol, encoding: t.encoding, binary: !!t.binary, readOnly: !!t.readOnly,
       baseHash: t.baseHash, selection: t.state.selection.main.head, scrollTop: t.scrollTop || 0, temp, secure: !!t.secure,
       ...(t.side ? { side: 1 } : {}), ...(t.twin ? { twin: { mode: t.twin.mode, scrollTop: t.twin.scrollTop || 0 } } : {})
     });
@@ -2773,16 +2808,16 @@ async function restoreRecord(r) {
       if (o.kind === 'binary') { const tab = await makeTab({ ...r, text: binaryText(o), binary: true }); if (r.side) tab.side = 1; return tab; }
     } catch { return null; }
   }
-  let text = null, disk = null, diskOk = false;
+  let text = null, disk = null, diskOk = false, savedEncoding;
   if (r.path) {
-    try { disk = (await P.readText(r.path)).replace(/\r\n?/g, '\n'); diskOk = true; } catch { /* moved or deleted */ }
+    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; diskOk = true; } catch { /* moved or deleted */ }
   }
   if (r.temp) {
     try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
   }
   if (text == null) text = disk;
   if (text == null) return null;
-  const tab = await makeTab({ ...r, text });
+  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding });
   if (r.side) tab.side = 1;
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
@@ -2794,7 +2829,7 @@ async function restoreRecord(r) {
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
-    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = false;
+    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = tab.encoding !== tab.savedEncoding;
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
   }
   return tab;
@@ -2980,7 +3015,7 @@ async function sideOf(path) {
   const o = open ? { kind: 'binary' } : await readFile(path);
   if (!o) return null;
   if (o.kind === 'binary') { await P.showError(`${name} isn’t a text file, so it can’t be compared.`); return null; }
-  return { name, path, text: o.text.replace(/\r\n?/g, '\n'), lang: L.detect(name), secure: !!o.secure, admin: o.admin ? 'read' : null };
+  return { name, path, text: o.text.replace(/\r\n?/g, '\n'), encoding: o.encoding, lang: L.detect(name), secure: !!o.secure, admin: o.admin ? 'read' : null };
 }
 
 /** Shows the differences between two files, in a tab of its own. */
@@ -3004,13 +3039,14 @@ async function openDiff(pick = P.pickFiles) {
 }
 
 
+/** The first file is the original, so it's on the left and its lines are marked −. */
 async function showComparison(a, b) {
-  const t = await newTab({ name: `${a.name} ↔ ${b.name}`, text: a.text, lang: a.lang, dirty: false, mode: 'source' });
+  const t = await newTab({ name: `${a.name} ↔ ${b.name}`, text: b.text, lang: b.lang, dirty: false, mode: 'source' });
   // Its draft holds the text of both files: encrypted if one of them is, and none of an administrator's file.
   t.secure = !!(a.secure || b.secure);
   if (a.admin === 'read' || b.admin === 'read') t.admin = 'read';
   t.banner = { kind: 'compare2', a, b };
-  setDiff(t, b.text);
+  setDiff(t, a.text);
   renderTabs();
   renderBanner();
   setTimeout(() => { goToNextChunk(view); view.focus(); }, 50);
@@ -3046,9 +3082,12 @@ async function saveMacro() {
   flash(`Saved “${name}”: it's in the Macro menu`);
 }
 
+/** What the two sides of a tab's comparison are called. */
+const diffNames = (tab) => (tab.banner?.kind === 'compare2' ? [tab.banner.a.name, tab.banner.b.name] : [`${tab.name} (saved file)`, `${tab.name} (your text)`]);
+
 /** Shows a tab's differences from `original` in its text; null ends that. */
 function setDiff(tab, original) {
-  const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), diffGutters, ignoreEnd];
+  const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), ...(settings.diffSideBySide ? sideBySide(...diffNames(tab)) : [diffGutters]), ignoreEnd];
   tab.diffOn = original != null;
   if (!tab.diffOn) applyTo(tab, { effects: diffConf.reconfigure([]) });
   else {
@@ -3106,14 +3145,17 @@ function renderBannerOf(p) {
     e.onclick = () => { focusPane(p); fn(); };
     return e;
   };
+  // How comparisons are shown is remembered, for all of them.
+  const layout = btn(settings.diffSideBySide ? 'Inline' : 'Side by side', () => { setSetting('diffSideBySide', !settings.diffSideBySide); view.focus(); });
   bannerEl.innerHTML = '<span class="msg"></span>';
   const msg = bannerEl.firstChild;
   if (b.kind === 'compare2') {
     const same = sameText(textOf(b.a.text), textOf(b.b.text));
-    msg.textContent = same ? `${b.a.name} and ${b.b.name} are the same${b.a.text === b.b.text ? '.' : ', except for blank space at the end.'}` : `Comparing ${b.a.name} with ${b.b.name}. Lines marked + (bold) are only in ${b.a.name}; lines marked − (faded) are only in ${b.b.name}.`;
+    msg.textContent = same ? `${b.a.name} and ${b.b.name} are the same${b.a.text === b.b.text ? '.' : ', except for blank space at the end.'}` : `Comparing ${b.a.name} with ${b.b.name}. Lines marked − (faded) are only in ${b.a.name}; lines marked + (bold) are only in ${b.b.name}.`;
     bannerEl.append(
       btn('◀ Previous change', () => { goToPreviousChunk(view); view.focus(); }),
       btn('Next change ▶', () => { goToNextChunk(view); view.focus(); }),
+      layout,
       btn('Swap sides', async () => { await closeTabQuiet(t); showComparison(b.b, b.a); }),
       btn('Close comparison', () => closeTabQuiet(t), true)
     );
@@ -3140,9 +3182,10 @@ function renderBannerOf(p) {
     ? `${t.name} has unsaved changes from your last session.` + (b.changedOnDisk ? ' The file on disk has also changed since then.' : '')
     : b.kind === 'external' ? `${t.name} was changed by another program, and you have unsaved changes here.`
     : `Comparing your unsaved changes to ${t.name} with the saved file.`;
-  msg.textContent = what + (t.diffOn ? ' Lines marked − (faded) are the saved file, lines marked + (bold) are yours. Use the buttons on each change to keep or undo it.' : '');
+  msg.textContent = what + (t.diffOn ? ' Lines marked − (faded) are the saved file, lines marked + (bold) are yours. ' + (settings.diffSideBySide ? 'The arrow at a change puts the saved text back.' : 'Use the buttons on each change to keep or undo it.') : '');
   bannerEl.append(
     btn(t.diffOn ? 'Hide changes' : 'Show changes', () => { setDiff(t, t.diffOn ? null : b.disk); renderBanner(); }),
+    ...(t.diffOn ? [layout] : []),
     btn(b.kind === 'compare' ? 'Done' : 'Keep my changes', () => { setDiff(t, null); t.banner = null; renderBanner(); view.focus(); }, true),
     btn(b.kind === 'external' ? 'Reload from disk' : 'Revert to saved file', () => revertToSaved(t))
   );
@@ -3155,6 +3198,7 @@ async function revertToSaved(t) {
   setDiff(t, null);
   t.banner = null;
   t.saved = textOf(disk);
+  t.encoding = t.savedEncoding;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -3195,7 +3239,7 @@ async function openVersion(t, v) {
   let text;
   try { text = await P.gzRead(v.path); } catch (e) { P.showError('Could not read that version.\n\n' + e); return; }
   const m = /^(.*?)(\.[^.]+)?$/.exec(t.name);
-  await newTab({ name: `${m[1]} (${v.when.replace(/:/g, '-')})${m[2] || ''}`, text, lang: t.lang, dirty: true });
+  await newTab({ name: `${m[1]} (${v.when.replace(/:/g, '-')})${m[2] || ''}`, text, lang: t.lang, encoding: t.encoding, dirty: true });
 }
 
 // ---------------------------------------------------------------- preferences, themes, Markdown style
@@ -3764,7 +3808,15 @@ async function checkDisk() {
         continue;
       }
       let disk;
-      try { disk = (await P.readText(t.path)).replace(/\r\n?/g, '\n'); } catch { continue; }
+      try {
+        const f = await P.readFileText(t.path);
+        disk = f.text.replace(/\r\n?/g, '\n');
+        if (f.encoding !== t.savedEncoding) {
+          if (t.encoding === t.savedEncoding) t.encoding = f.encoding;
+          t.savedEncoding = f.encoding;
+          if (t === cur()) refreshChrome();
+        }
+      } catch { continue; }
       const h = S.hash(disk);
       const wasDirty = t.dirty, before = t.saved;
       if (wasDirty) { t.saved = textOf(disk); refreshDirty(t); if (!t.dirty) scheduleSession(); }
