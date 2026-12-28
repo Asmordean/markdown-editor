@@ -4,6 +4,12 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Tables and CSV.** Format › Table converts the Markdown table at the caret to CSV in a new tab, and CSV to a
+  Markdown table: selected lines in a note are replaced by the table, and a `.csv` file gives one in a new tab.
+  Commas, semicolons and tabs are recognized.
+
 ## 1.6.3 (2026-12-28)
 
 ### Added

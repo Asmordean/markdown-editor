@@ -40,6 +40,7 @@ import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayR
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
+import { csvLines, putTable, readCsv, rowsToTable, tableToCsv } from './csv.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
@@ -1028,6 +1029,44 @@ async function cmdBeautify() {
   flash(changes.length ? 'Beautified' : 'Nothing to beautify');
 }
 
+// ---------------------------------------------------------------- tables and CSV
+
+/** A new tab with what was made from `from`: its draft is as private as that file. */
+async function openMade(from, ext, text) {
+  const tab = await makeTab({ name: from.name.replace(/\.[^.]+$/, '') + ext, text, dirty: true, lang: L.detect('x' + ext), mode: text.length > 2e5 ? 'source' : undefined }); // a huge table is slow to draw
+  tab.secure = !!from.secure;
+  if (from.admin === 'read') tab.admin = 'read';
+  addTab(tab);
+}
+
+/** The table at the caret as CSV, in a new tab: the note keeps its table. */
+async function cmdTableToCsv() {
+  const csv = tableToCsv(ev().state);
+  if (csv === null) { flash('Put the caret in a Markdown table first'); return; }
+  await openMade(cur(), '.csv', csv);
+}
+
+const CSV_MAX = 5e6; // characters
+
+/** CSV in a Markdown note becomes a table where it is; a CSV file (or the selected part) one in a new tab. */
+async function cmdCsvToTable() {
+  const tab = cur(), v = ev(), { state } = v;
+  if (!tab || tab.binary) return;
+  const note = L.isMarkdown(tab.lang), { main } = state.selection;
+  if (note && inTable(state)) { flash('This is a Markdown table already'); return; }
+  const lines = note || !main.empty ? csvLines(state) : { text: state.doc.toString(), start: 0 };
+  if (lines.text.length > CSV_MAX) { flash('This is too large for a Markdown table'); return; }
+  let rows;
+  try { rows = readCsv(lines.text); }
+  catch (e) { if (e.at === undefined) throw e; flash(`Not converted: the quote on line ${state.doc.lineAt(lines.start + e.at).number} is never closed`); return; }
+  // Without a selection, ordinary text around the caret isn't taken for a table of one column.
+  if (!rows.length || (note && main.empty && rows[0].length < 2)) { flash('Select the CSV text to convert first'); return; }
+  const table = rowsToTable(rows);
+  if (!note || tab.readOnly) { await openMade(tab, '.md', table + '\n'); return; }
+  v.dispatch(putTable(state, lines, table));
+  v.focus();
+}
+
 // ---------------------------------------------------------------- commands
 
 const commands = {
@@ -1096,6 +1135,8 @@ const commands = {
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
   ...Object.fromEntries(['insert', 'format', 'rowAbove', 'rowBelow', 'colLeft', 'colRight', 'deleteRow', 'deleteCol'].map((k) => ['table.' + k, () => { tableCommands[k](ev()); ev().focus(); }])),
   ...Object.fromEntries([['alignLeft', 'l'], ['alignCentre', 'c'], ['alignRight', 'r']].map(([k, to]) => ['table.' + k, () => { tableCommands.align(ev(), to); ev().focus(); }])),
+  'table.toCsv': cmdTableToCsv,
+  'csv.toTable': cmdCsvToTable,
   'note.today': () => NU.openDaily(),
   'note.prevDay': () => NU.openDailyBeside(-1),
   'note.nextDay': () => NU.openDailyBeside(1),
@@ -1240,7 +1281,9 @@ const menus = {
         return [c('insert', 'Insert table', '', false), '-', c('format', 'Tidy table (line up columns)', 'Tab'),
           c('rowAbove', 'Add row above'), c('rowBelow', 'Add row below', 'Enter at row end'), c('colLeft', 'Add column left'), c('colRight', 'Add column right'), '-',
           c('deleteRow', 'Delete row'), c('deleteCol', 'Delete column'), '-',
-          c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'),
+          c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'), '-',
+          ['Convert table to CSV', 'table.toCsv', '', null, !cur() || !inTable(ev().state)],
+          ['Convert CSV to table', 'csv.toTable', '', null, !cur() || cur().binary || L.isCanvas(cur().lang)],
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
