@@ -6,8 +6,10 @@ mod secure;
 mod sync;
 mod tabdrag;
 mod elevated;
+mod encoding;
 mod multiwindow;
 use base64::Engine;
+use encoding::Encoding;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression, GzBuilder};
 use std::fs;
 use std::io::{Read, Write};
@@ -30,8 +32,21 @@ pub(crate) fn ensure_parent(path: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn read_text(path: String) -> Result<String, String> {
+    Ok(read_file_text(path)?.text)
+}
+
+#[derive(serde::Serialize)]
+struct FileText {
+    text: String,
+    encoding: Encoding,
+}
+
+/// A file's text and the encoding to write it back in.
+#[tauri::command]
+fn read_file_text(path: String) -> Result<FileText, String> {
     let bytes = secure::open_bytes(fs::read(&path).map_err(err(&path))?)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let (text, encoding) = encoding::decode(&bytes);
+    Ok(FileText { text, encoding })
 }
 
 /// Writes atomically (temp file + rename) so a crash never leaves half a file.
@@ -75,9 +90,10 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 
 /// Files in a secure folder (or with `secure` set, for their temp copies) are encrypted.
 #[tauri::command]
-fn write_text(path: String, contents: String, secure: Option<bool>) -> Result<(), String> {
+fn write_text(path: String, contents: String, secure: Option<bool>, encoding: Option<Encoding>) -> Result<(), String> {
+    let bytes = encoding::encode(&contents, encoding.unwrap_or_default())?;
     ensure_parent(&path)?;
-    let data = secure::for_disk(Path::new(&path), contents.as_bytes(), secure.unwrap_or(false))?;
+    let data = secure::for_disk(Path::new(&path), &bytes, secure.unwrap_or(false))?;
     write_atomic(Path::new(&path), &data)
 }
 
@@ -625,7 +641,7 @@ fn notes_since(root: &Path, known: &std::collections::HashMap<String, String>) -
         let Ok(raw) = fs::read(&p) else { continue };
         let secure = secure::is_encrypted(&raw);
         let Ok(bytes) = secure::open_bytes(raw) else { continue };
-        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let text = encoding::decode(&bytes).0;
         out.push(NoteText { path, text: Some(text), modified, stamp: (!secure).then_some(stamp) });
     }
     out
@@ -680,11 +696,15 @@ async fn search_files(
                 continue;
             }
             let Ok(bytes) = fs::read(&p) else { continue };
-            if bytes.iter().take(8000).any(|&b| b == 0) {
+            let has_nul = bytes.iter().take(8000).any(|&b| b == 0);
+            if has_nul && !encoding::utf16_mark(&bytes) {
+                continue;
+            }
+            let (text, enc) = encoding::decode(&bytes);
+            if has_nul && !enc.is_utf16() {
                 continue;
             }
             res.scanned += 1;
-            let text = String::from_utf8_lossy(&bytes);
             let mut hits = Vec::new();
             for (i, line) in text.lines().enumerate() {
                 for m in re.find_iter(line) {
@@ -757,7 +777,7 @@ fn copy_file(from: String, to: String) -> Result<(), String> {
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub(crate) enum Opened {
-    Text { text: String, secure: bool },
+    Text { text: String, secure: bool, encoding: Encoding },
     Binary { hex: String, size: u64, shown: u64 },
 }
 
@@ -811,12 +831,15 @@ async fn open_file(path: String) -> Result<Opened, String> {
 pub(crate) fn opened(path: &str, raw: Vec<u8>) -> Result<Opened, String> {
     let secure = secure::is_encrypted(&raw) || secure::in_secure_folder(Path::new(path));
     let bytes = secure::open_bytes(raw)?;
-    if looks_binary(&bytes) {
-        let shown = bytes.len().min(HEX_MAX);
-        Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
-    } else {
-        Ok(Opened::Text { text: String::from_utf8_lossy(&bytes).into_owned(), secure })
+    let binary = looks_binary(&bytes); // UTF-16 text does too
+    if !binary || encoding::utf16_mark(&bytes) {
+        let (text, encoding) = encoding::decode(&bytes);
+        if !binary || encoding.is_utf16() {
+            return Ok(Opened::Text { text, secure, encoding });
+        }
     }
+    let shown = bytes.len().min(HEX_MAX);
+    Ok(Opened::Binary { hex: hex_dump(&bytes[..shown]), size: bytes.len() as u64, shown: shown as u64 })
 }
 
 /// Whether `path` (which may not exist yet) is really inside `vault`, with links followed: the
@@ -1352,6 +1375,7 @@ pub fn run() {
             web::fetch_picture,
             clipboard_source,
             read_text,
+            read_file_text,
             read_notes,
             write_text,
             remove_file,
@@ -1550,10 +1574,10 @@ mod tests {
             let f = root.join("private.md");
             fs::write(&f, "a").unwrap();
             fs::set_permissions(&f, fs::Permissions::from_mode(0o600)).unwrap();
-            write_text(r("private.md"), "b".into(), None).unwrap();
+            write_text(r("private.md"), "b".into(), None, None).unwrap();
             assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
             std::os::unix::fs::symlink(&f, root.join("link.md")).unwrap();
-            write_text(r("link.md"), "c".into(), None).unwrap();
+            write_text(r("link.md"), "c".into(), None, None).unwrap();
             assert!(fs::symlink_metadata(root.join("link.md")).unwrap().file_type().is_symlink());
             assert_eq!(fs::read_to_string(&f).unwrap(), "c");
         }

@@ -4,6 +4,27 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Comparisons side by side.** Diff View, File › Open Diff… and both kinds of Compare show the two texts beside
+  each other, with the lines level and scrolling together. The arrow at a change puts the text on the left back.
+  **Inline** in the bar above goes back to one text with the changes in it, and your choice is remembered.
+- **The status bar shows a file's encoding.** Click it to save the file in another one: UTF-8, UTF-8 with a BOM,
+  UTF-16 or Windows-1252.
+
+### Changed
+
+- When two files are compared, the first one is now the original: its lines are marked − and the second one's +.
+  Before, it was the other way round.
+
+### Fixed
+
+- **Files that aren't UTF-8 are no longer damaged.** In older Windows files, letters such as é and curly quotes
+  were shown as � and saved that way, also by Replace all in Find in Files. They now show as they should, and
+  the file keeps its encoding when it's saved. If you add a character that the encoding doesn't have, ForgePad
+  offers to save the file as UTF-8.
+- UTF-16 text files open as text instead of in the hex view, and Find in Files searches them.
+
 ## 1.6.3 (2026-12-28)
 
 ### Added

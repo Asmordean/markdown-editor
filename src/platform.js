@@ -57,16 +57,25 @@ export async function readText(path) {
   if (!isTauri) { const v = mem.get(path); if (v == null) throw new Error('not found'); return v; }
   return invoke('read_text', { path });
 }
-export async function writeText(path, contents, secure = false) {
+/** A file's text and the encoding it's in: { text, encoding }. */
+export async function readFileText(path) {
+  if (!isTauri) return { text: await readText(path), encoding: 'UTF-8' };
+  return invoke('read_file_text', { path });
+}
+/** The encodings a file can be saved in (src-tauri/src/encoding.rs). */
+export const ENCODINGS = ['UTF-8', 'UTF-8 BOM', 'UTF-16 LE', 'UTF-16 BE', 'Windows-1252'];
+/** The character that an encoding lacks, if that's why a file wasn't written. */
+export const cantEncode = (e) => /CANT_ENCODE:(.)/su.exec(String(e?.message || e))?.[1];
+export async function writeText(path, contents, secure = false, encoding = 'UTF-8') {
   if (!isTauri) { mem.set(path, contents); return; }
-  return invoke('write_text', { path, contents, secure });
+  return invoke('write_text', { path, contents, secure, encoding });
 }
 // Files only an administrator may read or change (src-tauri/src/elevated.rs). The system asks for the
 // password, or on Windows for permission; ForgePad itself never runs with more rights.
 export const canWriteAsAdmin = isTauri;
 export const canReadAsAdmin = isTauri && !isWindows;
 export const ADMIN_CANCELLED = 'ADMIN_CANCELLED'; // the person gave up at the password
-export const writeTextAsAdmin = (path, contents, secure = false) => invoke('write_text_as_admin', { path, contents, secure });
+export const writeTextAsAdmin = (path, contents, secure = false, encoding = 'UTF-8') => invoke('write_text_as_admin', { path, contents, secure, encoding });
 export const openFileAsAdmin = (path) => invoke('open_file_as_admin', { path });
 /** Did reading or writing fail for lack of permission? The number is the system's own, whatever its language. */
 export const isDenied = (e) => (isWindows ? /\(os error 5\)/ : /\(os error (1|13)\)/).test(String(e?.message || e));
