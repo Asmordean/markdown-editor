@@ -6,6 +6,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **ForgePad Help** (Help menu, `F1`): what's special about ForgePad and how to use it, with a search. It works
+  offline, and you can keep working in your note while it's open.
 - **Comparisons side by side.** Diff View, File › Open Diff… and both kinds of Compare show the two texts beside
   each other, with the lines level and scrolling together. The arrow at a change puts the text on the left back.
   **Inline** in the bar above goes back to one text with the changes in it, and your choice is remembered.

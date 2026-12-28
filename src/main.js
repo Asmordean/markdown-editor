@@ -1160,6 +1160,7 @@ const commands = {
   'fmt.quote': () => linePrefix((t) => (/^>\s?/.test(t) ? t.replace(/^>\s?/, '') : '> ' + t)),
   'edit.beautify': cmdBeautify,
   'lang.menu': () => showLanguageMenu($('st-lang')),
+  'help.open': async () => (await import('./help.js')).openHelp(),
   'file.encoding': showEncodingMenu,
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
@@ -1182,6 +1183,7 @@ document.addEventListener('click', (e) => {
 
 // Global shortcuts that work no matter what has focus.
 const shortcuts = {
+  'F1': 'help.open',
   'C-S-o': 'note.switch', 'C-A-f': 'view.focus', 'C-S-r': 'macro.record', 'C-S- ': 'macro.play',
   'C-n': 'file.new', 'C-S-n': 'file.newWindow', 'C-S-w': 'file.closeWindow', 'C-t': 'file.new', 'C-o': 'file.open', 'C-s': 'file.save', 'C-A-s': 'file.saveAs', 'C-S-s': 'file.saveAll',
   'C-w': 'file.close', 'C-F4': 'file.close', 'C-p': 'file.print', 'C-S-e': 'file.exportPdf',
@@ -1291,7 +1293,7 @@ const menus = {
     // Not a switch: shows whether sync is on (#11). Opens Preferences › Vault › Remote Vault.
     [syncActive() ? 'Remote Sync: on' : 'Remote Sync: off', 'settings.remoteVault', '', syncActive()]
   ],
-  Help: [['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
+  Help: [['ForgePad Help', 'help.open', 'F1'], '-', ['Keyboard shortcuts', 'help.shortcuts', ''], ['Check for Updates…', 'help.updates', ''], ['About ForgePad', 'help.about', '']]
 };
 
 /** Commands without a menu item: keys, a tab's right-click menu, the toolbar and the command palette have them. */
