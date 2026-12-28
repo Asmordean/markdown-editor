@@ -8,6 +8,7 @@ import { defaultKeymap } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
 import { getChunks, getOriginalDoc, rejectChunk } from '@codemirror/merge';
 import { chrome, highlight } from './editor.js';
+import { searching } from './search.js';
 
 const chunksOf = (state) => getChunks(state)?.chunks || [];
 
@@ -160,7 +161,7 @@ const beside = (leftName) => ViewPlugin.fromClass(class {
       state: EditorState.create({
         doc: getOriginalDoc(view.state),
         extensions: [
-          EditorState.readOnly.of(true), lineNumbers(), drawSelection(), syntaxHighlighting(highlight), chrome, keymap.of([...defaultKeymap, ...searchKeymap]),
+          EditorState.readOnly.of(true), lineNumbers(), drawSelection(), syntaxHighlighting(highlight), searching, chrome, keymap.of([...defaultKeymap, ...searchKeymap]),
           chunkField.init(() => chunksOf(view.state)), removedLines, spacers, nameBar(leftName),
           signs(minus, (s, pos) => chunkAt(s.field(chunkField), pos, 'fromA', 'toA'), (u) => u.startState.field(chunkField) !== u.state.field(chunkField)),
           this.lang.of(langOf(view.state)), this.wrap.of(this.wrapped ? EditorView.lineWrapping : []),

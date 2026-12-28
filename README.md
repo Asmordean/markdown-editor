@@ -128,7 +128,7 @@ editors I use into a single application without going too far overboard.
   4 MB. It is a viewer, not a hex editor.
 - **Drag ghost**: dragging selected text shows a small, half-size preview of it next to the pointer (drawn by ForgePad, so desktop scaling does not blow it up).
 - **Find in Files** (`Ctrl+Shift+F`): search the vault, the current file's folder or any
-  folder, with match case, whole word and regex, optional file types; click a result to
+  folder, with match case, whole word, regex and extended characters (`\n`), optional file types; click a result to
   jump there. *Replace all* edits open tabs in the editor (undoable) and other files on disk.
 - **Split view** (`Ctrl+\`): two panes, each with its own tabs. Drag a tab to the right side of the note to
   split the view, or onto the other pane to move it there; files dragged from the Vault list work the same way.
@@ -163,6 +163,8 @@ editors I use into a single application without going too far overboard.
   the mistake, which gets an orange underline and a note of what's wrong.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
+- **Search for line breaks and tabs**: with *extended* on, find and replace know `\n` or `\r\n` (a line break, whatever
+  the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
   word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
@@ -406,6 +408,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |
 | `src/vaultcolours.js` | Colours of files and folders in the Vault list |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
+| `src/search.js` | The search panel, and `\n`, `\t` and other codes in searches |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
 | `src/extended.js` | Highlight, one-tilde strikethrough, sub/superscript and `> [!NOTE]` boxes |
 | `src/html.js` | HTML tags inside notes: which are drawn, and made safe |

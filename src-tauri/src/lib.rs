@@ -551,7 +551,10 @@ struct Hit {
     line: usize,
     col: usize,
     len: usize,
+    /// The line the match starts on.
     text: String,
+    /// The match goes on past the end of that line.
+    more: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -653,7 +656,8 @@ fn utf16_len(s: &str) -> usize {
 
 /// Searches every text file under `root` (hidden folders, node_modules and the like
 /// skipped; binary and >4 MB files skipped). `exts` limits to extensions, e.g. ["md","txt"].
-/// Columns are UTF-16 offsets so the editor can use them directly.
+/// Columns are UTF-16 offsets so the editor can use them directly. Line breaks are all "\n" to `query`,
+/// as they are in the editor.
 #[tauri::command]
 async fn search_files(
     root: String,
@@ -706,23 +710,27 @@ async fn search_files(
             }
             res.scanned += 1;
             let mut hits = Vec::new();
-            for (i, line) in text.lines().enumerate() {
-                for m in re.find_iter(line) {
-                    if m.start() == m.end() {
-                        continue;
-                    }
-                    let shown: String = line.chars().take(300).collect();
-                    hits.push(Hit {
-                        line: i + 1,
-                        col: utf16_len(&line[..m.start()]),
-                        len: utf16_len(m.as_str()),
-                        text: shown,
-                    });
-                    res.total += 1;
-                    if res.total >= max_hits {
-                        break;
-                    }
+            let text = if text.contains("\r\n") { text.replace("\r\n", "\n") } else { text.into() };
+            // The line of the last match: its number and where it starts.
+            let (mut line, mut start) = (1, 0);
+            for m in re.find_iter(&text) {
+                if m.start() == m.end() {
+                    continue;
                 }
+                let before = &text[start..m.start()];
+                if let Some(nl) = before.rfind('\n') {
+                    line += before.matches('\n').count();
+                    start += nl + 1;
+                }
+                let end = text[m.start()..].find('\n').map_or(text.len(), |n| m.start() + n);
+                hits.push(Hit {
+                    line,
+                    col: utf16_len(&text[start..m.start()]),
+                    len: utf16_len(m.as_str()),
+                    text: text[start..end].chars().take(300).collect(),
+                    more: m.end() > end,
+                });
+                res.total += 1;
                 if res.total >= max_hits {
                     break;
                 }
@@ -1562,6 +1570,24 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(r2.total, 2);
+        // Across lines, with either line ending.
+        for (name, text) in [("lf.log", "é one\ntwo\n\nthree"), ("crlf.log", "é one\r\ntwo\r\n\r\nthree")] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let find = |q: &str, regex| {
+            let r = tauri::async_runtime::block_on(search_files(rt.clone(), q.into(), regex, false, false, vec!["log".into()], 100)).unwrap();
+            assert_eq!(r.files.len(), 2, "{q:?}");
+            r.files.iter().map(|f| f.hits.iter().map(|h| (h.line, h.col, h.len, h.text.clone(), h.more)).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        for file in find("one\ntwo", false) {
+            assert_eq!(file, [(1, 2, 7, "é one".to_string(), true)]);
+        }
+        for file in find("\n", false) {
+            assert_eq!(file.iter().map(|h| (h.0, h.1)).collect::<Vec<_>>(), [(1, 5), (2, 3), (3, 0)]);
+        }
+        for file in find("^t.*$", true) {
+            assert_eq!(file.iter().map(|h| (h.0, h.2, h.4)).collect::<Vec<_>>(), [(2, 3, false), (4, 5, false)]);
+        }
         gz_write(r("v/a_1.gz"), "hello".into(), "/x/a.md".into(), None).unwrap();
         gz_write(r("v/a_2.gz"), "hello2".into(), "/y/a.md".into(), None).unwrap();
         assert_eq!(gz_read(r("v/a_1.gz")).unwrap(), "hello");

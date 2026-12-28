@@ -2,6 +2,7 @@
 // is done here so open tabs get the change in their editor (undoable) and
 // closed files are rewritten on disk.
 import * as P from './platform.js';
+import { searchText, searchTyped, extendedOn, setExtended, EXTENDED_HELP } from './search.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -18,7 +19,8 @@ export function initFindInFiles(deps) {
       <div class="ff-row"><input id="ff-q" placeholder="Find in files" spellcheck="false" aria-label="Find in files">
         <button class="ff-opt" id="ff-case" title="Match case" aria-pressed="false">Aa</button>
         <button class="ff-opt" id="ff-word" title="Whole word" aria-pressed="false">ab</button>
-        <button class="ff-opt" id="ff-re" title="Regular expression" aria-pressed="false">.*</button></div>
+        <button class="ff-opt" id="ff-re" title="Regular expression" aria-pressed="false">.*</button>
+        <button class="ff-opt" id="ff-extended" title="${EXTENDED_HELP}" aria-label="Extended" aria-pressed="false">\\n</button></div>
       <div class="ff-row"><input id="ff-r" placeholder="Replace with" spellcheck="false" aria-label="Replace with">
         <button class="ff-btn" id="ff-replace" title="Replace all in the results">Replace all</button></div>
       <div class="ff-row"><select id="ff-scope" aria-label="Where to search">
@@ -27,8 +29,14 @@ export function initFindInFiles(deps) {
       <div class="ff-status" id="ff-status"></div>
     </div>
     <div class="ff-results" id="ff-results"></div>`;
-  for (const id of ['ff-case', 'ff-word', 'ff-re']) {
-    $(id).onclick = () => { const b = $(id); b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); run(); };
+  for (const id of ['ff-case', 'ff-word', 'ff-re', 'ff-extended']) {
+    $(id).onclick = () => {
+      press(id, !pressed(id));
+      // One or the other: a regular expression has its own \n and \t.
+      if (id === 'ff-re' && pressed(id)) press('ff-extended', false);
+      if (id === 'ff-extended') { if (pressed(id)) press('ff-re', false); setExtended(pressed(id)); }
+      run();
+    };
   }
   $('ff-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
   $('ff-ext').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
@@ -44,10 +52,15 @@ export function initFindInFiles(deps) {
   $('ff-replace').onclick = replaceAll;
 }
 
+const pressed = (id) => $(id).getAttribute('aria-pressed') === 'true';
+const press = (id, on) => $(id).setAttribute('aria-pressed', String(on));
+
 /** Opens the Search tab with `text` (usually the editor selection) filled in. */
 export function focusFindInFiles(text) {
   const q = $('ff-q');
-  if (text && !text.includes('\n')) q.value = text;
+  // The choice is shared with the editor's own search. Several lines only fit in the box as \n.
+  if (!pressed('ff-re')) press('ff-extended', extendedOn());
+  if (text && (!text.includes('\n') || (pressed('ff-extended') && text.length <= 1000))) q.value = searchTyped(text, pressed('ff-extended'));
   q.focus();
   q.select();
   if (q.value) run();
@@ -55,9 +68,10 @@ export function focusFindInFiles(text) {
 
 function opts() {
   return {
-    caseSensitive: $('ff-case').getAttribute('aria-pressed') === 'true',
-    wholeWord: $('ff-word').getAttribute('aria-pressed') === 'true',
-    regex: $('ff-re').getAttribute('aria-pressed') === 'true',
+    caseSensitive: pressed('ff-case'),
+    wholeWord: pressed('ff-word'),
+    regex: pressed('ff-re'),
+    extended: pressed('ff-extended'),
     exts: $('ff-ext').value.split(/[\s,;]+/).map((x) => x.replace(/^\*?\./, '').toLowerCase()).filter(Boolean)
   };
 }
@@ -70,18 +84,21 @@ function scopeRoot() {
 }
 
 async function run() {
-  const query = $('ff-q').value;
+  const typed = $('ff-q').value;
   const list = $('ff-results');
-  if (!query) { list.innerHTML = ''; $('ff-status').textContent = ''; return; }
+  last = null; // Replace all is for the results on screen
+  if (!typed) { list.innerHTML = ''; $('ff-status').textContent = ''; return; }
   const root = scopeRoot();
   if (!root) { $('ff-status').textContent = 'Save the file first, or pick a folder.'; return; }
   const o = opts();
+  const { find: query, problem } = searchText({ find: typed, extended: o.extended, regexp: o.regex });
+  if (problem) { list.innerHTML = ''; $('ff-status').textContent = problem; return; }
   $('ff-status').textContent = 'Searching…';
   let res;
   try { res = await P.searchFiles(root, query, o); }
   catch (e) { $('ff-status').textContent = 'Error: ' + e; list.innerHTML = ''; return; }
   if (res.cancelled) return; // a newer search replaced this one
-  last = { root, query, ...o, res };
+  last = { root, typed, query, ...o, res };
   const n = res.total;
   $('ff-status').textContent = n
     ? `${n}${res.truncated ? '+' : ''} match${n === 1 ? '' : 'es'} in ${res.files.length} file${res.files.length === 1 ? '' : 's'} (${res.scanned} searched)`
@@ -104,7 +121,7 @@ function render(res, root) {
       b.className = 'ff-hit';
       const start = Math.max(0, h.col - 30);
       const pre = (start ? '…' : '') + h.text.slice(start, h.col).replace(/^\s+/, '');
-      b.innerHTML = `<span class="ln">${h.line}</span><span class="tx">${esc(pre)}<mark>${esc(h.text.slice(h.col, h.col + h.len))}</mark>${esc(h.text.slice(h.col + h.len, h.col + h.len + 120))}</span>`;
+      b.innerHTML = `<span class="ln">${h.line}</span><span class="tx">${esc(pre)}<mark>${esc(h.text.slice(h.col, h.col + h.len))}${h.more ? '↵' : ''}</mark>${esc(h.text.slice(h.col + h.len, h.col + h.len + 120))}</span>`;
       b.onclick = () => app.openAt(f.path, h.line, h.col, h.len);
       list.appendChild(b);
     }
@@ -119,12 +136,14 @@ function buildRegExp(o) {
 
 async function replaceAll() {
   if (!last || !last.res.files.length) return;
-  const with_ = $('ff-r').value;
+  const search = last, { typed, regex, extended } = search, typedWith = $('ff-r').value;
+  const { replace: with_, problem } = searchText({ find: typed, replace: typedWith, extended, regexp: regex });
+  if (problem) { $('ff-status').textContent = problem; return; }
   const files = last.res.files.map((f) => f.path);
-  if (!(await P.confirm(`Replace ${last.res.total} match${last.res.total === 1 ? '' : 'es'} of “${last.query}” with “${with_}” in ${files.length} file${files.length === 1 ? '' : 's'}?\n\nOpen files are changed in the editor (undo works there). Closed files are saved straight to disk.`, 'Replace all'))) return;
+  if (!(await P.confirm(`Replace ${last.res.total}${last.res.truncated ? '+' : ''} match${last.res.total === 1 ? '' : 'es'} of “${typed}” with “${typedWith}” in ${files.length} file${files.length === 1 ? '' : 's'}?\n\nOpen files are changed in the editor (undo works there). Closed files are saved straight to disk.`, 'Replace all'))) return;
   let re;
-  try { re = buildRegExp(last); } catch (e) { P.showError('That pattern does not work here: ' + e.message); return; }
-  const fn = (text) => text.replace(re, last.regex ? with_ : () => with_);
+  try { re = buildRegExp(search); } catch (e) { P.showError('That pattern does not work here: ' + e.message); return; }
+  const fn = (text) => text.replace(re, regex ? with_ : () => with_);
   let changed = 0, failed = [];
   for (const path of files) {
     const inTab = app.replaceInTab(path, fn);
