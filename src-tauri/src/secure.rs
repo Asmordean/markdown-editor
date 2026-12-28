@@ -144,6 +144,8 @@ pub async fn secure_setup(vault: String, passphrase: String) -> Result<(), Strin
         if kf.exists() {
             return Err("Secure folders are already set up for this vault.".into());
         }
+        // age prefers post-quantum keys now, but older ForgePads that share the vault can't read those.
+        #[allow(deprecated)]
         let id = x25519::Identity::generate();
         let text = format!(
             "# ForgePad secure-folder key. Public key: {}\n{}\n",

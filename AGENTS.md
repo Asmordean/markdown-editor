@@ -65,10 +65,9 @@ src-tauri/target/debug/forgepad
 
 ## Before upgrading or changing these
 
-- **`age` (secure folders) stays on 0.11 for now.** 0.12 can't be built beside `russh` 0.66 and brings in
-  a `crypto-bigint` that `cargo audit` rejects. 0.13 (December 2026) worked in a scratch project; look at
-  it again once it has been out for a while. Upgrading also ends the build warning about
-  `proc-macro-error2`. Details are in #52.
+- **`age` (secure folders) keeps making X25519 keys**, though 0.13 marks that as deprecated in favour of
+  post-quantum ones. Older ForgePads that share a vault can't read the new kind. A later `age` is expected
+  to turn X25519 off by default, so check that before upgrading. Details are in #52.
 - **Never remake `OLD_KEY` and `OLD_NOTE`** in `src-tauri/src/secure.rs` to get a test to pass. They stand
   for the secure folders people already have: if they stop opening, so do people's notes.
 - **Linux packages in workflows** are installed with `.github/apt-install.sh`, not `apt-get` directly.
