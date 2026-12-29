@@ -4,6 +4,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.7.0 (2026-12-29)
+
 ### Added
 
 - **Dialogs are windows of their own**: Search, Help, Preferences and the others can be dragged off the text and to
