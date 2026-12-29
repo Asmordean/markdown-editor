@@ -21,7 +21,8 @@ writeFileSync(conf + '\\settings.json', JSON.stringify({ vault, checkUpdates: fa
 setTimeout(() => { console.log('OUT OF TIME'); process.exit(1); }, 240000);
 const app = spawn(process.argv[2], [vault + '\\a.txt'], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' }, stdio: 'inherit' });
 app.on('exit', (c) => console.log('app exit', c));
-let b; for (let i = 0; i < 40 && !b; i++) { await wait(500); b = await chromium.connectOverCDP('http://127.0.0.1:9222').catch(() => null); }
+let b; for (let i = 0; i < 40 && !b; i++) { await wait(500); b = await chromium.connectOverCDP('http://127.0.0.1:9222').catch((e) => { if (i === 39) console.log(e.message); return null; }); }
+if (!b) { shot('failed'); console.log(ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -match "forgepad|webview2" } | ForEach-Object { $_.CommandLine }'), fg()); console.log(ps('Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess | Out-String')); process.exit(1); }
 const ctx = b.contexts()[0];
 const errors = []; const main = ctx.pages()[0];
 for (const p of [main]) { p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); }

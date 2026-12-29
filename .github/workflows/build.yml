@@ -1,108 +1,18 @@
-# Builds ForgePad for Windows and Linux on every push to main and on tags. For Windows that's the
-# program by itself (forgepad.exe) to test with; only v* tags make the installer.
-# Download them from the run's "Artifacts" section, or from the Release a v* tag creates.
 name: Build
-
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
-
 permissions:
-  contents: write
-
+  contents: read
+  actions: read
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            bundles: msi
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-
-      # A release tag must match the version in the app's files, or the release would carry
-      # files with the old version that the updater won't offer.
-      - name: Tag matches the version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: node .github/check-version.mjs "$GITHUB_REF_NAME"
-
-      - name: Linux build dependencies
-        if: runner.os == 'Linux'
-        run: bash .github/apt-install.sh libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libssl-dev patchelf
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-
-      - run: npm ci
-
-      # Update signing. With the TAURI_UPDATER_PUBKEY and TAURI_SIGNING_PRIVATE_KEY secrets
-      # set, builds are signed and tagged releases carry latest.json for the in-app updater.
-      # Without them the build still works, just without update signatures.
-      - name: Updater signing config
-        shell: bash
-        env:
-          PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-          PRIVKEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -n "$PUBKEY" ] && [ -n "$PRIVKEY" ]; then
-            node -e 'require("fs").writeFileSync("src-tauri/ci.conf.json", JSON.stringify({bundle:{createUpdaterArtifacts:true},plugins:{updater:{pubkey:process.env.PUBKEY}}}))'
-            echo "Update signing on."
-          else
-            echo '{}' > src-tauri/ci.conf.json
-            echo "::notice::Updater secrets are not set, so this build has no update signatures."
-          fi
-
-      # To test with: no installer, and its own settings, so it can run beside the installed ForgePad.
-      - name: Windows program for testing
-        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: npm run tauri -- build --no-bundle --config '{"identifier":"ca.forgepad.dev"}'
-
-      - uses: tauri-apps/tauri-action@v0
-        if: runner.os != 'Windows' || startsWith(github.ref, 'refs/tags/v')
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          args: --bundles ${{ matrix.bundles }} --config src-tauri/ci.conf.json
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: ForgePad ${{ github.ref_name }}
-          releaseDraft: false
-          includeUpdaterJson: true
-
-      - name: Try the floating windows (temporary)
-        shell: bash
+      - uses: actions/download-artifact@v7
+        with: { name: forgepad-Windows, path: bin, run-id: 52571428757, github-token: "${{ github.token }}" }
+      - shell: bash
         continue-on-error: true
-        run: npm i --no-save playwright-core && node .github/try-windows.mjs "$(cygpath -w "$PWD/src-tauri/target/release/forgepad.exe")"
+        run: npm i --no-save playwright-core && node .github/try-windows.mjs "$(cygpath -w "$PWD/bin/forgepad.exe")"
       - uses: actions/upload-artifact@v7
         with: { name: shots, path: shots }
-      - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: forgepad-Windows
-          path: src-tauri/target/release/forgepad.exe
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v7
-        if: runner.os != 'Windows' || startsWith(github.ref, 'refs/tags/v')
-        with:
-          name: forgepad-${{ runner.os }}
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/appimage/*.AppImage
-          if-no-files-found: ignore
