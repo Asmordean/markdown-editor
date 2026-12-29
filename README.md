@@ -167,7 +167,8 @@ editors I use into a single application without going too far overboard.
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
-  word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
+  word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save and
+  changeable (Format › Line endings, or the status bar), drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
 ## Notes: links, tags, templates and daily notes

@@ -25,7 +25,7 @@ await test({ files: { 'a.md': 'Some text\n' } }, async (t) => {
 
   // What someone might type, and the page that should come first.
   for (const [q, page] of [['encrypt', 'Secure folders'], ['hot exit', 'Unsaved work'], ['how do I sort lines', 'Line tools'], ['multiple cursors', 'Several carets'],
-    ['sync', 'Remote Vault'], ['side by side diff', 'Compare files'], ['encoding', 'New files and languages'], ['replace \\r\\n', 'Line breaks and tabs in searches'], ['extended', 'Line breaks and tabs in searches'], ['column mode', 'Block selection'], ['backlinks', 'Links between notes'], ['MERMAID', 'Diagrams'], ['{{cursor}}', 'Templates'], ['ctrl+alt+d', 'Several carets'], ['f1', 'Keyboard shortcuts']]) {
+    ['sync', 'Remote Vault'], ['side by side diff', 'Compare files'], ['encoding', 'New files and languages'], ['crlf', 'Line endings'], ['dos2unix', 'Line endings'], ['replace \\r\\n', 'Line breaks and tabs in searches'], ['extended', 'Line breaks and tabs in searches'], ['column mode', 'Block selection'], ['backlinks', 'Links between notes'], ['MERMAID', 'Diagrams'], ['{{cursor}}', 'Templates'], ['ctrl+alt+d', 'Several carets'], ['f1', 'Keyboard shortcuts']]) {
     same(`“${q}” finds ${page}`, (await search(q))[0], page);
   }
   same('shows the best result', await title(), 'Keyboard shortcuts');

@@ -480,11 +480,19 @@ Help › About ForgePad shows the folder these files are in.
 
 ## New files and languages
 
-<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting, crlf, line endings -->
+<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting -->
 
 New files are Markdown unless you choose another type in Preferences › General. The file extension sets the highlighting. The Language menu, or the language's name in the status bar, overrides it for a tab.
 
 A file keeps its encoding when it's saved. To change it, click the encoding in the status bar: UTF-8, UTF-8 with a BOM, UTF-16 or Windows-1252. If you type a character that the encoding doesn't have, ForgePad offers to save the file as UTF-8.
+
+## Line endings
+
+<!-- also: crlf, lf, eol, windows, linux, unix, dos2unix, convert, newline, carriage return, bad interpreter, shell script, mixed -->
+
+Windows ends lines with CRLF, Linux and macOS with LF. A script with CRLF often won't run on Linux.
+
+A file keeps its line endings when it's saved. To change them, use Format › Line endings, or click CRLF or LF in the status bar, then save the file. **Mixed** means the file has both kinds: choose one, or saving makes them all CRLF.
 
 # Reference
 

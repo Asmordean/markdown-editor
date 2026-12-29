@@ -28,9 +28,9 @@ export const canMove = (tab) => !!tab && tab.banner?.kind !== 'compare2';
 
 function pack(tab) {
   if (tab.diffOn) ctx.setDiff(tab, null);
-  const { path, name, lang, langLocked, mode, eol, encoding, savedEncoding, dirty, binary, readOnly, secure, admin, baseHash, scrollTop, stat } = tab;
+  const { path, name, lang, langLocked, mode, eol, savedEol, encoding, savedEncoding, dirty, binary, readOnly, secure, admin, baseHash, scrollTop, stat } = tab;
   return {
-    path, name, lang, langLocked, mode, eol, encoding, savedEncoding, dirty, binary, readOnly, baseHash,
+    path, name, lang, langLocked, mode, eol, savedEol, encoding, savedEncoding, dirty, binary, readOnly, baseHash,
     extra: { secure, admin, scrollTop, stat, banner: tab.banner?.kind === 'compare' ? null : tab.banner },
     saved: dirty ? tab.saved?.toString() ?? null : undefined, // not dirty: as good as the text (sametext.js)
     from: packState(ctx.masterState(tab))

@@ -163,10 +163,13 @@ function binaryText(o) {
   return note + o.hex;
 }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
+/** The line endings of a file's text. Mixed: some of each; saving makes them all CRLF, unless another is chosen. */
+const eolOf = (text) => (!text.includes('\r\n') ? 'LF' : /(^|[^\r])\n/.test(text) ? 'Mixed' : 'CRLF');
+
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol = eolOf(text), savedEol = eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
-    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), encoding, savedEncoding, langLocked,
+    dirty, eol, savedEol, encoding, savedEncoding, langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
     banner: readOnly ? { kind: 'readonly' } : null, binary, readOnly
   };
@@ -356,13 +359,16 @@ function redrawPictures() {
 
 function rememberScroll(p) { const at = p.cur && placeIn(p.cur, p); if (at) at.scrollTop = p.view.scrollDOM.scrollTop; }
 
+/** Will the file be saved in another encoding, or with other line endings, than it has now? */
+const formatChanged = (tab) => tab.encoding !== tab.savedEncoding || tab.eol !== tab.savedEol;
+
 const textOf = (str) => Text.of(str.split('\n'));
 
 /** After an edit: is the tab's text still different from what was saved? */
 function refreshDirty(tab) {
   if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
-  const dirty = !tab.saved || tab.encoding !== tab.savedEncoding || !sameText(tab.saved, doc);
+  const dirty = !tab.saved || formatChanged(tab) || !sameText(tab.saved, doc);
   if (dirty === tab.dirty) return;
   tab.dirty = dirty;
   if (!dirty && tab.path) {
@@ -498,7 +504,7 @@ async function cmdOpen() {
 
 function docText(tab) {
   const text = masterState(tab).doc.toString();
-  return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
+  return tab.eol !== 'LF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
 /** "plan.md" is "plan (copy).md". */
@@ -551,7 +557,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!path) return false;
     if (await P.fileOwner(path)) { await P.showError(`${P.baseName(path)} is open in another ForgePad window, so it can’t be replaced from here.\n\nSave with another name, or close it there first.`); return false; }
   }
-  const text = docText(tab), doc = masterState(tab).doc;
+  const text = docText(tab), doc = masterState(tab).doc, was = tab.eol, eol = was === 'LF' ? 'LF' : 'CRLF';
   const problem = NU.templateStatus(path, text)?.error;
   if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
@@ -576,6 +582,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (asAdmin === null) return false;
   if (encoding !== tab.encoding) { tab.encoding = encoding; flash(`${P.baseName(path)} is now ${encoding}`); }
   tab.savedEncoding = encoding;
+  if (tab.eol === was) tab.eol = eol; // else: changed while it was being written
+  tab.savedEol = eol;
   // Its next saves go straight to the password.
   tab.admin = asAdmin ? (path === cameFrom && tab.admin) || 'write' : null;
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
@@ -584,7 +592,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
-  tab.dirty = tab.encoding !== tab.savedEncoding || !sameText(doc, masterState(tab).doc); // typed while it was being written
+  tab.dirty = formatChanged(tab) || !sameText(doc, masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -1203,6 +1211,9 @@ const commands = {
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.open': async () => (await import('./help.js')).openHelp(),
   'file.encoding': showEncodingMenu,
+  'format.eol': showEolMenu,
+  'format.eolCrlf': () => setEol(cur(), 'CRLF'),
+  'format.eolLf': () => setEol(cur(), 'LF'),
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
   'help.about': () => P.showInfo('ForgePad ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
@@ -1307,6 +1318,7 @@ const menus = {
           ['Convert CSV to table', 'csv.toTable', '', null, !cur() || cur().binary || L.isCanvas(cur().lang)],
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
+      ['Line endings', { sub: eolItems }],
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
   Language: () => languageItems(),
@@ -1507,6 +1519,25 @@ function showEncodingMenu() {
 function setEncoding(tab, encoding) {
   if (tab.encoding === encoding) return;
   tab.encoding = encoding;
+  refreshDirty(tab);
+  refreshChrome();
+  scheduleSession();
+}
+
+const canSetEol = (t) => !!t && !t.binary && !t.readOnly;
+/** The line endings to save the file with: in the Format menu, and over the status bar. */
+function eolItems() {
+  const t = cur();
+  return [['Windows (CRLF)', 'format.eolCrlf', '', t?.eol === 'CRLF', !canSetEol(t)], ['Linux and macOS (LF)', 'format.eolLf', '', t?.eol === 'LF', !canSetEol(t)]];
+}
+function showEolMenu() {
+  if (!canSetEol(cur())) { flash('The line endings can’t be changed here'); return; }
+  showPopup([['Line endings of this file', () => {}, '', null, true], ...eolItems()], $('st-eol'), { above: true });
+}
+function setEol(tab, eol) {
+  if (!canSetEol(tab)) { flash('The line endings can’t be changed here'); return; }
+  if (tab.eol === eol) return;
+  tab.eol = eol;
   refreshDirty(tab);
   refreshChrome();
   scheduleSession();
@@ -1913,6 +1944,8 @@ function toolbarCommands() {
   also('view.theme', 'Light or dark theme', 'View');
   also('file.backup', 'Sync with Remote Vault now', 'Vault');
   also('vault.choose', 'Change Vault Folder', 'Vault');
+  also('format.eolCrlf', 'Windows line endings (CRLF)', 'Format');
+  also('format.eolLf', 'Linux and macOS line endings (LF)', 'Format');
   // These menu labels change with what they'd do.
   also('macro.record', 'Record a macro', 'Macro');
   also('settings.remoteVault', 'Remote Sync settings', 'Settings');
@@ -2852,16 +2885,16 @@ async function restoreRecord(r) {
       if (o.kind === 'binary') { const tab = await makeTab({ ...r, text: binaryText(o), binary: true }); if (r.side) tab.side = 1; return tab; }
     } catch { return null; }
   }
-  let text = null, disk = null, diskOk = false, savedEncoding;
+  let text = null, disk = null, diskOk = false, savedEncoding, savedEol;
   if (r.path) {
-    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; diskOk = true; } catch { /* moved or deleted */ }
+    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; savedEol = eolOf(f.text); diskOk = true; } catch { /* moved or deleted */ }
   }
   if (r.temp) {
     try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
   }
   if (text == null) text = disk;
   if (text == null) return null;
-  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding });
+  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding, savedEol, eol: (r.temp && r.eol !== 'Mixed' && r.eol) || savedEol });
   if (r.side) tab.side = 1;
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
@@ -2873,7 +2906,7 @@ async function restoreRecord(r) {
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
-    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = tab.encoding !== tab.savedEncoding;
+    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = formatChanged(tab);
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
   }
   return tab;
@@ -3243,6 +3276,7 @@ async function revertToSaved(t) {
   t.banner = null;
   t.saved = textOf(disk);
   t.encoding = t.savedEncoding;
+  t.eol = t.savedEol;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -3897,6 +3931,12 @@ async function checkDisk() {
         if (f.encoding !== t.savedEncoding) {
           if (t.encoding === t.savedEncoding) t.encoding = f.encoding;
           t.savedEncoding = f.encoding;
+          if (t === cur()) refreshChrome();
+        }
+        const eol = eolOf(f.text);
+        if (eol !== t.savedEol) {
+          if (t.eol === t.savedEol) t.eol = eol;
+          t.savedEol = eol;
           if (t === cur()) refreshChrome();
         }
       } catch { continue; }

@@ -4,6 +4,16 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Convert line endings.** Format › Line endings, or a click on CRLF or LF in the status bar, switches a file
+  between Windows (CRLF) and Linux and macOS (LF). A script edited on Windows often won't run on Linux until
+  it has LF. The file changes when you save it. A file that has both kinds shows **Mixed**.
+
+### Fixed
+
+- If only a file's line endings were changed by another program, ForgePad put the old ones back at the next save.
+
 ## 1.6.4 (2026-12-28)
 
 ### Added

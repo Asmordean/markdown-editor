@@ -2,10 +2,10 @@
 // Lucide's (24 × 24, strokes), which the rest come from: only those named here end up in the app.
 import {
   ALargeSmall, AlignCenter, AlignLeft, AlignRight, AppWindow, ArchiveRestore, ArrowDown, ArrowDownAZ,
-  ArrowDownNarrowWide, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ArrowUpAZ, ArrowUpDown,
+  ArrowDownNarrowWide, ArrowDownToLine, ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, ArrowUpAZ, ArrowUpDown,
   BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, BookA, BookOpen, BookmarkPlus,
   CaseLower, CaseSensitive, CaseUpper, ChevronsLeft, ChevronsRight, CircleDot, CircleQuestionMark, ClipboardType, CloudCog, CodeXml,
-  Columns2, Columns3, Command, CopyMinus, CopyPlus, CopyX, Download, Eye, FileCode, FileDiff, FileInput,
+  Columns2, Columns3, Command, CornerDownLeft, CopyMinus, CopyPlus, CopyX, Download, Eye, FileCode, FileDiff, FileInput,
   FilePlus2, FileSearch, FileType, Files, Focus, FoldVertical, FolderOpen, FolderSearch, GitCompare, Grid2x2Plus, Hash,
   History, IndentDecrease, IndentIncrease, Info, Keyboard, LayoutTemplate, ListChecks, ListMinus, ListPlus,
   ListTodo, Lock, LogOut, Merge, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
@@ -62,7 +62,7 @@ const LUCIDE = {
   'table.rowAbove': BetweenHorizontalEnd, 'table.rowBelow': BetweenHorizontalStart,
   'table.colLeft': BetweenVerticalEnd, 'table.colRight': BetweenVerticalStart,
   'table.deleteRow': TableRowsSplit, 'table.deleteCol': TableColumnsSplit, 'table.alignLeft': AlignLeft,
-  'table.alignCentre': AlignCenter, 'table.alignRight': AlignRight, 'table.toCsv': Sheet, 'csv.toTable': TableProperties, 'macro.record': CircleDot,
+  'table.alignCentre': AlignCenter, 'table.alignRight': AlignRight, 'table.toCsv': Sheet, 'csv.toTable': TableProperties, 'format.eolCrlf': CornerDownLeft, 'format.eolLf': ArrowDownToLine, 'macro.record': CircleDot,
   'macro.play': Play, 'macro.runMany': Repeat, 'macro.save': BookmarkPlus, 'settings.prefs': Settings,
   'settings.toolbar': SlidersHorizontal, 'settings.spell': SpellCheck, 'settings.keepHistory': ArchiveRestore,
   'settings.remoteVault': CloudCog, 'file.backup': RefreshCw, 'help.open': CircleQuestionMark, 'help.shortcuts': Keyboard,
