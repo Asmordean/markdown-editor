@@ -131,7 +131,13 @@ export function minifyJson(text) {
   return { text: out.join(''), comments: root.comments };
 }
 
-const byName = new Intl.Collator(undefined, { numeric: true });
+/**
+ * Alphabetical order, with item 2 before item 10. Words that differ only in case count as the same and stay in
+ * the order they were in. English for a computer without a language (LANG=C): its own order puts Z before a,
+ * and its name may not even be one that Intl accepts.
+ */
+const language = new Intl.Collator().resolvedOptions().locale;
+export const byName = new Intl.Collator(/posix|^(?:c|und)\b/i.test(language) ? 'en' : language, { numeric: true, sensitivity: 'accent' });
 
 /** The JSON with the names in every object in order. Only whole members move, so the layout stays. */
 export function sortJsonKeys(text, descending = false) {

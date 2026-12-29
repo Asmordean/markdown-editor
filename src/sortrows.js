@@ -1,6 +1,7 @@
 // Tools › Sort for rows: a Markdown table or CSV by the column the caret is in. The rows change places
 // as they are, so quotes, separators and lined-up columns stay as they were typed.
 import { columnAt, readCsv, tableText } from './csv.js';
+import { byName } from './json.js';
 import { caretCell, tableAt } from './table.js';
 
 /** How to read a column's cells as numbers ($1,200.50, 85%, 1.200,5), or null when it has other text too. */
@@ -17,15 +18,13 @@ function numbers(cells) {
   return cells.map((s) => (s.trim() ? values[k++] : null));
 }
 
-const words = new Intl.Collator(undefined, { numeric: true });
-
 /** The order for rows by these cells: indexes, with empty cells last either way. */
 export function orderOf(cells, descending) {
   const way = descending ? -1 : 1, nums = numbers(cells);
   const key = nums ?? cells.map((s) => s.trim() || null);
   return cells.map((_, i) => i).sort((a, b) => {
     if (key[a] === null || key[b] === null) return (key[a] === null) - (key[b] === null);
-    return way * (nums ? key[a] - key[b] : words.compare(key[a], key[b]));
+    return way * (nums ? key[a] - key[b] : byName.compare(key[a], key[b]));
   });
 }
 
