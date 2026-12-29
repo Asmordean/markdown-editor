@@ -372,26 +372,22 @@ export function toJson(text) {
   return { json: writeJson(docs.length > 1 ? values : values[0]) + '\n', documents: docs.length };
 }
 
-const JSON_COMMENTS = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/([^\n]*)|\/\*([^]*?)\*\/([ \t]*(?=\n|$))?/g;
+const JSON_COMMENTS = /"(?:\\.|[^"\\])*"|\/\/([^\n]*)|\/\*([^]*?)\*\/([ \t]*(?=\n|$))?/g;
 // yes, no and on, among others, get quotes: older YAML readers take them for true and false.
 const WRITE = { compat: 'yaml-1.1', lineWidth: 0 };
 
-/**
- * JSON to YAML, with its comments. Null when it can't be read. `strict`: only what JSON allows; otherwise
- * also 'a' and names without quotes, in text that was laid out first ({a:1} would be one name in YAML).
- */
-export function toYaml(text, strict = true) {
+/** JSON to YAML. Comments and commas before a closing bracket are allowed; anything else that isn't JSON throws. */
+export function toYaml(text) {
   const bare = text.replace(JSON_COMMENTS, (m, line, block) => (line === undefined && block === undefined ? m : ''));
-  let value;
-  if (strict) { try { value = JSON.parse(bare.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (m) => (m === ',' ? '' : m))); } catch { return null; } }
+  const value = JSON.parse(bare.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (m) => (m === ',' ? '' : m)));
   // JSON is YAML too, so this keeps the comments and writes numbers as they were (1.0, 12345678901234567890).
   const source = text.replace(JSON_COMMENTS, (m, line, block, last) => {
     if (line !== undefined) return ' #' + line;
-    if (block === undefined) return m[0] === "'" ? `"${m.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"')}"` : m;
+    if (block === undefined) return m;
     return last === undefined ? ' ' : block.split('\n').map((l) => l.replace(/^\s*\*+(?=\s|$)/, '').trim()).filter(Boolean).map((l) => ' # ' + l).join('\n');
   });
   const doc = parseDocument(source, { ...PARSE, compat: 'yaml-1.1', merge: false });
-  if (doc.errors.length || !doc.contents) return strict ? stringify(value, WRITE) : null;
+  if (doc.errors.length || !doc.contents) return stringify(value, WRITE); // twice the same name, for one
   visit(doc, {
     Collection(_, node) { if (node.items.length) node.flow = false; },
     Scalar(_, node) { if (typeof node.value === 'string') node.type = undefined; },

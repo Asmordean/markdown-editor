@@ -16,7 +16,7 @@ const FIXED = COMPOSE.replace('image:nginx', 'image: nginx').replace('       -',
 const files = {
   'good.yaml': '# c\na: 1\nb:\n  - x\n  - nginx:latest\n  - {c: [1, 2]}\nt: |\n  k:v\n   - z\nu: !Ref x\n', 'bad.yml': COMPOSE, 'work.yaml': '', 'choice.yaml': 'a:\n  b: 1\n c: 2\n',
   'tabs.yaml': 'a:\n\tb:\n\t\t- x\n\t\t- y\n\tc: 1\n', 'two.yaml': 'a: 1\n---\na: 2\n', 'chart.yaml': 'a:\n{{- if .x }}\n  b: 1\n{{- end }}\n',
-  'd.json': '{\n  // name\n  "b": "no",\n  "n": 12345678901234567890,\n  "v": 1.0,\n  "l": [1, {"x": null}],\n}\n', 'loose.json': "{a:1,b:'it\\'s'}", 'bad.json': '{\n  "a": 1\n  "b": 2\n}', 'x.txt': 'one\nk: [1]\nend'
+  'd.json': '{\n  // name\n  "b": "no",\n  "n": 12345678901234567890,\n  "v": 1.0,\n  "l": [1, {"x": null}],\n}\n', 'note.md': 'Some text\n\n```yaml\na: 1\n\nb: 2\n```\n', 'bad.json': '{\n  "a": 1\n  "b": 2\n}', 'x.txt': 'one\nk: [1]\nend'
 };
 
 await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
@@ -49,7 +49,7 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   // In the app.
   const tab = () => ev(`return document.querySelector('.tab.active .nm').textContent`);
   const status = () => ev(`return document.getElementById('st-session').textContent`);
-  const said = (re) => until(async () => re.test(await status()), 'message ' + re).catch(async (e) => { throw Error(e.message + JSON.stringify([await status(), await text()])); });
+  const said = (re) => until(async () => re.test(await status()), 'message ' + re);
   const marks = () => ev(`return [...document.querySelectorAll('#pane-a .cm-mistake')].map((m)=>m.textContent)`);
   const count = () => ev(`const b=document.getElementById('st-mistakes');return b.hidden?null:b.textContent`);
   const tip = () => ev(`return document.querySelector('.cm-mistake-tip')?.textContent??null`);
@@ -82,7 +82,7 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   // Converting.
   await open('two.yaml'); await run('yaml.toJson'); await until(async () => (await tab()) === 'two.json', 'JSON tab'); same('two documents become a list', await text(), '[\n  {\n    "a": 1\n  },\n  {\n    "a": 2\n  }\n]\n');
   await open('d.json'); await run('json.toYaml'); await until(async () => (await tab()) === 'd.yaml', 'YAML tab'); same('JSON to YAML', await text(), '# name\nb: "no"\n"n": 12345678901234567890\nv: 1.0\nl:\n  - 1\n  - x: null\n');
-  await open('loose.json'); await run('json.toYaml'); await until(async () => (await tab()) === 'loose.yaml', 'YAML tab'); same('names without quotes', await text(), "a: 1\nb: it's\n");
+  await open('note.md'); await ev(`window.forgePad.view.dispatch({selection:{anchor:20}})`); await run('yaml.toJson'); await until(async () => (await tab()) === 'note.json', 'JSON of a code block'); same('a code block in a note', await text(), '{\n  "a": 1,\n  "b": 2\n}\n');
   await open('bad.json'); await run('json.toYaml'); await said(/^Not converted: there’s a mistake on line 3/); same('bad JSON stays', await tab(), 'bad.json');
   await open('bad.yml'); await run('yaml.toJson'); await said(/^Not converted: there’s a mistake on line 3/); same('bad YAML stays', await tab(), 'bad.yml');
   await open('x.txt'); await ev(`window.forgePad.view.dispatch({selection:{anchor:5,head:9}})`); await run('yaml.toJson'); await until(async () => (await tab()) === 'x.json', 'JSON of a selection');

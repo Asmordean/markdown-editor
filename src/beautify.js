@@ -143,9 +143,6 @@ export function changesBetween(a, b) {
   return out;
 }
 
-/** The whole text, laid out again. Throws as beautify() does. */
-export const laidOut = (text, lang) => FORMATTERS[lang](text);
-
 /** The changes that beautify `text`. Throws when the file has a mistake that keeps it from being read. */
 export const beautify = async (text, lang) => changesBetween(text, await FORMATTERS[lang](text));
 
