@@ -9,7 +9,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 - **Dialogs are windows of their own**: Search, Help, Preferences and the others can be dragged off the text and to
   another screen. Search, Help and Preferences come back where you left them, except on Wayland, where the desktop
   decides. Preferences › General can put them back inside ForgePad's window.
-- **Multi Filter** (Search menu): filters that keep (✓) or remove (✗) lines, each with plain text or a regular expression.
+- **Multi Filter** (Search menu): filters that keep (+) or remove (−) lines, each with plain text or a regular expression.
   The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
   can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
   Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.

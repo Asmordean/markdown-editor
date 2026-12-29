@@ -2,7 +2,7 @@
 // result: the other lines faded, or hidden. Hiding never changes the text. The window with the rules is
 // searchwindow.js.
 //
-// A rule is { kind: 'keep' | 'remove', find, caseSensitive, wholeWord, regexp, extended }.
+// A rule is { kind: 'keep' | 'remove' | '' (not chosen: it does nothing), find, caseSensitive, wholeWord, regexp, extended }.
 import { Annotation, EditorState, Prec, RangeSet, RangeValue, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel } from '@codemirror/view';
 import { unfoldAll } from '@codemirror/language';

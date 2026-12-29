@@ -42,7 +42,7 @@ await test({ files: { 'a.txt': 'one\ntwo\nthree two\n' }, settings: { floatWindo
   const small = await ev(`return innerHeight`);
   await click('[data-tab=filter]');
   ok('the window grows with what is in it', await until(async () => (await ev(`return innerHeight`)) > small + 60 && fits(), 'grew', 3000).catch(() => false));
-  await ev(`const f=document.querySelector('[name=rule]');f.value='two';f.dispatchEvent(new Event('input',{bubbles:true}))`);
+  await ev(`const f=document.querySelector('[name=rule]');f.value='two';f.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[name=keep]').click()`);
   await until(() => ev(`return !document.querySelector('[name=apply]').disabled`), 'counted');
   await click('[name=apply]');
   const question = await next();

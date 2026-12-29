@@ -179,8 +179,9 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 **Search › Multi Filter…** shows only the lines you want, by as many filters as you like. It's the third tab of the search window.
 
-- **✓** keeps the lines that have the text. Click it for a red **✗**, which removes them. ✗ wins over ✓. With only ✗ filters, everything else stays.
-- **Add filter** adds another one.
+- Type what to look for, then click **+** to keep the lines that have it, or **−** to remove them. A filter does nothing until one of them is lit, and a second click turns it off again.
+- **−** wins over **+**. With only **−** filters, everything else stays.
+- **Add filter** adds more than the three you start with. Empty ones don't count.
 - For each filter, **Aa** matches case, **word** finds only whole words (“cat”, not “category”), **RegEx** uses a regular expression and `\n` is for [line breaks and tabs](#line-breaks-and-tabs-in-searches). The number is how many lines have it.
 - **Fade** crosses the other lines out. **Hide** leaves them out, also after you close the window. A bar over the text brings them back.
 - **Copy to new tab** copies the lines that stay. Your file doesn't change.

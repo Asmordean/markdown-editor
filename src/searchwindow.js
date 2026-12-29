@@ -13,13 +13,15 @@ import { applyFilter, clearFilter, deleteOthers, evaluate, filterOf, initFilter,
 let app; // see initSearchWindow in main.js
 let win = null, shown = null, moveTo, open = false, tab = 'find';
 const what = { find: '', replace: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false };
+/** Three at the start, to show that there can be several. */
+const startRules = (...first) => [...first, newRule(), newRule(), newRule()].slice(0, Math.max(3, first.length));
 let rules = [], all = false, hide = false, naming = false;
 
 const OPTIONS = [
   ['caseSensitive', 'case', 'Aa', 'Match case'], ['wholeWord', 'word', 'word', 'Whole word: “cat” isn’t found in “category”'],
   ['regexp', 're', 'RegEx', 'Regular expression'], ['extended', 'extended', '\\n', EXTENDED_HELP]
 ];
-const newRule = (kind) => ({ kind, find: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false });
+const newRule = (kind = '') => ({ kind, find: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false });
 
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
@@ -123,7 +125,7 @@ function drawFind() {
   }
   const buttons = [button('next', 'Next', () => command(findNext), 'Enter', 'primary'), button('prev', 'Previous', () => command(findPrevious), 'Shift+Enter')];
   if (tab === 'replace') buttons.push(Object.assign(button('replaceOne', 'Replace', () => command(replaceNext)), { disabled: fixed }), Object.assign(button('replaceAll', 'Replace all', () => command(replaceAll)), { disabled: fixed }));
-  else buttons.push(button('select', 'Select all', () => { command(selectMatches); }, 'Select every match, to edit them together'), button('toFilter', 'Filter lines', () => { rules = [{ ...newRule('keep'), ...what, replace: undefined }]; all = false; show('filter'); }, 'Show only the lines with this'));
+  else buttons.push(button('select', 'Select all', () => { command(selectMatches); }, 'Select every match, to edit them together'), button('toFilter', 'Filter lines', () => { rules = startRules({ ...newRule('keep'), ...what, replace: undefined }); all = false; show('filter'); }, 'Show only the lines with this'));
   parts.push(row(...buttons, note));
   return parts;
 }
@@ -131,7 +133,8 @@ function drawFind() {
 // ---------------------------------------------------------------- filter
 
 const saved = () => (Array.isArray(app.settings.filters) ? app.settings.filters.filter((f) => f && typeof f.name === 'string' && Array.isArray(f.rules)) : []);
-const same = (f) => JSON.stringify([f.rules, !!f.all]) === JSON.stringify([rules, all]);
+const typed = (list) => list.filter((r) => r.find);
+const same = (f) => JSON.stringify([typed(f.rules), !!f.all]) === JSON.stringify([typed(rules), all]);
 
 let filterTimer = 0, took = 0;
 /** Shows the rules in the text and counts the lines, a moment later if that takes long. */
@@ -154,8 +157,9 @@ function filterNow(edited = false) {
     problem.textContent = r.problems[i];
     problem.hidden = !r.problems[i];
   });
-  $('[data-sum]').textContent = r.live ? `Keeps ${r.kept} of ${r.total} line${r.total === 1 ? '' : 's'}` : 'Type what to look for in a filter';
-  $('[name=reset]').disabled = !hide && !all && rules.length === 1 && same({ rules: [newRule('keep')] });
+  $('[data-sum]').textContent = r.live ? `Keeps ${r.kept} of ${r.total} line${r.total === 1 ? '' : 's'}` : typed(rules).length ? 'Click + or − in front of a filter' : 'Type what to look for in a filter';
+  $('[name=reset]').disabled = !hide && !all && JSON.stringify(rules) === JSON.stringify(startRules());
+  if ($('[name=saveRules]')) $('[name=saveRules]').disabled = !typed(rules).length;
   $('[name=toTab]').disabled = !r.live;
   $('[name=apply]').disabled = !r.live || !others || view.state.readOnly;
   $('[name=fade]').setAttribute('aria-pressed', String(!hide));
@@ -170,21 +174,16 @@ function filterNow(edited = false) {
 }
 
 function drawRule(rule, i) {
-  // Two shapes, a filled ✓ and an outlined ✗, as not everyone tells the colours apart.
-  const kind = el('button', { class: 'sw-kind', type: 'button', name: 'kind' });
-  const say = () => {
-    const keep = rule.kind === 'keep', label = keep ? 'Keep lines with this. Click to remove them instead' : 'Remove lines with this. Click to keep them instead';
-    kind.className = 'sw-kind ' + rule.kind;
-    kind.innerHTML = `<svg viewBox="0 0 24 24"><path d="${keep ? 'M5 12.5l5 5L19 7' : 'M6 6l12 12M18 6L6 18'}"/></svg>`;
-    kind.title = label;
-    kind.setAttribute('aria-label', label);
-  };
-  kind.onclick = () => { rule.kind = rule.kind === 'keep' ? 'remove' : 'keep'; say(); showAny(); refilter(); };
-  say();
+  const kinds = [['keep', '+', 'Keep the lines with this'], ['remove', '−', 'Remove the lines with this']].map(([kind, sign, label]) => {
+    const b = el('button', { class: 'sw-kind ' + kind, type: 'button', name: kind, title: label, 'aria-label': label, 'aria-pressed': String(rule.kind === kind) }, sign);
+    // Clicked again, it lets go: the filter does nothing until one is chosen.
+    b.onclick = () => { rule.kind = rule.kind === kind ? '' : kind; for (const k of kinds) k.setAttribute('aria-pressed', String(k.name === rule.kind)); showAny(); refilter(); };
+    return b;
+  });
   const text = field('rule', 'Text in the line', rule.find, () => { rule.find = text.value; refilter(); });
-  const x = el('button', { class: 'dlg-x', type: 'button', name: 'removeRule', title: 'Delete this filter', 'aria-label': 'Delete this filter', onclick: () => { rules.splice(i, 1); draw(); win.querySelectorAll('[name=rule]')[Math.min(i, rules.length - 1)]?.focus(); } });
+  const x = el('button', { class: 'dlg-x', type: 'button', name: 'removeRule', title: 'Delete this filter', 'aria-label': 'Delete this filter', onclick: () => { rules.splice(i, 1); if (!rules.length) rules.push(newRule()); draw(); win.querySelectorAll('[name=rule]')[Math.min(i, rules.length - 1)]?.focus(); } });
   x.innerHTML = icon('line.deleteLine');
-  const line = el('div', { class: 'sw-row sw-rule' }, kind, text, ...options(rule, () => refilter()), el('span', { class: 'sw-hits', title: 'Lines that have this' }), x);
+  const line = el('div', { class: 'sw-row sw-rule' }, ...kinds, text, ...options(rule, () => refilter()), el('span', { class: 'sw-hits', title: 'Lines that have this' }), x);
   return [line, el('div', { class: 'sw-problem', role: 'status', hidden: true })];
 }
 
@@ -215,8 +214,8 @@ async function reset() {
 function showAny() { win.querySelector('.sw-any').hidden = rules.filter((r) => r.kind === 'keep').length < 2; }
 
 function drawFilter() {
-  if (!rules.length) rules = [newRule('keep')];
-  const add = () => { rules.push(newRule('keep')); draw(); [...win.querySelectorAll('[name=rule]')].at(-1).focus(); };
+  if (!rules.length) rules = startRules();
+  const add = () => { rules.push(newRule()); draw(); [...win.querySelectorAll('[name=rule]')].at(-1).focus(); };
   const parts = [], sets = saved();
 
   if (naming) {
@@ -225,14 +224,14 @@ function drawFilter() {
     const save = () => {
       const n = name.value.trim();
       if (!n) { name.focus(); return; }
-      app.setSetting('filters', [...sets.filter((f) => f.name !== n), { name: n, rules: structuredClone(rules), all }]);
+      app.setSetting('filters', [...sets.filter((f) => f.name !== n), { name: n, rules: structuredClone(typed(rules)), all }]);
       done();
     };
     name.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); save(); } else if (e.key === 'Escape') { e.stopPropagation(); done(); } };
     parts.push(row(name, button('saveName', 'Save', save, '', 'primary'), button('cancelName', 'Cancel', done)));
   } else {
     const list = el('select', { name: 'filters', 'aria-label': 'Saved filters' }, el('option', { value: '-1' }, 'Saved filters…'), ...sets.map((f, i) => el('option', { value: String(i) }, f.name)));
-    list.onchange = () => { const f = sets[list.value]; if (f) { rules = f.rules.map((r) => ({ ...newRule('keep'), ...r })); all = !!f.all; draw(); } };
+    list.onchange = () => { const f = sets[list.value]; if (f) { rules = startRules(...f.rules.map((r) => ({ ...newRule('keep'), ...r }))); all = !!f.all; draw(); } };
     const save = button('saveRules', 'Save filters…', () => { naming = true; draw(); win.querySelector('[name=filterName]').select(); }, 'Keep these filters under a name, to use them again');
     parts.push(row(...(sets.length ? [list] : []), save, ...(sets.length ? [button('forget', 'Forget', () => { app.setSetting('filters', sets.filter((_, i) => i !== +list.value)); draw(); }, 'Take these filters out of the list')] : [])));
   }
@@ -242,7 +241,7 @@ function drawFilter() {
   any.onchange = () => { all = !!any.value; refilter(); };
   parts.push(
     el('div', { class: 'sw-rules' }, ...rules.flatMap(drawRule)),
-    row(button('addFilter', 'Add filter', add), el('label', { class: 'sw-any' }, 'Keep lines with ', any, ' of the ✓ filters')),
+    row(button('addFilter', 'Add filter', add), el('label', { class: 'sw-any' }, 'Keep lines with ', any, ' of the + filters')),
     el('div', { class: 'sw-row sw-mode', hidden: true }, el('span'), button('toSource', 'Source mode', app.toSource)),
     el('div', { class: 'sw-row sw-end' }, el('span', { class: 'sw-note', role: 'status', 'data-sum': '' }), el('span', { class: 'sw-label' }, 'Other lines:'),
       button('fade', 'Fade', () => { hide = false; filterNow(); }), button('hide', 'Hide', () => { hide = true; filterNow(); }, 'Show only the lines that stay. The file doesn’t change')),

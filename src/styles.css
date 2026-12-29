@@ -638,14 +638,14 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .sw-note.bad { color: var(--n); font-weight: 600; }
 .sw-rules { display: flex; flex-direction: column; gap: 6px; overflow: auto; max-height: max(110px, calc(100vh - 330px)); }
 .sw-rule { flex-wrap: nowrap; flex-shrink: 0; }
-.sw-kind { all: unset; box-sizing: border-box; flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--ac); border-radius: 5px; cursor: default; }
-.sw-kind.keep { background: var(--ac); color: var(--pn); }
-.sw-kind.remove { border-color: #e5534b; color: #e5534b; }
+.sw-kind { all: unset; box-sizing: border-box; flex: none; width: 30px; height: 30px; text-align: center; line-height: 27px; font: 600 19px/27px var(--ui); color: var(--mu); border: 1px solid var(--bd); border-radius: 5px; cursor: default; }
+.sw-kind:hover { color: var(--tx); border-color: var(--mu); }
+.sw-kind.keep[aria-pressed=true] { background: var(--ac); border-color: var(--ac); color: var(--pn); }
+.sw-kind.remove[aria-pressed=true] { background: #c93c37; border-color: #c93c37; color: #fff; }
 .sw-kind:focus-visible { outline: 2px solid var(--tx); outline-offset: 1px; }
-.sw-kind svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .sw-reset { margin-left: auto; }
 .sw-hits { flex: none; min-width: 34px; text-align: right; color: var(--mu); font-variant-numeric: tabular-nums; }
-.sw-problem { color: var(--n); font-weight: 600; font-size: 12px; padding-left: 36px; }
+.sw-problem { color: var(--n); font-weight: 600; font-size: 12px; padding-left: 70px; }
 .sw-any, .sw-label { color: var(--mu); margin-left: auto; }
 .sw-mode { color: var(--mu); }
 .sw-end { border-top: 1px solid var(--bd); padding-top: 9px; }

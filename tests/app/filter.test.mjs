@@ -22,19 +22,24 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   same('no rule, nothing faded', await nums('.cm-filter-out'), '');
 
   // ---- rules
+  same('three empty filters', await ev(`return [...document.querySelectorAll('.sw [name=rule]')].map((e)=>e.value)`), ['', '', '']);
+  same('with + and − off', await ev(`return document.querySelectorAll('.sw-kind[aria-pressed=false]').length`), 6);
   await type(0, 'ERROR');
+  same('nothing happens before + or −', [await sum(), await nums('.cm-filter-out')], ['Click + or − in front of a filter', '']);
+  await click('keep');
   same('one keep rule', await sum(), 'Keeps 3 of 8 lines');
   same('the others are faded', await nums('.cm-filter-out'), '13458');
   same('crossed out with a −, not only another colour', await ev(`const l=document.querySelector('.cm-filter-out');return [getComputedStyle(l,'::before').content,getComputedStyle(l).textDecorationLine]`), ['"−"', 'line-through']);
   await click('word'); same('whole words', await sum(), 'Keeps 2 of 8 lines');
-  await click('addFilter'); await type(1, '^\\d warn'); same('plain text is plain text', await sum(), 'Keeps 2 of 8 lines');
+  await click('keep', 1); await type(1, '^\\d warn'); same('plain text is plain text', await sum(), 'Keeps 2 of 8 lines');
   await click('re', 1); same('a regular expression, either case', await sum(), 'Keeps 3 of 8 lines');
   await click('case', 1); same('match case', await sum(), 'Keeps 2 of 8 lines'); await click('case', 1);
-  await click('addFilter'); await click('kind', 2); await type(2, 'health');
+  await click('remove', 2); await type(2, 'health');
   same('a remove rule wins', [await sum(), await nums('.cm-filter-out')], ['Keeps 2 of 8 lines', '135678']);
   same('lines with each rule', await ev(`return [...document.querySelectorAll('.sw-hits')].map((x)=>x.textContent)`), ['2', '1', '2']);
-  await click('kind', 2); same('clicked again it keeps lines', await sum(), 'Keeps 4 of 8 lines'); await click('kind', 2);
-  same('✓ and ✗ are not only colours', await ev(`return new Set([...document.querySelectorAll('.sw-kind path')].map((p)=>p.getAttribute('d'))).size`), 2);
+  await click('keep', 2); same('+ instead keeps lines', [await sum(), await ev(`return [...document.querySelectorAll('.sw-rule')].at(-1).querySelectorAll('[aria-pressed=true].sw-kind').length`)], ['Keeps 4 of 8 lines', 1]);
+  await click('keep', 2); same('clicked again, neither', await sum(), 'Keeps 3 of 8 lines'); await click('remove', 2);
+  await click('addFilter'); same('a fourth, empty one changes nothing', [await ev(`return document.querySelectorAll('.sw-rule').length`), await sum()], [4, 'Keeps 2 of 8 lines']); await click('removeRule', 3);
   await pick('all', 'all'); same('all of the keep rules', await sum(), 'Keeps 0 of 8 lines'); await pick('all', '');
   await type(1, '('); ok('a wrong regular expression says so', /doesn’t work/.test(await q('.sw-rule:nth-of-type(3) + .sw-problem')), await q('.sw-rules'));
   same('and is left out', await sum(), 'Keeps 1 of 8 lines');
@@ -98,9 +103,9 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   if (process.env.KEEP_SHOT) { await click('hide'); await ev(`document.querySelector('.sw [name=rule]').focus()`); await wait(500); await t.shot(process.env.KEEP_SHOT); await click('fade'); }
   await click('reset'); await answer('Cancel'); same('Cancel keeps the filters', await ev(`return document.querySelectorAll('.sw [name=rule]').length`), 3);
   await click('reset'); await answer('Reset');
-  same('Reset clears them', [await ev(`return [...document.querySelectorAll('.sw [name=rule]')].map((e)=>e.value)`), await nums('.cm-filter-out'), await text()], [[''], '', log]);
+  same('Reset clears them', [await ev(`return [...document.querySelectorAll('.sw [name=rule]')].map((e)=>e.value)`), await nums('.cm-filter-out'), await text()], [['', '', ''], '', log]);
   same('but not the saved ones', t.saved().filters.length, 1);
-  await type(0, 'one');
+  await type(0, 'one'); await click('keep');
 
   // ---- notes in Rendered mode
   await t.open('n.md'); await t.run('view.rendered'); await t.run('search.filter'); await wait(150);
