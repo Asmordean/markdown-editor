@@ -2,10 +2,11 @@
 // empty window (window.open; multiwindow.rs makes it a ForgePad one) and moves the dialog's elements there. That
 // window shares this page's process and JavaScript, so the dialogs' code works on them as if they were still here.
 // Where that can't be done, or Preferences turn it off, a dialog shows over the page as before.
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri as runsInTauri } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { initTips } from './tips.js';
 
+const isTauri = runsInTauri(); // not in the browser preview
 let app; // see initFloats in main.js
 const floats = []; // the open ones, oldest first
 let made = 0;

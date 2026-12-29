@@ -24,7 +24,7 @@ app.on('exit', (c) => console.log('app exit', c));
 let b; for (let i = 0; i < 40 && !b; i++) { await wait(500); b = await chromium.connectOverCDP('http://127.0.0.1:9222').catch((e) => { if (i === 39) console.log(e.message); return null; }); }
 if (!b) { shot('failed'); console.log(ps('Get-CimInstance Win32_Process | Where-Object { $_.Name -match "forgepad|webview2" } | ForEach-Object { $_.CommandLine }'), fg()); console.log(ps('Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess | Out-String')); process.exit(1); }
 const ctx = b.contexts()[0];
-const errors = []; const main = ctx.pages()[0];
+const errors = []; let main; for (let i = 0; i < 40 && !main; i++) { main = ctx.pages()[0]; await wait(250); } if (!main) { console.log('no page', JSON.stringify(await (await fetch('http://127.0.0.1:9222/json')).json())); process.exit(1); }
 for (const p of [main]) { p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text())); }
 await main.waitForFunction(() => window.forgePad && document.querySelector('.tab'));
 await wait(1500);
