@@ -12,7 +12,7 @@ public class U{[DllImport("user32.dll")]public static extern IntPtr GetForegroun
 const fg = () => ps(W + `$h=[U]::GetForegroundWindow();$s=New-Object Text.StringBuilder 200;[void][U]::GetWindowText($h,$s,200);$r=New-Object U+R;[void][U]::GetWindowRect($h,[ref]$r);"$($s.ToString()) [$($r.l),$($r.t),$($r.r-$r.l)x$($r.b-$r.t)]"`);
 const xClose = (t) => ps(W + `[void][U]::PostMessage([U]::FindWindow($null,"${t}"),0x10,0,0)`);
 const move = (t, x, y, w, h) => ps(W + `[void][U]::MoveWindow([U]::FindWindow($null,"${t}"),${x},${y},${w},${h},$true)`);
-const shot = (n) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen(0,0,0,0,$b.Size);$i.Save("$pwd\\shots\\${n}.png")`);
+const shot = (n) => console.log(ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen(0,0,0,0,$b.Size);$k=New-Object Drawing.Bitmap $i,([int]($b.Width*0.8)),([int]($b.Height*0.8));$m=New-Object IO.MemoryStream;$k.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg);'SHOT ${n} '+[Convert]::ToBase64String($m.ToArray())`));
 const keys = (k) => ps(`Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.SendKeys]::SendWait("${k}")`);
 mkdirSync('shots', { recursive: true });
 const vault = process.cwd() + '\\tryvault'; mkdirSync(vault, { recursive: true }); writeFileSync(vault + '\\a.txt', 'one\ntwo\nthree two\n');

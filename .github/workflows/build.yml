@@ -11,6 +11,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with: { name: forgepad-Windows, path: bin, run-id: 52571428757, github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: |
+          foreach ($r in 'HKLM','HKCU') { New-Item -Force "${r}:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" | New-ItemProperty -Name forgepad.exe -Value '--remote-debugging-port=9222' }
       - shell: bash
         continue-on-error: true
         run: npm i --no-save playwright-core && node .github/try-windows.mjs "$(cygpath -w "$PWD/bin/forgepad.exe")"
