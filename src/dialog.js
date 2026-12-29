@@ -97,7 +97,7 @@ function addHelp(modal, button, moveTo) {
 }
 
 /** Lets `bar` drag the dialog. Returns moveTo(left, top). */
-function makeDraggable(modal, bar) {
+export function makeDraggable(modal, bar) {
   // Part of the title bar always stays inside the window, so it can be dragged back.
   const moveTo = (left, top) => {
     if (!modal.classList.contains('moved')) {

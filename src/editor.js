@@ -24,6 +24,7 @@ import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBloc
 import { showMinimap } from './minimap.js';
 import { rowSelection } from './selection.js';
 import { searching } from './search.js';
+import { lineFilter } from './filter.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
@@ -72,10 +73,9 @@ export const chrome = EditorView.theme({
   '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--ac) 18%, transparent)' },
   '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--n) 30%, transparent)' },
   '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--n) 55%, transparent)' },
-  '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)' },
+  // CodeMirror puts them at 300, over the app's menus and dialogs.
+  '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)', zIndex: '4' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--bd)' },
-  '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12.5px' },
-  '.cm-search-note': { fontSize: '12px', fontWeight: '600' },
   '.cm-textfield': { background: 'var(--bg)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px', padding: '3px 6px' },
   '.cm-button': { backgroundImage: 'none', background: 'var(--ch)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px' },
   '.cm-tooltip': { background: 'var(--pn)', border: '1px solid var(--bd)', color: 'var(--tx)' },
@@ -190,6 +190,7 @@ export function createState(opts) {
       writingConf.of(writingModes(opts.writing)),
       highlightSelectionMatches(),
       searching,
+      lineFilter,
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),

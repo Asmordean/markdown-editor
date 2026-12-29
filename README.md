@@ -163,9 +163,11 @@ editors I use into a single application without going too far overboard.
   the mistake, which gets an orange underline and a note of what's wrong.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
-- **Search for line breaks and tabs**: with *extended* on, find and replace know `\n` or `\r\n` (a line break, whatever
+- **Filter Lines** (Search menu): keep or remove lines by several rules, plain text or regex. The other lines are faded
+  or hidden without changing the file; the result can go to a new tab, and rules can be saved.
+- **Search for line breaks and tabs**: with the `\n` button on, find and replace know `\n` or `\r\n` (a line break, whatever
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
-- Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
+- Notepad++-style toolbar, find/replace in a movable window (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
   word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
@@ -413,7 +415,9 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |
 | `src/vaultcolours.js` | Colours of files and folders in the Vault list |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
-| `src/search.js` | The search panel, and `\n`, `\t` and other codes in searches |
+| `src/search.js` | What searches look for: `\n`, `\t` and other codes |
+| `src/searchwindow.js` | The window with Find, Replace and Filter |
+| `src/filter.js` | Filter Lines: its rules, and fading or hiding lines in the editor |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
 | `src/extended.js` | Highlight, one-tilde strikethrough, sub/superscript and `> [!NOTE]` boxes |
 | `src/html.js` | HTML tags inside notes: which are drawn, and made safe |

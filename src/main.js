@@ -6,7 +6,7 @@ import { syntaxTree } from '@codemirror/language';
 import { hasPartialLinks, htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
-import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
+import { gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getOriginalDoc, unifiedMergeView } from '@codemirror/merge';
@@ -37,6 +37,8 @@ import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock,
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { initSearch } from './search.js';
+import { initSearchWindow, openSearch, followSearch } from './searchwindow.js';
+import { visibleText } from './filter.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
@@ -966,7 +968,7 @@ async function clip(kind) {
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? view.state.sliceDoc(r.from, r.to);
+  const text = block ?? visibleText(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
@@ -1136,8 +1138,9 @@ const commands = {
   'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
   'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
   'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
-  'search.find': () => { openSearchPanel(ev()); },
-  'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
+  'search.find': () => openSearch('find'),
+  'search.replace': () => openSearch('replace'),
+  'search.filter': () => openSearch('filter'),
   'search.gotoLine': () => gotoLine(ev()),
   'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
   'view.split': () => (isSplit() ? closeSplit() : openSplit(cur())),
@@ -1279,7 +1282,7 @@ const menus = {
     ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
     ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
-  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Filter Lines…', 'search.filter', ''], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
@@ -1982,6 +1985,7 @@ function refreshChrome() {
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
   updateStatus();
+  followSearch();
 }
 
 /** The selected text: a block's lines (with the spaces past the ends of lines), or each selection's. */
@@ -3958,6 +3962,29 @@ function showPalette() { closePopup(); openPalette(paletteItems()); }
 // ---------------------------------------------------------------- find in files hookup
 
 initSearch({ settings, setSetting });
+initSearchWindow({
+  settings, setSetting, flash, views,
+  view: ev,
+  /** The file being searched, and why its text can't be searched or its lines filtered, if so. */
+  file: () => {
+    const tab = cur(), board = L.isCanvas(tab?.lang) && modeNow() === 'rendered';
+    return {
+      tab, side: pane.n,
+      noSearch: board ? 'Switch to Source mode (Ctrl+/) to search a canvas' : '',
+      noFilter: tab?.diffOn ? 'Close the comparison to filter its lines' : modeNow() === 'rendered' ? 'Switch to Source mode to see the filter in the text' : ''
+    };
+  },
+  toSource: () => setMode('source'),
+  usePaneOf: (v) => { const p = paneOf(v); if (p) focusPane(p); },
+  /** The lines a filter kept, in a new tab: as private as the file they're from. */
+  async openKept(text) {
+    const from = cur(), dot = from.name.lastIndexOf('.'), end = dot > 0 ? from.name.slice(dot) : '';
+    const tab = await makeTab({ name: `${end ? from.name.slice(0, dot) : from.name} filtered${end}`, text, dirty: true, lang: from.lang, langLocked: from.langLocked, mode: 'source', eol: from.eol });
+    tab.secure = !!from.secure;
+    if (from.admin === 'read') tab.admin = 'read';
+    addTab(tab);
+  }
+});
 initFindInFiles({
   settings,
   currentPath: () => cur()?.path,

@@ -138,11 +138,27 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 > **Replace all** can be undone in open tabs only. Other files are changed on disk straight away.
 
+## Filter lines
+
+<!-- also: search, multiple, several rules, regex, grep, log, keep, remove, delete lines, hide lines, bookmark, notepad++ -->
+
+**Search › Filter Lines…** shows only the lines you want, by as many rules as you like. It's the third tab of the search window.
+
+- A **Keep** rule is for lines that stay, a **Remove** rule for lines that go. Remove rules win. With no keep rules, everything else stays.
+- **Aa**, **ab**, **.\*** and `\n` work as in Find in Files, for each rule. The number is how many lines have it.
+- **Fade** crosses the other lines out. **Hide** leaves them out, also after you close the window. A bar over the text brings them back.
+- **To new tab** copies the lines that stay. **Delete rest** deletes the others from your file, and `Ctrl+Z` brings them back.
+- **Save rules…** keeps the rules under a name.
+
+While lines are hidden, edits that would change them are refused, Find and Replace skip them, and copied text leaves them out. Going to one, from the outline for example, shows it again.
+
+> Markdown notes are filtered in Source mode (`Ctrl+/`).
+
 ## Line breaks and tabs in searches
 
 <!-- also: extended, find, replace, special characters, control characters, newline, crlf, escape, unicode, notepad++, regex -->
 
-Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` button in Find in Files. Without it, the search is for exactly what you type.
+Turn on the `\n` button in the search window (`Ctrl+F`, `Ctrl+H`) or in Find in Files. Without it, the search is for exactly what you type.
 
 | Type | For |
 |---|---|
@@ -153,7 +169,7 @@ Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` butto
 
 Both line break codes find every line break, whatever the file uses, and the file keeps its own kind.
 
-Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without **extended**, and can match across lines. Their replacements can have `\n` and `\t`.
+Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without that button, and can match across lines. Their replacements can have `\n` and `\t`.
 
 ## Compare files
 

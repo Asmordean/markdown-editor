@@ -10,12 +10,12 @@ const files = {
 await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   const { ev, ok, same, text } = t;
   const read = (name) => readFileSync(`${t.vault}/${name}`, 'utf8');
-  const field = (name) => `document.querySelector('.cm-search [name=${name}]')`;
-  const type = (name, value) => ev(`const e=${field(name)};e.value=arguments[0];e.dispatchEvent(new Event('change'))`, value);
+  const field = (name) => `document.querySelector('.sw [name=${name}]')`;
+  const type = (name, value) => ev(`const e=${field(name)};e.value=arguments[0];e.dispatchEvent(new Event('input'))`, value);
   const press = async (name) => { await ev(`${field(name)}.click()`); await wait(40); };
-  const on = (name) => ev(`return ${field(name)}.checked`);
+  const on = (name) => ev(`return ${field(name)}.getAttribute('aria-pressed')==='true'`);
   const set = async (name, want) => { if ((await on(name)) !== want) await press(name); };
-  const note = () => ev(`return document.querySelector('.cm-search-note').textContent`);
+  const note = () => ev(`return document.querySelector('.sw-note').textContent`);
   const swap = async (from, find, replace) => { await t.put(from); await type('search', find); await type('replace', replace); await press('replaceAll'); return text(); };
 
   // ---- the search panel
@@ -35,7 +35,7 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   same('$ is only a $', await swap('a\nb', '\\n', '$&'), 'a$&b');
   await t.put('|a\nb\nc'); await type('search', '\\n'); await press('next'); await press('next');
   same('find goes to the next one', await ev(`const r=window.forgePad.view.state.selection.main;return [r.from,r.to]`), [3, 4]);
-  await type('replace', '-'); await ev(`document.querySelector('.cm-search button[name=replace]').click()`); await wait(40);
+  await type('replace', '-'); await ev(`document.querySelector('.sw [name=replaceOne]').click()`); await wait(40);
   same('replace changes one', await text(), 'a\nb-c');
 
   await t.put('a\nb'); await type('search', '\\r'); await type('replace', ''); await press('replaceAll');
@@ -88,7 +88,7 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   await find(',\\n');
   const replaceAll = async (w) => {
     await ev(`document.getElementById('ff-r').value=arguments[0];document.getElementById('ff-replace').click()`, w);
-    await until(() => ev(`const b=[...document.querySelectorAll('button')].find((x)=>x.offsetParent&&x.textContent==='Replace all'&&x.id!=='ff-replace');b?.click();return !!b`), 'question');
+    await until(() => ev(`const b=[...document.querySelectorAll('button')].find((x)=>x.offsetParent&&x.textContent==='Replace all'&&x.id!=='ff-replace'&&!x.closest('.sw'));b?.click();return !!b`), 'question');
   };
   await replaceAll(';\\n\\t');
   await until(() => read('more/lf.log') === 'a;\n\tb;\n\tc\n', 'replaced in a closed file').catch(() => {});

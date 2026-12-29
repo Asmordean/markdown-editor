@@ -118,7 +118,7 @@ const noteDecos = (state) => state.facet(EditorView.decorations).filter((d) => t
 /**
  * What line n shows on screen, going by those decorations:
  *   { under: true }      a line under a block widget that starts on an earlier line (a drawn table);
- *   { block, last }      the first line of such a widget: its estimated height (or -1), its last line;
+ *   { block, last }      the first line of such a widget: its estimated height (or -1; 0 for hidden lines), its last line;
  *   { look, styles, parts, extra } otherwise: its line styles (and a key for them), its text as shown
  *     ({ from, to } runs and { at, gap: 1 } for an inline widget), and the height of block widgets
  *     drawn under it (a diagram's preview).
@@ -416,6 +416,7 @@ class Painter {
     // Under a table that was drawn since the rows were counted (they're counted again once typing
     // pauses): its text, as it is.
     if (v.under) return Array.from({ length: last - first + 1 }, (_, i) => { const l = doc.line(first + i); return { dy: i, pieces: [{ from: l.from, to: l.to }] }; });
+    if (v.block === 0) return []; // hidden lines at the very top (others go with the line above them)
     if (v.block !== undefined) { // a drawn table: its lines, as many as fit in its rows
       const fit = Math.max(1, Math.min(last - first + 1, Math.floor(map.counts[first - 1])));
       return Array.from({ length: fit }, (_, i) => { const l = doc.line(first + i); return { dy: i, pieces: [{ from: l.from, to: l.to }] }; });
@@ -680,7 +681,7 @@ const minimapView = ViewPlugin.fromClass(class {
       unit: plain.lineHeight,
       widthOf,
       rowsOf: (v, n) => {
-        if (v.block !== undefined) return Math.max(1, v.block > 0 ? v.block / plain.lineHeight : v.last - n + 1);
+        if (v.block !== undefined) return v.block === 0 ? 0 : Math.max(1, v.block > 0 ? v.block / plain.lineHeight : v.last - n + 1);
         const m = painter.metrics(v.look, v.styles);
         return (wrapText(shownText(view.state, v.parts), m.font, widthOf(m)).length * m.lineHeight + v.extra) / plain.lineHeight;
       }

@@ -4,6 +4,20 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Filter Lines** (Search menu): rules that keep or remove lines, each with plain text or a regular expression.
+  The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
+  can go to a new tab, or the rest can be deleted in one step. Rules can be saved under a name to use them again.
+  Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
+- The search window says how many matches there are and which one you're at.
+
+### Changed
+
+- **Find and Replace are in a window over the text**, with a tab each, instead of a panel at the bottom. It can be
+  dragged, remembers its place, turns see-through while you work in the text and moves off a match it would cover.
+  It keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
+
 ## 1.6.4 (2026-12-28)
 
 ### Added
