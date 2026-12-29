@@ -4,6 +4,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
+  still in Format › Table.
+
 ## 1.6.4 (2026-12-28)
 
 ### Added

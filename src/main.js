@@ -1303,12 +1303,14 @@ const menus = {
           c('rowAbove', 'Add row above'), c('rowBelow', 'Add row below', 'Enter at row end'), c('colLeft', 'Add column left'), c('colRight', 'Add column right'), '-',
           c('deleteRow', 'Delete row'), c('deleteCol', 'Delete column'), '-',
           c('alignLeft', 'Align column left'), c('alignCentre', 'Align column centre'), c('alignRight', 'Align column right'), '-',
-          ['Convert table to CSV', 'table.toCsv', '', null, !cur() || !inTable(ev().state)],
-          ['Convert CSV to table', 'csv.toTable', '', null, !cur() || cur().binary || L.isCanvas(cur().lang)],
+          ...tableCsvItems(),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
+  Tools: () => [
+    ['Convert', { sub: () => tableCsvItems() }]
+  ],
   Language: () => languageItems(),
   Macro: () => {
     const saved = settings.macros || [];
@@ -1344,6 +1346,12 @@ const NOT_IN_MENUS = [
   ['Open Note by Name…', 'note.switch', 'Ctrl+Shift+O'], ['Close Tab', 'file.close', 'Ctrl+W'], ['Close Other Tabs', 'file.closeOthers', ''],
   ['Close Window', 'file.closeWindow', 'Ctrl+Shift+W'], ['Recently Closed Windows…', 'file.closedWindows', ''],
   ['Encoding…', 'file.encoding', '']
+];
+
+/** In Format › Table and in Tools › Convert. */
+const tableCsvItems = () => [
+  ['Convert table to CSV', 'table.toCsv', '', null, !cur() || !inTable(ev().state)],
+  ['Convert CSV to table', 'csv.toTable', '', null, !cur() || cur().binary || L.isCanvas(cur().lang)]
 ];
 
 function languageItems() {
