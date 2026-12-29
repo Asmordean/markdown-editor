@@ -4,11 +4,13 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+## 1.6.4 (2026-12-28)
+
 ### Added
 
-- **Tables and CSV.** Format › Table, or a right-click on a table or CSV, converts the Markdown table at the caret to CSV in a new tab, and CSV to a
-  Markdown table: selected lines in a note are replaced by the table, and a `.csv` file gives one in a new tab.
-  Commas, semicolons and tabs are recognized.
+- **Tables and CSV.** Format › Table, or a right-click on a table or CSV, converts the Markdown table at the caret
+  to CSV in a new tab, and CSV to a Markdown table: selected lines in a note are replaced by the table, and a
+  `.csv` file gives one in a new tab. Commas, semicolons and tabs are recognized.
 - **ForgePad Help** (Help menu, `F1`): what's special about ForgePad and how to use it, with a search. It works
   offline, and you can keep working in your note while it's open.
 - **Comparisons side by side.** Diff View, File › Open Diff… and both kinds of Compare show the two texts beside
