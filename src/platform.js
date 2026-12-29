@@ -477,6 +477,8 @@ export async function hasPassphrase(config) {
 }
 /** Whether the right-click menu may offer Paste as image (a Markdown note has the focus). */
 export const setPicturePaste = (on) => (isTauri ? invoke('set_picture_paste', { on }).catch(() => {}) : Promise.resolve());
+/** The picture on the clipboard as onPasteAsImage gets it, or null; without `read`, only what kind it is. */
+export const pictureClip = (read) => (isTauri ? invoke('picture_clip', { read }).catch(() => null) : Promise.resolve(null));
 /** Events for this window. (The API's own listen() would also hear those meant for the others.) */
 function listenHere(name, cb) { return getCurrentWebviewWindow().listen(name, (e) => cb(e.payload)); }
 /** cb(clip) when Paste as image is chosen: { kind: 'files', paths } | { kind: 'image', png } | { kind: 'web', url }. */

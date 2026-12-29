@@ -1154,6 +1154,12 @@ fn clipboard_picture(_read: bool) -> Option<PictureClip> {
     None
 }
 
+/// The picture on the clipboard, for the right-click menu ForgePad draws itself on tables and CSV.
+#[tauri::command]
+fn picture_clip(read: bool) -> Option<PictureClip> {
+    clipboard_picture(read)
+}
+
 /// The page's address in the header of Windows' "HTML Format": lines of Name:value before the HTML.
 #[cfg(any(windows, test))]
 fn source_url(html_format: &[u8]) -> Option<String> {
@@ -1409,6 +1415,7 @@ pub fn run() {
             write_base64,
             set_emoji_menu,
             set_picture_paste,
+            picture_clip,
             copy_file,
             open_file,
             elevated::write_text_as_admin,

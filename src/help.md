@@ -226,7 +226,7 @@ The handles at the left and bottom edges belong to the row and column you're in.
 
 In Source mode, `Tab` moves between cells and lines the columns up. `Enter` at the end of a row adds a row. Format › Table has the rest.
 
-Format › Table also converts to and from CSV:
+Format › Table, or a right-click on the table or CSV, also converts:
 
 - **Convert table to CSV** opens the table at the caret as CSV in a new tab.
 - **Convert CSV to table** replaces the selected lines, or those around the caret, with a table. In a `.csv` file, the table opens in a new tab. Commas, semicolons and tabs all work.

@@ -52,6 +52,17 @@ export function readCsv(text) {
   return parse(text, ',');
 }
 
+const LOOK = 20000; // characters looked at, so a right-click is never slow
+
+/** Whether text can be taken for CSV without asking: two rows or more, all with as many cells. */
+export function looksLikeCsv(text) {
+  const cut = text.length > LOOK;
+  try {
+    const rows = readCsv(cut ? text.slice(0, text.lastIndexOf('\n', LOOK) + 1) : text);
+    return rows.length > 1 && rows[0].length > 1 && rows.every((r) => r.length === rows[0].length);
+  } catch { return cut; } // cut off inside a quoted cell
+}
+
 /** A Markdown table's text for rows of cells; the first row is the header. */
 export function rowsToTable(rows) {
   return formatTable({ rows: rows.map((r) => r.map((c) => c.trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, '<br>'))), aligns: [] });

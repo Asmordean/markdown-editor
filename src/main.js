@@ -42,7 +42,7 @@ import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayR
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
-import { csvLines, putTable, readCsv, rowsToTable, tableToCsv } from './csv.js';
+import { csvLines, looksLikeCsv, putTable, readCsv, rowsToTable, tableToCsv } from './csv.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
@@ -3490,7 +3490,46 @@ window.addEventListener('fp-spell', ({ detail }) => {
   if (!list.length) items.push(['No suggestions', () => {}, '', null, true]);
   items.push('-', ['Add to Dictionary', () => { v.dispatch({ selection: was }); addWord(word); }, '']);
   if (v === ev() && !v.state.readOnly) items.push('-', ['Cut', 'edit.cut', 'Ctrl+X', null, sel.empty], ['Copy', 'edit.copy', 'Ctrl+C', null, sel.empty], ['Paste', 'edit.paste', 'Ctrl+V']);
+  const convert = v === ev() ? convertItems(v, detail.from) : [];
+  if (convert.length) items.push('-', ...convert);
   showPopup(items, { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) });
+});
+
+/**
+ * The conversions that fit a right-click at `pos`: the table there to CSV, or CSV to a table. In a note,
+ * that's the selection if it was clicked, or else the lines around the click, when they look like CSV.
+ */
+function convertItems(v, pos) {
+  const tab = tabOfView(v), { state } = v, { main } = state.selection;
+  if (!tab || tab.binary || L.isCanvas(tab.lang)) return [];
+  const inside = !main.empty && pos >= main.from && pos <= main.to;
+  const at = inside ? state : state.update({ selection: { anchor: pos } }).state;
+  const item = (label, cmd) => [[label, () => { if (v !== ev()) return; if (!inside) v.dispatch({ selection: { anchor: pos } }); run(cmd); }, '']];
+  if (inTable(at)) return item('Convert table to CSV', 'table.toCsv');
+  const file = /\.(csv|tsv)$/i.test(tab.name);
+  if (!file && !L.isMarkdown(tab.lang) && !(tab.lang === 'txt' && inside)) return [];
+  return (file && state.doc.length) || looksLikeCsv(csvLines(at).text) ? item('Convert CSV to table', 'csv.toTable') : [];
+}
+
+// A right-click on a table or CSV: a menu of ForgePad's own, with what the webview's has. (Items added to
+// the webview's menu, as Paste as image is, can't depend on what was clicked: it doesn't wait for the page.)
+document.addEventListener('contextmenu', async (e) => {
+  const v = ev();
+  if (e.defaultPrevented || !v?.contentDOM.contains(e.target)) return;
+  const m = v.state.selection.main, table = e.target.closest('.cm-lp-block');
+  let { clientX: x, clientY: y } = e, pos = m.head;
+  if (e.button === 2) pos = table?.querySelector('table') ? v.posAtDOM(table) : v.posAtCoords({ x, y });
+  else { const c = v.coordsAtPos(pos); if (c) { x = c.left; y = c.bottom; } } // the menu key
+  const convert = pos === null ? [] : convertItems(v, pos);
+  if (!convert.length) return;
+  e.preventDefault();
+  const fixed = v.state.readOnly;
+  const picture = !fixed && L.isMarkdown(tabOfView(v).lang) && await P.pictureClip(false);
+  const empty = v.state.selection.main.empty;
+  showPopup([['Cut', 'edit.cut', 'Ctrl+X', null, empty || fixed], ['Copy', 'edit.copy', 'Ctrl+C', null, empty], ['Paste', 'edit.paste', 'Ctrl+V', null, fixed],
+    ['Paste as plain text', 'edit.pastePlain', 'Ctrl+Shift+V', null, fixed],
+    ...(picture ? [['Paste as image', async () => pasteAsImage(await P.pictureClip(true)), '']] : []),
+    ['Select All', 'edit.selectAll', 'Ctrl+A'], '-', ...convert], { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) });
 });
 
 // The webview's own right-click menu (Back, Forward, Stop, Reload) means nothing in an
