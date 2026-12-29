@@ -5,7 +5,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
 const files = ['one', 'two', 'three'].map((n) => `${vault}/${n}.md`);
 files.forEach((p) => writeFileSync(p, `# ${p.split('/').pop()}\n\ntext\n`));
 const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });

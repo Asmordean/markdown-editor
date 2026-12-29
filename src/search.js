@@ -60,5 +60,6 @@ export const searching = [
   ])),
   Prec.lowest(keymap.of([{ key: 'Escape', run: () => hooks.escape() }])),
   EditorView.updateListener.of((u) => { if (searchPanelOpen(u.startState) && !searchPanelOpen(u.state)) hooks.closed(u.view); else if (u.docChanged || u.selectionSet) hooks.changed(u.view, u.docChanged); }),
-  EditorView.theme({ '.cm-panels:has(> .cm-search-none:only-child)': { display: 'none' } })
+  // Not display: none, as CodeMirror keeps found text clear of the panels by where they are.
+  EditorView.theme({ '.cm-panels:has(> .cm-search-none:only-child)': { height: '0', border: '0', overflow: 'hidden' } })
 ];

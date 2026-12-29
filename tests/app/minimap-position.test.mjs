@@ -8,7 +8,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true }, wrap: true, defaultMode: 'source', minimap: true }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true }, wrap: true, defaultMode: 'source', minimap: true }));
 // every third line is a long paragraph that wraps over several screen lines
 const long = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. '.repeat(5);
 writeFileSync(vault + '/wrap.md', '# Wrap\n' + Array.from({ length: 900 }, (_, i) => (i % 3 ? `Line ${i + 2}` : `Line ${i + 2} ${long}`)).join('\n') + '\n');

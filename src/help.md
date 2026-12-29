@@ -43,13 +43,15 @@ A few commands are only here, on the toolbar or on a tab's right-click menu: Ope
 
 ## Several windows
 
-<!-- also: multiple windows, detach, tear off, monitor, second screen, read-only copy, restore -->
+<!-- also: multiple windows, detach, tear off, monitor, second screen, dialogs, floating, read-only copy, restore -->
 
 Drag a tab out of the window, or right-click it › **Open in New Window**. Drop it on another ForgePad window to move it there. Unsaved text and undo history go along.
 
 - All open windows return at the next start (Preferences › General turns that off).
 - **Recently Closed Windows** in the command palette brings a closed window back with its files.
 - A file can be edited in one window at a time. Another window can open a read-only copy, which follows what is saved.
+
+Search, Help, Preferences and the other dialogs are windows too, so you can drag them off the text or to another screen. Search, Help and Preferences remember where you put them, except on Wayland, where the desktop decides. To have dialogs inside ForgePad's window instead, turn off Preferences › General › **Open dialogs in windows of their own**.
 
 ## Side panel and outline
 
@@ -138,15 +140,15 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 > **Replace all** can be undone in open tabs only. Other files are changed on disk straight away.
 
-## Filter lines
+## Multi Filter
 
-<!-- also: search, multiple, several rules, regex, grep, log, keep, remove, delete lines, hide lines, bookmark, notepad++ -->
+<!-- also: filter lines, search, multiple, several rules, regex, grep, log, keep, remove, delete lines, hide lines, bookmark, notepad++ -->
 
-**Search › Filter Lines…** shows only the lines you want, by as many filters as you like. It's the third tab of the search window.
+**Search › Multi Filter…** shows only the lines you want, by as many filters as you like. It's the third tab of the search window.
 
 - **✓** keeps the lines that have the text. Click it for a red **✗**, which removes them. ✗ wins over ✓. With only ✗ filters, everything else stays.
 - **Add filter** adds another one.
-- **Aa**, **ab**, **.\*** and `\n` work as in Find in Files, for each filter. The number is how many lines have it.
+- For each filter, **Aa** matches case, **word** finds only whole words (“cat”, not “category”), **RegEx** uses a regular expression and `\n` is for [line breaks and tabs](#line-breaks-and-tabs-in-searches). The number is how many lines have it.
 - **Fade** crosses the other lines out. **Hide** leaves them out, also after you close the window. A bar over the text brings them back.
 - **Copy to new tab** copies the lines that stay. Your file doesn't change.
 - **Apply Filters** deletes the other lines from your file, after asking. `Ctrl+Z` brings them back.

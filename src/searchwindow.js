@@ -1,22 +1,23 @@
-// The window over the text with the tabs Find, Replace and Filter, as in Notepad++. There is one, and it works
+// The search window, with the tabs Find, Replace and Filter, as in Notepad++. There is one, and it works
 // on the file being used: followSearch() is called when that changes. What to look for is search.js, and the
 // filter's rules and how the editor shows them are filter.js.
 import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, replaceAll, replaceNext, searchPanelOpen, SearchQuery, selectMatches, setSearchQuery } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
 import { makeDraggable } from './dialog.js';
+import { isFloating, keepOff, showDialog } from './float.js';
 import { icon } from './icons.js';
 import * as P from './platform.js';
 import { EXTENDED_HELP, extendedOn, initSearchHooks, searchText, searchTyped, setExtended } from './search.js';
 import { applyFilter, clearFilter, deleteOthers, evaluate, filterOf, initFilter, isHidden, keptText } from './filter.js';
 
 let app; // see initSearchWindow in main.js
-let win = null, moveTo, open = false, tab = 'find';
+let win = null, shown = null, moveTo, open = false, tab = 'find';
 const what = { find: '', replace: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false };
 let rules = [], all = false, hide = false, naming = false;
 
 const OPTIONS = [
-  ['caseSensitive', 'case', 'Aa', 'Match case'], ['wholeWord', 'word', 'ab', 'Whole word'],
-  ['regexp', 're', '.*', 'Regular expression'], ['extended', 'extended', '\\n', EXTENDED_HELP]
+  ['caseSensitive', 'case', 'Aa', 'Match case'], ['wholeWord', 'word', 'word', 'Whole word: “cat” isn’t found in “category”'],
+  ['regexp', 're', 'RegEx', 'Regular expression'], ['extended', 'extended', '\\n', EXTENDED_HELP]
 ];
 const newRule = (kind) => ({ kind, find: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false });
 
@@ -101,8 +102,9 @@ function uncover(view) {
   if (!open) return;
   const { head } = view.state.selection.main;
   view.requestMeasure({
-    read: () => ({ at: view.coordsAtPos(head), box: win.getBoundingClientRect() }),
+    read: () => ({ at: view.coordsAtPos(head), box: win.getBoundingClientRect() }), // from another window, the box means nothing here
     write: ({ at, box }) => {
+      if (at && isFloating(win)) { keepOff(win, at); return; }
       if (!at || at.bottom < box.top || at.top > box.bottom || at.right < box.left || at.left > box.right) return;
       const below = at.bottom + 24;
       moveTo(box.left, below + box.height <= innerHeight ? below : Math.max(0, at.top - 24 - box.height));
@@ -283,11 +285,12 @@ function build() {
     }
   });
   // See-through while the text is used, so that it can be read.
-  document.addEventListener('focusin', (e) => { if (open) win.classList.toggle('away', !!e.target.closest?.('.cm-editor')); });
+  document.addEventListener('focusin', (e) => { if (open && !isFloating(win)) win.classList.toggle('away', !!e.target.closest?.('.cm-editor')); });
 }
 
 function focusField() {
   const f = win.querySelector(tab === 'filter' ? '[name=rule]' : '[name=search]');
+  shown?.focus();
   f?.focus();
   f?.select();
 }
@@ -316,10 +319,10 @@ export function openSearch(id) {
   }
   if (!open) {
     open = true;
-    document.body.append(win);
     win.classList.remove('away');
+    shown = showDialog(win, { onClose: close, modeless: true, beside: true, key: 'search', title: 'Find, Replace and Filter' });
     const place = app.settings.searchPlace;
-    if (Array.isArray(place) && place.every(Number.isFinite)) moveTo(...place);
+    if (!isFloating(win) && Array.isArray(place) && place.every(Number.isFinite)) moveTo(...place);
   }
   show(id);
   if (id === 'replace' && what.find) { const r = win.querySelector('[name=replace]'); r.focus(); r.select(); }
@@ -328,7 +331,7 @@ export function openSearch(id) {
 function close() {
   if (!open) return false;
   open = false;
-  win.remove();
+  shown.close();
   for (const v of app.views()) rest(v);
   app.view().focus();
   return true;

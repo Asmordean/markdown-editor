@@ -617,7 +617,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .hp-modal mark { background: color-mix(in srgb, var(--n) 35%, transparent); color: inherit; border-radius: 2px; }
 
 /* Find, Replace and Filter: a window over the text (searchwindow.js), below menus and dialogs. */
-.sw { position: fixed; right: 34px; bottom: 44px; z-index: 40; width: 560px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--pn); color: var(--tx); border: 1px solid color-mix(in srgb, var(--mu) 45%, var(--bd)); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.4); font-size: 13px; transition: opacity .12s; }
+.sw { position: fixed; right: 34px; bottom: 44px; z-index: 40; width: 660px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); display: flex; flex-direction: column; background: var(--pn); color: var(--tx); border: 1px solid color-mix(in srgb, var(--mu) 45%, var(--bd)); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.4); font-size: 13px; transition: opacity .12s; }
 .sw.moved { right: auto; bottom: auto; }
 .sw.away:not(:hover) { opacity: .45; }
 .sw-bar { display: flex; align-items: center; padding: 0 6px 0 8px; background: var(--ch); border-bottom: 1px solid var(--bd); border-radius: 10px 10px 0 0; cursor: move; user-select: none; touch-action: none; flex-shrink: 0; }
@@ -654,3 +654,26 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .fl-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 14px; background: var(--sel); color: var(--tx); font-size: 13px; }
 .fl-bar span { flex: 1; min-width: 200px; }
 .sw [hidden] { display: none; }
+
+/* Dialogs in windows of their own (float.js): the page there is only the dialog. `measure` is while its natural
+   size is found; `fills` dialogs use all of the window, others are as high as what's in them. */
+.float body { background: var(--pn); }
+.float .modal-wrap { position: static; display: flex; align-items: flex-start; padding: 0; background: none; pointer-events: auto; }
+.float .modal, .float .sw { position: static; flex: 1; min-width: 0; max-width: none; max-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+.float:not(.measure) :is(.modal, .sw) { width: auto; }
+.float.fills .modal { height: 100vh; }
+.float.measure .modal-wrap { height: var(--float-most, 700px); }
+.float.measure :is(.modal, .sw) { flex: none; max-height: var(--float-most, 700px); }
+.float .dlg-bar, .float .sw-bar .dlg-x { display: none; } /* the desktop draws those */
+.float .dlg-head:not(:has(.dlg-tools)) { display: none; }
+.float .sw-bar { border-radius: 0; cursor: default; }
+.float .sw-rules { max-height: max(110px, calc(var(--float-most) - 330px)); }
+.float.measure .tbc-modal { width: 720px; }
+.float .tbc { height: 420px; }
+.float .srv-list { max-height: 420px; }
+.float .dlg-help { position: static; flex: none; max-height: 100vh; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+.float .msgbox .mb-text { font-size: 13.5px; }
+.float .msgbox.error .mb-text::before { content: '⛔ '; }
+.float .msgbox.warning .mb-text::before { content: '⚠ '; }
+/* Over what can't be used until a dialog is answered. */
+.float-shade { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.2); }

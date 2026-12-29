@@ -17,6 +17,7 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
 import { initTips } from './tips.js';
+import { initFloats } from './float.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
@@ -72,7 +73,7 @@ const settings = {
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   autoClose: true, splitRendered: 'right', toolbar: null,
-  diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
+  floatWindows: true, floatPlaces: {}, diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [], searchExtended: false,
   recent: []
 };
@@ -1236,13 +1237,15 @@ const shortcuts = {
   'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'A-S-f': 'edit.beautify', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
   'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
-window.addEventListener('keydown', (e) => {
+function shortcutKeys(e) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const id = (e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + key;
   const name = shortcuts[id];
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
   if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); const back = menuBack; closePopup(); back?.(); } // only the menu, not what's behind it
-}, true);
+}
+window.addEventListener('keydown', shortcutKeys, true);
+initFloats({ settings, setSetting, isWindows: P.isWindows, keys: shortcutKeys });
 
 // Mouse back / forward buttons walk the link history, like a browser.
 window.addEventListener('mouseup', (e) => {
@@ -1282,7 +1285,7 @@ const menus = {
     ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
     ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
-  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Filter Lines…', 'search.filter', ''], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Multi Filter…', 'search.filter', ''], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [

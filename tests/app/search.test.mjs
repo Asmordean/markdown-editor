@@ -37,6 +37,8 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   same('find goes to the next one', await ev(`const r=window.forgePad.view.state.selection.main;return [r.from,r.to]`), [3, 4]);
   await type('replace', '-'); await ev(`document.querySelector('.sw [name=replaceOne]').click()`); await wait(40);
   same('replace changes one', await text(), 'a\nb-c');
+  await t.put('|' + 'x\n'.repeat(200) + 'match' + '\nx'.repeat(100)); await type('search', 'match'); await press('next'); await wait(200);
+  ok('a match far down is on screen', await ev(`const v=window.forgePad.view,c=v.coordsAtPos(v.state.selection.main.head),r=v.scrollDOM.getBoundingClientRect();return !!c&&c.top>=r.top&&c.bottom<=r.bottom`));
 
   await t.put('a\nb'); await type('search', '\\r'); await type('replace', ''); await press('replaceAll');
   same('\\r alone changes nothing', await text(), 'a\nb');

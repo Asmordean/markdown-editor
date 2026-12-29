@@ -22,7 +22,7 @@ export async function start({ files = {}, settings = {}, config = {} } = {}) {
   for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
   const put = (root, all) => { for (const [n, text] of Object.entries(all)) { mkdirSync(dirname(`${root}/${n}`), { recursive: true }); writeFileSync(`${root}/${n}`, text); } };
   put(vault, files);
-  put(conf, { ...config, 'settings.json': JSON.stringify({ vault, checkUpdates: false, templatePlacesAsked: { [vault]: true }, ...settings }) });
+  put(conf, { ...config, 'settings.json': JSON.stringify({ vault, floatWindows: false, checkUpdates: false, templatePlacesAsked: { [vault]: true }, ...settings }) });
   const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });
   let sid, fails = 0;
   const call = async (method, path, body) => {

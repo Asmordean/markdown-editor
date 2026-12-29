@@ -6,7 +6,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'rendered', wrap: true, checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, defaultMode: 'rendered', wrap: true, checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
 const long = Array.from({ length: 12 }, (_, i) => `step${i} --with-an-option value${i}`).join(' | ');
 const note = vault + '/sel.md';
 writeFileSync(note, `# Selection\n\nA paragraph.\n\n\`\`\`bash\n${long}\necho short\n\`\`\`\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\nend\n`);

@@ -1,4 +1,4 @@
-// Filter lines (Search › Filter Lines…): rules that keep or remove lines, and how the editor shows the
+// Filter lines (Search › Multi Filter…): rules that keep or remove lines, and how the editor shows the
 // result: the other lines faded, or hidden. Hiding never changes the text. The window with the rules is
 // searchwindow.js.
 //
