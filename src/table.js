@@ -26,7 +26,7 @@ function cells(text) {
 }
 
 /** The table around line `n`: { from, to (line numbers), rows: [[cell]], aligns, sepLine } or null. */
-function tableAt(doc, n) {
+export function tableAt(doc, n) {
   if (!isRow(doc.line(n).text)) return null;
   let a = n, b = n;
   while (a > 1 && isRow(doc.line(a - 1).text)) a--;
@@ -40,14 +40,24 @@ function tableAt(doc, n) {
 
 const width = (s) => [...s].length;
 
+/** Lining up the columns may add this many spaces; a bigger table (from a CSV file) isn't lined up. */
+const MAX_PADDING = 2e6;
+
 /** Text of a tidy table. */
 function format(t) {
-  const cols = Math.max(...t.rows.map((r) => r.length), t.aligns.length);
+  const cols = t.rows.reduce((n, r) => Math.max(n, r.length), t.aligns.length);
   for (const r of t.rows) while (r.length < cols) r.push('');
   while (t.aligns.length < cols) t.aligns.push('');
-  const w = Array.from({ length: cols }, (_, c) => Math.max(3, ...t.rows.map((r) => width(r[c]))));
+  let padding = 0;
+  let w = Array.from({ length: cols }, (_, c) => {
+    let most = 3, sum = 0;
+    for (const r of t.rows) { const n = width(r[c]); most = Math.max(most, n); sum += n; }
+    padding += most * t.rows.length - sum;
+    return most;
+  });
+  if (padding > MAX_PADDING) w = w.map(() => 3);
   const pad = (s, c) => {
-    const n = w[c] - width(s);
+    const n = Math.max(0, w[c] - width(s));
     if (t.aligns[c] === 'r') return ' '.repeat(n) + s;
     if (t.aligns[c] === 'c') return ' '.repeat(n >> 1) + s + ' '.repeat(n - (n >> 1));
     return s + ' '.repeat(n);
@@ -59,6 +69,8 @@ function format(t) {
   }).join(' | ') + ' |';
   return [line(t.rows[0]), sep, ...t.rows.slice(1).map(line)].join('\n');
 }
+
+export { format as formatTable };
 
 /** Which row (index in t.rows) and column the caret is in. */
 function where(state, t) {

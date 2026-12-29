@@ -9,8 +9,8 @@ import {
   FilePlus2, FileSearch, FileType, Files, Focus, FoldVertical, FolderOpen, FolderSearch, GitCompare, Grid2x2Plus, Hash,
   History, IndentDecrease, IndentIncrease, Info, Keyboard, LayoutTemplate, ListChecks, ListMinus, ListPlus,
   ListTodo, Lock, LogOut, Merge, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
-  RemoveFormatting, Repeat, RotateCcw, RotateCw, Server, Settings, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
-  Strikethrough, Subscript, Superscript, Table, TableColumnsSplit, TableRowsSplit, TextCursor, TextQuote,
+  RemoveFormatting, Repeat, RotateCcw, RotateCw, Server, Settings, Sheet, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
+  Strikethrough, Subscript, Superscript, Table, TableColumnsSplit, TableProperties, TableRowsSplit, TextCursor, TextQuote,
   TextSelect, Trash2, Type, Vault, WandSparkles, WholeWord, Workflow
 } from 'lucide';
 
@@ -62,7 +62,7 @@ const LUCIDE = {
   'table.rowAbove': BetweenHorizontalEnd, 'table.rowBelow': BetweenHorizontalStart,
   'table.colLeft': BetweenVerticalEnd, 'table.colRight': BetweenVerticalStart,
   'table.deleteRow': TableRowsSplit, 'table.deleteCol': TableColumnsSplit, 'table.alignLeft': AlignLeft,
-  'table.alignCentre': AlignCenter, 'table.alignRight': AlignRight, 'macro.record': CircleDot,
+  'table.alignCentre': AlignCenter, 'table.alignRight': AlignRight, 'table.toCsv': Sheet, 'csv.toTable': TableProperties, 'macro.record': CircleDot,
   'macro.play': Play, 'macro.runMany': Repeat, 'macro.save': BookmarkPlus, 'settings.prefs': Settings,
   'settings.toolbar': SlidersHorizontal, 'settings.spell': SpellCheck, 'settings.keepHistory': ArchiveRestore,
   'settings.remoteVault': CloudCog, 'file.backup': RefreshCw, 'help.open': CircleQuestionMark, 'help.shortcuts': Keyboard,

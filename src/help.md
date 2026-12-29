@@ -208,7 +208,7 @@ In Rendered mode the Markdown symbols show only around the caret. Select text fo
 
 ## Tables
 
-<!-- also: rows, columns, cells, align, grid -->
+<!-- also: rows, columns, cells, align, grid, csv, spreadsheet -->
 
 In Rendered mode, click a cell and type.
 
@@ -225,6 +225,11 @@ In Rendered mode, click a cell and type.
 The handles at the left and bottom edges belong to the row and column you're in. Click one to add or delete, or drag it to move.
 
 In Source mode, `Tab` moves between cells and lines the columns up. `Enter` at the end of a row adds a row. Format › Table has the rest.
+
+Format › Table, or a right-click on the table or CSV, also converts:
+
+- **Convert table to CSV** opens the table at the caret as CSV in a new tab.
+- **Convert CSV to table** replaces the selected lines, or those around the caret, with a table. In a `.csv` file, the table opens in a new tab. Commas, semicolons and tabs all work.
 
 ## Lists
 

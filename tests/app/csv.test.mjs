@@ -1,0 +1,67 @@
+// Format › Table: a Markdown table to CSV, CSV in a note to a table, and a .csv file to a table in a new tab.
+import { test, until, wait } from './app.mjs';
+import { dir } from './env.mjs';
+
+const TABLE = '| Name | Note, etc |\n| :-- | --- |\n| A\\|b | one<br>two "q" |\n| **C** |  |';
+const CSV = 'Name,"Note, etc"\nA|b,"one\ntwo ""q"""\n**C**,\n';
+const TIDY = '| a   | b   |\n| --- | --- |\n| 1   | 2   |';
+const files = { 'note.md': `# T\n\n${TABLE}\n\nend\n`, 'euro.csv': 'Item;Price\r\nPipe 5";1,5\r\nTape;2,25\r\n', 'work.md': '', 'bad.csv': 'a,b\n1,"2\n' };
+
+await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
+  const { ev, same, ok, run, open, text, put, menu, keys } = t;
+  const tab = () => ev(`return document.querySelector('.tab.active .nm').textContent`);
+  const status = () => ev(`return document.getElementById('st-session').textContent`);
+  const caretAt = (s, to = s) => ev(`const v=window.forgePad.view,d=v.state.doc.toString();v.dispatch({selection:{anchor:d.indexOf(arguments[0]),head:d.indexOf(arguments[1])+(arguments[0]===arguments[1]?0:arguments[1].length)}})`, s, to);
+
+  await open('note.md'); await caretAt('one');
+  await run('table.toCsv'); await until(async () => (await tab()) === 'note.csv', 'CSV tab');
+  same('table to CSV, in a new tab', await text(), CSV);
+  await run('csv.toTable'); await until(async () => (await tab()) === 'note.md' && (await text()) !== files['note.md'], 'table tab');
+  same('and back to a table', await text(), '| Name  | Note, etc      |\n| ----- | -------------- |\n| A\\|b  | one<br>two "q" |\n| **C** |                |\n');
+  await open('note.md'); same('the note is as it was', await text(), files['note.md']);
+  await caretAt('end'); await run('table.toCsv'); await wait(100);
+  ok('outside a table, a message', (await tab()) === 'note.md' && /caret in a Markdown table/.test(await status()), await status());
+
+  await open('euro.csv'); await run('csv.toTable'); await until(async () => (await tab()) === 'euro.md', 'table of a file');
+  same('semicolons, decimal commas and an inch mark', await text(), '| Item    | Price |\n| ------- | ----- |\n| Pipe 5" | 1,5   |\n| Tape    | 2,25  |\n');
+
+  await open('work.md');
+  await put('x\n\na,b\n|1,2\n\ny'); await run('csv.toTable'); await wait(100);
+  same('the lines around the caret become a table', await text(), `x\n\n${TIDY}\n\ny`);
+  await run('edit.undo'); await wait(60); same('undo', await text(), 'x\n\na,b\n1,2\n\ny');
+  await put('x\na\tb\n1\t2\ny'); await caretAt('a', '2'); await run('csv.toTable'); await wait(100);
+  same('selected lines, with empty lines put around the table', await text(), `x\n\n${TIDY}\n\ny`);
+  await put('```csv\na,b\n|1,2\n```\n'); await run('csv.toTable'); await wait(100);
+  same('a code block of CSV', await text(), TIDY + '\n');
+  await put('Only wor|ds'); await run('csv.toTable'); await wait(100);
+  ok('ordinary text is left alone', (await text()) === 'Only words' && /Select the CSV/.test(await status()), await status());
+
+  await open('bad.csv'); await run('csv.toTable'); await wait(100);
+  ok('an unclosed quote is reported', (await tab()) === 'bad.csv' && /line 2 is never closed/.test(await status()), await status());
+  await menu('Format'); await wait(60);
+  await ev(`[...document.querySelectorAll('.popup .mi')].find((b)=>b.textContent.startsWith('Table')).dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}))`); await wait(400);
+  same('menu items in a CSV file', await ev(`return [...document.querySelectorAll('.popup .mi')].filter((b)=>/^Convert (table|CSV)/.test(b.textContent)).map((b)=>b.disabled)`), [true, false]);
+  await keys(['esc'], ['esc']);
+
+  // The right-click menu.
+  const labels = () => ev(`return document.getElementById('popup').hidden?null:[...document.querySelectorAll('#popup .mi')].map((b)=>b.querySelector('span').textContent)`);
+  const convert = async () => (await labels())?.filter((l) => l.startsWith('Convert')) ?? null;
+  const rightClick = async (x, y) => { await t.click(x, y, { button: 2 }); await wait(200); };
+  const onText = async (s) => rightClick(...await ev(`const v=window.forgePad.view,r=v.coordsAtPos(v.state.doc.toString().indexOf(arguments[0])+1);return [r.left+1,(r.top+r.bottom)/2]`, s));
+  const NOTE = `Some, words\n\n${TIDY}\n\nx,y\n3,4\n\nend`;
+  await open('work.md'); await put('|' + NOTE); await wait(150);
+  await onText('| 1'); same('right-click on a table', await convert(), ['Convert table to CSV']);
+  ok('with the usual items too', (await labels()).includes('Paste as plain text'), await labels());
+  await t.item('Convert table'); await until(async () => (await tab()) === 'work.csv', 'CSV tab'); same('converts it', await text(), 'a,b\n1,2\n');
+  await onText('1,2'); same('right-click in a CSV tab', await convert(), ['Convert CSV to table']); await keys(['esc']);
+  await open('work.md'); await onText('3,4'); same('right-click on CSV in a note', await convert(), ['Convert CSV to table']);
+  await t.item('Convert CSV'); await wait(100); same('converts those lines', await text(), NOTE.replace('x,y\n3,4', '| x   | y   |\n| --- | --- |\n| 3   | 4   |'));
+  await put('|' + NOTE); await run('view.rendered'); await until(() => ev(`return document.querySelectorAll('.cm-lp-block td').length===2`), 'table drawn'); await wait(150);
+  await rightClick(...await ev(`const r=document.querySelectorAll('.cm-lp-block td')[1].getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`));
+  same('right-click on a drawn table', await convert(), ['Convert table to CSV']);
+  await t.shot(dir + '/csv-menu.png');
+  await t.item('Convert table'); await until(async () => (await tab()) === 'work.csv' && (await text()) === 'a,b\n1,2\n', 'CSV tab again');
+  // Last, as the test can't close the webview's own menu.
+  await keys(['esc'], ['esc']); await open('work.md'); await run('view.source'); await wait(100);
+  await onText('Some,'); same('ordinary text keeps the usual menu', await convert(), null);
+});

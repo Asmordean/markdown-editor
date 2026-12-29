@@ -233,6 +233,10 @@ editors I use into a single application without going too far overboard.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
+- **Tables and CSV** (Format › Table, or right-click a table or CSV): *Convert table to CSV* opens the
+  table at the caret as CSV in a new tab. *Convert CSV to table* turns the selected lines of a note (or
+  those around the caret) into a table; in a `.csv` file it makes the table in a new tab. Commas,
+  semicolons and tabs all work, and a line break inside a cell is `<br>` in the table.
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
   drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
   shows under it (or above it, for inline math) and follows your typing.
@@ -431,6 +435,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
 | `src/lists.js` | Tab, Shift+Tab and Backspace in lists |
 | `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
+| `src/csv.js` | Markdown tables to CSV and back |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |
