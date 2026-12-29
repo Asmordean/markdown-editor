@@ -1,6 +1,7 @@
 // Preferences dialog and the first-run "choose your vault" dialog.
 import * as P from './platform.js';
 import { frameDialog } from './dialog.js';
+import { showDialog } from './float.js';
 import { THEME_TOOLS, THEME_HELP, wireThemes } from './themepicker.js';
 import { TEMPLATE_TOOLS, TEMPLATE_HELP, TEMPLATE_BODY, wireTemplates } from './notesui.js';
 
@@ -10,15 +11,17 @@ const FONT_SUGGESTIONS = [
   'Fira Code', 'Source Code Pro', 'Hack', 'DejaVu Sans Mono', 'Noto Sans Mono', 'Ubuntu Mono'
 ];
 
-/** `onDismiss` runs when the dialog is closed with the X, Esc or a click outside it. */
-export function modal(html, { dismissable = true, onDismiss } = {}) {
+/**
+ * `onDismiss` runs when the dialog is closed with the X, Esc or a click outside it. `modeless`: the rest of ForgePad
+ * can be used meanwhile. `key`: the name under which its window's place is remembered (float.js).
+ */
+export function modal(html, { dismissable = true, onDismiss, modeless = false, key = '' } = {}) {
   const wrap = document.createElement('div');
-  wrap.className = 'modal-wrap';
-  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
-  document.body.appendChild(wrap);
-  const close = () => wrap.remove();
-  const dismiss = () => { close(); onDismiss?.(); };
+  wrap.className = 'modal-wrap' + (modeless ? ' modeless' : '');
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="${!modeless}">${html}</div>`;
+  const dismiss = () => { shown.close(); onDismiss?.(); };
   frameDialog(wrap.firstChild, dismissable ? dismiss : null);
+  const shown = showDialog(wrap, { onClose: dismissable ? dismiss : null, modeless, key });
   if (dismissable) {
     wrap.addEventListener('mousedown', (e) => { if (e.target === wrap) dismiss(); });
     wrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } });
@@ -30,7 +33,7 @@ export function modal(html, { dismissable = true, onDismiss } = {}) {
     document.addEventListener('keydown', onKey);
   }
   setTimeout(() => wrap.querySelector('button:not(.dlg-x), input, select')?.focus(), 0);
-  return { el: wrap, close };
+  return { el: wrap, close: shown.close, focus: shown.focus };
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -110,6 +113,8 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         <p class="hint help" data-about="Markdown in split view">Splitting the view of a Markdown file shows it twice: its source on one side, and rendered on the other.</p>
         <label class="chk"><input type="checkbox" data-k="restoreWindows"${s.restoreWindows !== false ? ' checked' : ''}> Restore previous windows on launch</label>
         <p class="hint help">Every window that was open comes back with its files. When off, only the one you used last does; the others are under Recently Closed Windows in the command palette (Ctrl+Shift+P).</p>
+        <label class="chk"><input type="checkbox" data-k="floatWindows"${s.floatWindows !== false ? ' checked' : ''}> Open dialogs in windows of their own</label>
+        <p class="hint help">Search, Help, Preferences and the other dialogs can then be dragged off the text and to another screen. When off, they show over the text, inside ForgePad’s window.</p>
         <label class="chk"><input type="checkbox" data-k="autoClose"${s.autoClose !== false ? ' checked' : ''}> Close brackets and quotes automatically</label>
         <p class="hint help">Typing ( [ { or a quotation mark also puts in the closing one after the caret.</p>`)]] },
     { id: 'appearance', name: 'Appearance', tabs: [['', sec('Appearance', `
@@ -219,7 +224,7 @@ export function openPreferences(s, themes, apply, actions, page = lastPage) {
         </div>
       </div>
     </div>
-    ${fontList}`, { onDismiss: () => onDismiss() });
+    ${fontList}`, { onDismiss: () => onDismiss(), key: 'preferences' });
   let onDismiss = () => {};
   const $ = (q) => m.el.querySelector(q);
   const all = (q) => [...m.el.querySelectorAll(q)];

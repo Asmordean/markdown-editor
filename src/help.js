@@ -3,6 +3,7 @@
 import MarkdownIt from 'markdown-it';
 import * as P from './platform.js';
 import { modal } from './prefs.js';
+import { isFloating } from './float.js';
 import { slug } from './links.js';
 import source from './help.md?raw';
 
@@ -84,7 +85,7 @@ let pages, open = null, last = '';
 
 /** Opens the help, or brings it to the front when it's open. */
 export function openHelp() {
-  if (open?.el.isConnected) { document.body.append(open.el); open.focus(); return; }
+  if (open?.el.isConnected) { if (!isFloating(open.el)) document.body.append(open.el); open.focus(); return; }
   pages ||= readPages();
   const m = modal(`
     <h2>ForgePad Help</h2>
@@ -93,12 +94,10 @@ export function openHelp() {
       <nav class="pf-cats" aria-label="Help pages"></nav>
       <p class="pf-none hint" role="status" hidden>Nothing found. Try another word.</p>
     </div>
-    <article class="hp-page" tabindex="0"></article>`);
-  m.el.classList.add('modeless');
+    <article class="hp-page" tabindex="0"></article>`, { modeless: true, key: 'help' });
   const box = m.el.querySelector('.modal'), search = m.el.querySelector('.pf-search'), list = m.el.querySelector('.pf-cats'), article = m.el.querySelector('.hp-page');
   box.classList.add('hp-modal');
-  box.removeAttribute('aria-modal');
-  open = { el: m.el, focus: () => { search.focus(); search.select(); } };
+  open = { el: m.el, focus: () => { m.focus(); search.focus(); search.select(); } };
 
   let shown = pages, words = [];
   const show = (id) => {

@@ -8,7 +8,7 @@ for (const d of [vault + '/pics', conf, outside + '/sub']) mkdirSync(d, { recurs
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 for (const f of [vault + '/pics/in.png', outside + '/p.png', outside + '/sub/near.png']) writeFileSync(f, png);
 // remoteImages: true is how 1.4.x saved "load automatically": it becomes "ask"
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, templatesSetup: { [vault]: true }, defaultMode: 'rendered', remoteImages: true }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, checkUpdates: false, historyEnabled: false, templatesSetup: { [vault]: true }, defaultMode: 'rendered', remoteImages: true }));
 writeFileSync(vault + '/web.md', '# Web\n\n![a](https://one.invalid/a.png)\n\n![b](http://two.invalid/b.png)\n\n| x |\n| --- |\n| ![c](https://three.invalid/c.png) |\n');
 writeFileSync(vault + '/web2.md', '# Web 2\n\n![d](https://one.invalid/d.png)\n\n![e](https://one.invalid/e.png)\n');
 writeFileSync(vault + '/web3.md', '# Web 3\n\n![f](https://one.invalid/f.png)\n');

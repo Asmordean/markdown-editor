@@ -296,7 +296,7 @@ fn set_spell_languages(window: tauri::WebviewWindow, enabled: bool, langs: Vec<S
 #[tauri::command]
 fn set_title_bar_theme(window: tauri::WebviewWindow, dark: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    {
+    for window in multiwindow::floats(window.app_handle(), window.label()).into_iter().chain([window.clone()]) {
         #[link(name = "user32")]
         extern "system" {
             fn GetActiveWindow() -> isize;
@@ -1338,12 +1338,31 @@ fn picture_menu(window: &tauri::WebviewWindow) {
     let _ = (paste, wanted);
 }
 
+/// Lets the page open its floating windows (multiwindow.rs) at any moment. By itself WebKitGTK only allows that
+/// during a click, and a question can come up later.
+fn allow_floats(_window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    let _ = _window.with_webview(|w| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = w.inner().settings() {
+            settings.set_javascript_can_open_windows_automatically(true);
+        }
+    });
+}
+
 /// What every ForgePad window gets: its right-click menu and the clipboard.
 pub(crate) fn dress_window(w: &tauri::WebviewWindow) {
     trim_menu(w);
     allow_clipboard(w);
+    allow_floats(w);
     picture_menu(w);
     tabdrag::watch(w);
+}
+/// What a floating window gets.
+pub(crate) fn dress_float(w: &tauri::WebviewWindow) {
+    trim_menu(w);
+    allow_clipboard(w);
+    allow_floats(w); // a button in it can ask a question
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1371,12 +1390,14 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             multiwindow::setup(app.handle());
-            if let Some(w) = app.get_webview_window("main") {
-                dress_window(&w);
-            }
+            dress_window(&multiwindow::make(app.handle(), "main", true)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            multiwindow::float_set,
+            multiwindow::float_place,
+            multiwindow::float_close,
+            multiwindow::float_keep_off,
             multiwindow::window_init,
             multiwindow::window_report,
             multiwindow::window_list,

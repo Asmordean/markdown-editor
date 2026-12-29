@@ -6,6 +6,14 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Dialogs are windows of their own**: Search, Help, Preferences and the others can be dragged off the text and to
+  another screen. Search, Sort, Help and Preferences come back where you left them, except on Wayland, where the desktop
+  decides. Preferences › General can put them back inside ForgePad's window.
+- **Multi Filter** (Search menu): filters that keep (+) or remove (−) lines, each with plain text or a regular expression.
+  The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
+  can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
+  Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
+- The search window says how many matches there are and which one you're at.
 - **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
   script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
   delete the lines around it. Copying leaves the hidden lines out.
@@ -31,6 +39,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
+- **Find and Replace are in a window**, with a tab each, instead of a panel at the bottom. It moves off a match it
+  would cover, and keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
 - Converting in a Markdown note now happens in the note: a table becomes a code block with the CSV or JSON, where it
   used to open in a new tab. Undo brings the table back.
 - Converting CSV with the caret in a code block converts the whole block, also when it has empty lines.

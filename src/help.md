@@ -43,13 +43,15 @@ A few commands are only here, on the toolbar or on a tab's right-click menu: Ope
 
 ## Several windows
 
-<!-- also: multiple windows, detach, tear off, monitor, second screen, read-only copy, restore -->
+<!-- also: multiple windows, detach, tear off, monitor, second screen, dialogs, floating, read-only copy, restore -->
 
 Drag a tab out of the window, or right-click it › **Open in New Window**. Drop it on another ForgePad window to move it there. Unsaved text and undo history go along.
 
 - All open windows return at the next start (Preferences › General turns that off).
 - **Recently Closed Windows** in the command palette brings a closed window back with its files.
 - A file can be edited in one window at a time. Another window can open a read-only copy, which follows what is saved.
+
+Search, Help, Preferences and the other dialogs are windows too, so you can drag them off the text or to another screen. Search, Sort, Help and Preferences remember where you put them, except on Wayland, where the desktop decides. To have dialogs inside ForgePad's window instead, turn off Preferences › General › **Open dialogs in windows of their own**.
 
 ## Side panel and outline
 
@@ -190,11 +192,33 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 > **Replace all** can be undone in open tabs only. Other files are changed on disk straight away.
 
+## Multi Filter
+
+<!-- also: filter lines, search, multiple, several rules, regex, grep, log, keep, remove, delete lines, hide lines, bookmark, notepad++ -->
+
+**Search › Multi Filter…** shows only the lines you want, by as many filters as you like. It's the third tab of the search window.
+
+- Type what to look for, then click **+** to keep the lines that have it, or **−** to remove them. A filter does nothing until one of them is lit, and a second click turns it off again.
+- **−** wins over **+**. With only **−** filters, everything else stays.
+- **Add filter** adds more than the three you start with. Empty ones don't count.
+- For each filter, **Aa** matches case, **word** finds only whole words (“cat”, not “category”), **RegEx** uses a regular expression and `\n` is for [line breaks and tabs](#line-breaks-and-tabs-in-searches). The number is how many lines have it.
+- **Fade** crosses the other lines out. **Hide** leaves them out, also after you close the window. A bar over the text brings them back.
+- **Copy to new tab** copies the lines that stay. Your file doesn't change.
+- **Apply Filters** deletes the other lines from your file, after asking. `Ctrl+Z` brings them back.
+- **Reset** clears all the filters, after asking.
+- **Save filters…** keeps them under a name.
+
+A filter and View › Hide Comments and Empty Lines take turns: starting one ends the other.
+
+While lines are hidden, edits that would change them are refused, Find and Replace skip them, and copied text leaves them out. Going to one, from the outline for example, shows it again.
+
+> Markdown notes are filtered in Source mode (`Ctrl+/`).
+
 ## Line breaks and tabs in searches
 
 <!-- also: extended, find, replace, special characters, control characters, newline, crlf, escape, unicode, notepad++, regex -->
 
-Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` button in Find in Files. Without it, the search is for exactly what you type.
+Turn on the `\n` button in the search window (`Ctrl+F`, `Ctrl+H`) or in Find in Files. Without it, the search is for exactly what you type.
 
 | Type | For |
 |---|---|
@@ -205,7 +229,7 @@ Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` butto
 
 Both line break codes find every line break, whatever the file uses, and the file keeps its own kind.
 
-Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without **extended**, and can match across lines. Their replacements can have `\n` and `\t`.
+Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without that button, and can match across lines. Their replacements can have `\n` and `\t`.
 
 ## Hide comments
 

@@ -6,7 +6,7 @@ import { syntaxTree } from '@codemirror/language';
 import { hasPartialLinks, htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
-import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
+import { gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getOriginalDoc, unifiedMergeView } from '@codemirror/merge';
@@ -17,6 +17,7 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
 import { initTips } from './tips.js';
+import { initFloats } from './float.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
@@ -39,6 +40,8 @@ import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock,
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { initSearch } from './search.js';
+import { initSearchWindow, openSearch, followSearch, leaveFilter } from './searchwindow.js';
+import { visibleText } from './filter.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
@@ -75,7 +78,7 @@ const settings = {
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   autoClose: true, splitRendered: 'right', toolbar: null,
-  diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
+  floatWindows: true, floatPlaces: {}, diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [], searchExtended: false,
   recent: []
 };
@@ -766,6 +769,7 @@ const canHideLines = (tab) => !!tab && !tab.binary && !tab.diffOn && !L.hasRende
 function toggleHiddenLines() {
   const tab = cur(), v = ev();
   if (!canHideLines(tab)) { flash(tab?.diffOn ? 'Close the comparison to hide comments' : 'Comments can be hidden in code and settings files, not in this one'); return; }
+  leaveFilter(v);
   const why = hideLines(v, !isHiding(v.state), tab.name);
   if (why === 'big') flash(`${tab.name} is too big to hide its comments`);
   if (why === 'none') flash('No comments or empty lines to hide');
@@ -996,7 +1000,7 @@ async function clip(kind) {
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? shownText(view.state, r.from, r.to);
+  const text = block ?? (isHiding(view.state) ? shownText : visibleText)(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
@@ -1391,8 +1395,9 @@ const commands = {
   'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
   'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
   'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
-  'search.find': () => { openSearchPanel(ev()); },
-  'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
+  'search.find': () => openSearch('find'),
+  'search.replace': () => openSearch('replace'),
+  'search.filter': () => openSearch('filter'),
   'search.gotoLine': () => gotoLine(ev()),
   'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
   'view.split': () => (isSplit() ? closeSplit() : openSplit(cur())),
@@ -1505,13 +1510,15 @@ const shortcuts = {
   'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'A-S-f': 'edit.beautify', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
   'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
-window.addEventListener('keydown', (e) => {
+function shortcutKeys(e) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const id = (e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + key;
   const name = shortcuts[id];
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
   if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); const back = menuBack; closePopup(); back?.(); } // only the menu, not what's behind it
-}, true);
+}
+window.addEventListener('keydown', shortcutKeys, true);
+initFloats({ settings, setSetting, isWindows: P.isWindows, keys: shortcutKeys });
 
 // Mouse back / forward buttons walk the link history, like a browser.
 window.addEventListener('mouseup', (e) => {
@@ -1551,7 +1558,7 @@ const menus = {
     ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
     ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
-  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Multi Filter…', 'search.filter', ''], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
@@ -2303,6 +2310,7 @@ function refreshChrome() {
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
   updateStatus();
+  followSearch();
 }
 
 /** The selected text: a block's lines (with the spaces past the ends of lines), or each selection's. */
@@ -4302,6 +4310,29 @@ function showPalette() { closePopup(); openPalette(paletteItems()); }
 // ---------------------------------------------------------------- find in files hookup
 
 initSearch({ settings, setSetting });
+initSearchWindow({
+  settings, setSetting, flash, views,
+  view: ev,
+  /** The file being searched, and why its text can't be searched or its lines filtered, if so. */
+  file: () => {
+    const tab = cur(), board = L.isCanvas(tab?.lang) && modeNow() === 'rendered';
+    return {
+      tab, side: pane.n,
+      noSearch: board ? 'Switch to Source mode (Ctrl+/) to search a canvas' : '',
+      noFilter: tab?.diffOn ? 'Close the comparison to filter its lines' : modeNow() === 'rendered' ? 'Switch to Source mode to see the filter in the text' : ''
+    };
+  },
+  toSource: () => setMode('source'),
+  usePaneOf: (v) => { const p = paneOf(v); if (p) focusPane(p); },
+  /** The lines a filter kept, in a new tab: as private as the file they're from. */
+  async openKept(text) {
+    const from = cur(), dot = from.name.lastIndexOf('.'), end = dot > 0 ? from.name.slice(dot) : '';
+    const tab = await makeTab({ name: `${end ? from.name.slice(0, dot) : from.name} filtered${end}`, text, dirty: true, lang: from.lang, langLocked: from.langLocked, mode: 'source', eol: from.eol });
+    tab.secure = !!from.secure;
+    if (from.admin === 'read') tab.admin = 'read';
+    addTab(tab);
+  }
+});
 initFindInFiles({
   settings,
   currentPath: () => cur()?.path,

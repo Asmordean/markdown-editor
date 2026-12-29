@@ -125,12 +125,13 @@ export function configureToolbar(saved, commands, save) {
     $('#tbc-up').disabled = pick <= 0;
     $('#tbc-down').disabled = pick >= list.length - 1;
     let ghost = null, at = -1;
+    const page = box.ownerDocument, win = page.defaultView; // the dialog can be in a window of its own
     const line = Object.assign(document.createElement('div'), { className: 'tbc-line' });
     const go = (ev) => {
       if (!ghost) {
         if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
         ghost = Object.assign(document.createElement('div'), { className: 'drag-ghost', textContent: nameOf(id) });
-        document.body.append(ghost);
+        page.body.append(ghost);
       }
       ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 10}px)`;
       const r = mine.getBoundingClientRect();
@@ -146,9 +147,9 @@ export function configureToolbar(saved, commands, save) {
       mine.append(line);
     };
     const done = (ev) => {
-      window.removeEventListener('pointermove', go);
-      window.removeEventListener('pointerup', done);
-      window.removeEventListener('pointercancel', done);
+      win.removeEventListener('pointermove', go);
+      win.removeEventListener('pointerup', done);
+      win.removeEventListener('pointercancel', done);
       ghost?.remove();
       line.remove();
       if (!ghost || ev.type === 'pointercancel') return;
@@ -156,9 +157,9 @@ export function configureToolbar(saved, commands, save) {
       else if (at < 0) remove(i);
       else move(i, at > i ? at - 1 : at);
     };
-    window.addEventListener('pointermove', go);
-    window.addEventListener('pointerup', done);
-    window.addEventListener('pointercancel', done);
+    win.addEventListener('pointermove', go);
+    win.addEventListener('pointerup', done);
+    win.addEventListener('pointercancel', done);
   });
   draw();
   return m;

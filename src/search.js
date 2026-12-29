@@ -1,13 +1,11 @@
-// Find and replace in the editor: CodeMirror's search with a panel of ForgePad's own, for "extended" text
-// as in Notepad++: \n for a line break, \t for a tab, \x41 and \u00e9 for any other character.
+// What find and replace look for: text as it's typed, or "extended" as in Notepad++: \n for a line break,
+// \t for a tab, \x41 and \u00e9 for any other character. The window itself is searchwindow.js.
 //
 // The editor holds every line break as "\n" and a file gets its own back when it's saved, so \r\n, \n
 // and (in a regular expression) \R all mean "a line break", whatever the file uses.
-import { runScopeHandlers } from '@codemirror/view';
-import {
-  SearchQuery, setSearchQuery, getSearchQuery, search,
-  findNext, findPrevious, selectMatches, replaceNext, replaceAll, closeSearchPanel
-} from '@codemirror/search';
+import { Prec } from '@codemirror/state';
+import { EditorView, keymap } from '@codemirror/view';
+import { search, searchPanelOpen } from '@codemirror/search';
 
 const CODES = { n: '\n', r: '\r', t: '\t', 0: '\0', '\\': '\\' };
 const ESCAPE = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|([nrt0\\]))/g;
@@ -45,79 +43,23 @@ export const extendedOn = () => !!settings.searchExtended;
 export const setExtended = (on) => { if (on !== extendedOn()) setSetting('searchExtended', on); };
 export const EXTENDED_HELP = 'Extended: \\n line break, \\t tab, \\\\ backslash, \\x41 or \\u0041 any character';
 
-// What was typed for a query, which itself has the decoded text.
-const typedFor = new WeakMap();
-function typed(q) {
-  const known = typedFor.get(q);
-  if (known) return known;
-  // CodeMirror made it from the selected text. Several lines only fit in the box as \n.
-  const extended = !q.regexp && (extendedOn() || q.search.includes('\n'));
-  return { find: q.regexp ? q.search.replace(/\n/g, '\\n') : searchTyped(q.search, extended), replace: q.replace, extended };
-}
+// The window with the search boxes (searchwindow.js), told what happens in the editors.
+let hooks = { open() {}, step: () => false, closed() {}, changed() {}, escape: () => false };
+export const initSearchHooks = (h) => { hooks = h; };
 
-function el(tag, attrs, ...children) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) if (k in e && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v);
-  e.append(...children);
-  return e;
-}
+// CodeMirror highlights matches only while its search panel is open, so it gets an empty one.
+const noPanel = () => ({ dom: Object.assign(document.createElement('span'), { className: 'cm-search-none' }) });
 
-function searchPanel(view) {
-  let query, shown;
-  const field = (name, label, more) => el('input', { class: 'cm-textfield', name, placeholder: label, 'aria-label': label, spellcheck: 'false', onchange: commit, onkeyup: commit, ...more });
-  const box = (name, onchange = commit) => el('input', { type: 'checkbox', name, onchange });
-  const button = (name, label, run) => el('button', { class: 'cm-button', name, type: 'button', onclick: () => { commit(); run(view); } }, label);
-  const find = field('search', 'Find', { 'main-field': 'true' }), replace = field('replace', 'Replace');
-  const matchCase = box('case'), word = box('word');
-  // One or the other: a regular expression has its own \n and \t.
-  const re = box('re', () => { if (re.checked) extended.checked = false; commit(); });
-  const extended = box('extended', () => { if (extended.checked) re.checked = false; setExtended(extended.checked); commit(); });
-  const note = el('span', { class: 'cm-search-note', role: 'status' });
-
-  const values = () => ({ find: find.value, replace: replace.value, extended: extended.checked, regexp: re.checked, caseSensitive: matchCase.checked, wholeWord: word.checked });
-  function commit() {
-    const v = values(), now = JSON.stringify(v);
-    if (now === shown) return;
-    shown = now;
-    const t = searchText(v);
-    note.textContent = t.problem;
-    // An empty search does nothing, which is what a problem should do.
-    query = new SearchQuery({ search: t.problem ? '' : t.find, replace: t.replace, literal: true, regexp: v.regexp, caseSensitive: v.caseSensitive, wholeWord: v.wholeWord });
-    typedFor.set(query, v);
-    view.dispatch({ effects: setSearchQuery.of(query) });
-  }
-  function show(q) {
-    query = q;
-    const t = typed(q);
-    find.value = t.find; replace.value = t.replace; extended.checked = t.extended;
-    matchCase.checked = q.caseSensitive; re.checked = q.regexp; word.checked = q.wholeWord;
-    typedFor.set(q, values());
-    shown = JSON.stringify(values());
-    note.textContent = searchText(values()).problem;
-  }
-
-  const dom = el('div', { class: 'cm-search' },
-    find, button('next', 'next', findNext), button('prev', 'previous', findPrevious), button('select', 'all', selectMatches),
-    el('label', {}, matchCase, 'match case'), el('label', {}, re, 'regexp'), el('label', {}, word, 'by word'),
-    el('label', { title: EXTENDED_HELP }, extended, 'extended (\\n, \\t…)'), note,
-    ...(view.state.readOnly ? [] : [el('br', {}), replace, button('replace', 'replace', replaceNext), button('replaceAll', 'replace all', replaceAll)]),
-    el('button', { name: 'close', type: 'button', 'aria-label': 'close', onclick: () => closeSearchPanel(view) }, '×'));
-  dom.addEventListener('keydown', (e) => {
-    if (runScopeHandlers(view, e, 'search-panel')) { e.preventDefault(); return; }
-    if (e.key !== 'Enter' || (e.target !== find && e.target !== replace)) return;
-    e.preventDefault();
-    commit();
-    (e.target === replace ? replaceNext : e.shiftKey ? findPrevious : findNext)(view);
-  });
-  show(getSearchQuery(view.state));
-  return {
-    dom,
-    mount: () => find.select(),
-    update(u) {
-      for (const tr of u.transactions) for (const e of tr.effects) if (e.is(setSearchQuery) && e.value !== query) show(e.value);
-    }
-  };
-}
-
-/** Editor extension: the panel above. `literal`, as the queries come decoded. */
-export const searching = search({ literal: true, createPanel: searchPanel });
+/** Editor extension: CodeMirror's search, with ForgePad's own window. `literal`, as the queries come decoded. */
+export const searching = [
+  search({ literal: true, createPanel: noPanel }),
+  Prec.high(keymap.of([
+    { key: 'Mod-f', run: () => { hooks.open('find'); return true; } },
+    { key: 'F3', run: (v) => hooks.step(v, 1), shift: (v) => hooks.step(v, -1), preventDefault: true },
+    { key: 'Shift-Mod-g', run: (v) => hooks.step(v, -1), preventDefault: true }
+  ])),
+  Prec.lowest(keymap.of([{ key: 'Escape', run: () => hooks.escape() }])),
+  EditorView.updateListener.of((u) => { if (searchPanelOpen(u.startState) && !searchPanelOpen(u.state)) hooks.closed(u.view); else if (u.docChanged || u.selectionSet) hooks.changed(u.view, u.docChanged); }),
+  // Not display: none, as CodeMirror keeps found text clear of the panels by where they are.
+  EditorView.theme({ '.cm-panels:has(> .cm-search-none:only-child)': { height: '0', border: '0', overflow: 'hidden' } })
+];

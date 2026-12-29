@@ -24,6 +24,7 @@ import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBloc
 import { showMinimap } from './minimap.js';
 import { rowSelection } from './selection.js';
 import { searching } from './search.js';
+import { lineFilter } from './filter.js';
 import { hiddenLines } from './hidelines.js';
 
 export const languageConf = new Compartment();
@@ -76,8 +77,6 @@ export const chrome = EditorView.theme({
   // CodeMirror puts them at 300, over the app's menus and dialogs.
   '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)', zIndex: '4' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--bd)' },
-  '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12.5px' },
-  '.cm-search-note': { fontSize: '12px', fontWeight: '600' },
   '.cm-textfield': { background: 'var(--bg)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px', padding: '3px 6px' },
   '.cm-button': { backgroundImage: 'none', background: 'var(--ch)', color: 'var(--tx)', border: '1px solid var(--bd)', borderRadius: '5px' },
   '.cm-tooltip': { background: 'var(--pn)', border: '1px solid var(--bd)', color: 'var(--tx)' },
@@ -192,6 +191,7 @@ export function createState(opts) {
       writingConf.of(writingModes(opts.writing)),
       highlightSelectionMatches(),
       searching,
+      lineFilter,
       hiddenLines,
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
