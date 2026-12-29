@@ -102,3 +102,20 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: ignore
+
+  # Puts the version's changelog section at the top of the release page, however the release was
+  # made, and keeps the contributor credits below it.
+  notes:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release title and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --json body --jq .body > "$RUNNER_TEMP/old.md"
+          node .github/release-notes.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/old.md" > "$RUNNER_TEMP/new.md"
+          gh release edit "$GITHUB_REF_NAME" --title "ForgePad $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/new.md"
