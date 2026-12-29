@@ -163,11 +163,13 @@ editors I use into a single application without going too far overboard.
   the mistake, which gets an orange underline and a note of what's wrong.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
-- **Search for line breaks and tabs**: with *extended* on, find and replace know `\n` or `\r\n` (a line break, whatever
+- **Multi Filter** (Search menu): keep or remove lines by several filters, plain text or regex. The other lines are faded
+  or hidden without changing the file; the result can go to a new tab, and filters can be saved.
+- **Search for line breaks and tabs**: with the `\n` button on, find and replace know `\n` or `\r\n` (a line break, whatever
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
 - **Hide comments and empty lines** (View menu): a long config file shrinks to its active settings, code to
   just the code. Only the view changes, and you can keep editing.
-- Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
+- Notepad++-style toolbar, find/replace in a window you can drag off the text (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
   word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save and
   changeable (Format › Line endings, or the status bar), drag-and-drop
@@ -236,6 +238,8 @@ editors I use into a single application without going too far overboard.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
+- **YAML**: mistakes are underlined while you edit, with the reason and, where it can, a button that puts them right.
+  *Tools › Check YAML* and *Fix YAML spacing* do the whole file, and *Tools › Convert* turns YAML into JSON and back.
 - **Convert tables, CSV and JSON** (Tools › Convert, or right-click a table or CSV): in a note, the result takes the
   place of the highlighted text, or of the table or code block at the caret: a table, or a code block with the CSV or
   JSON. From other files it opens in a new tab. Commas, semicolons and tabs all work, a line break inside
@@ -413,13 +417,17 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |
 | `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
 | `src/beautify.js` | Beautify: which formatter each language uses, and changing only what differs |
-| `src/mistake.js` | The orange underline where a file has a mistake that stopped Beautify |
+| `src/mistake.js` | The orange underline where a file has a mistake (from Beautify or the YAML check) |
+| `src/yaml.js` | YAML: mistakes in plain words, fixing the spacing, and to and from JSON |
+| `src/yamlcheck.js`, `src/yamlworker.js` | Checking a YAML file while it's edited, away from the window |
 | `src/sametext.js` | When two texts count as the same: unsaved changes and comparisons |
 | `src/brackets.js` | Closing brackets and quotes automatically |
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |
 | `src/vaultcolours.js` | Colours of files and folders in the Vault list |
 | `src/editor.js` | CodeMirror setup and the editor's colours |
-| `src/search.js` | The search panel, and `\n`, `\t` and other codes in searches |
+| `src/search.js` | What searches look for: `\n`, `\t` and other codes |
+| `src/searchwindow.js` | The window with Find, Replace and Filter |
+| `src/filter.js` | Multi Filter: its rules, and fading or hiding lines in the editor |
 | `src/livepreview.js` | Rendered (Typora-style) mode, and which pictures a note may show |
 | `src/extended.js` | Highlight, one-tilde strikethrough, sub/superscript and `> [!NOTE]` boxes |
 | `src/html.js` | HTML tags inside notes: which are drawn, and made safe |
@@ -431,6 +439,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/print.js` | Print, PDF and HTML export |
 | `src-tauri/src/jxl.rs` | JPEG XL pictures, decoded for the page (the `fpimg` address) |
 | `src/frontmatter.js` | Properties at the top of a Markdown file |
+| `src/float.js` | Dialogs in windows of their own, filled from the page that opened them |
 | `src/dialog.js` | The frame of every dialog: title bar, dragging, close button, Help |
 | `src/themes.js` | Theme and Markdown-style JSON loading |
 | `src/canvas.js` | Canvas board (JSON Canvas) |

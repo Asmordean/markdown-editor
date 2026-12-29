@@ -446,7 +446,7 @@ export async function wireTemplates(root, keys, { close }) {
     if (e.key === 'Escape' && action) { e.stopPropagation(); action = ''; draw(); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const items = [...box.querySelectorAll('[data-p]')];
-    const i = items.indexOf(document.activeElement);
+    const i = items.indexOf(box.ownerDocument.activeElement);
     if (i < 0) return;
     e.preventDefault();
     items[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();

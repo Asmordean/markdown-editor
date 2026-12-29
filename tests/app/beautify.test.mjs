@@ -45,11 +45,11 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
     return m&&{at:[l.number,h-l.from+1],marked:m.textContent,tip:document.querySelector('.cm-mistake-tip')?.textContent??null}`);
   for (const [name, at, marked, says] of [
     ['bad.json', [3, 6], '}', /^Unexpected token$/], ['bad.js', [2, 9], '#1', /^Unexpected digit after hash token/], ['bad.ts', [2, 8], '=', /^Type expected/],
-    ['bad.css', [2, 1], 'b', /^Unclosed block$/], ['bad.html', [2, 1], '<', /^Unexpected closing tag/], ['bad.yaml', [3, 1], 'c', /^Flow sequence/],
+    ['bad.css', [2, 1], 'b', /^Unclosed block$/], ['bad.html', [2, 1], '<', /^Unexpected closing tag/], ['bad.yaml', [2, 4], '[', /^This \[ is never closed/],
     ['bad.php', [3, 6], ';', /^Unexpected ';'$/], ['bad.sql', [2, 20], ';', /^Parse error/], ['bad.xml', [2, 7], '>', /^The file ends/]
   ]) {
     await open(name); await run('edit.beautify');
-    const got = await until(mistake, name + ' marked');
+    const got = await until(async () => { const m = await mistake(); return m?.tip && m; }, name + ' marked'); // YAML is marked before it's asked for, without the text
     ok(name + ': the mistake is marked', JSON.stringify([got.at, got.marked]) === JSON.stringify([at, marked]) && says.test(got.tip), got);
     same(name + ' is as it was', await text(), files[name]);
   }

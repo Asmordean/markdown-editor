@@ -6,7 +6,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault + '/.temp', conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, theme: 'dark', defaultMode: 'source', checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, theme: 'dark', defaultMode: 'source', checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true } }));
 const file = (n) => `${vault}/${n}.md`;
 for (const n of ['one', 'two', 'three', 'four']) writeFileSync(file(n), `# ${n}\n${n === 'two' ? '\n- [ ] task\n' : ''}`);
 const two = readFileSync(file('two'), 'utf8');

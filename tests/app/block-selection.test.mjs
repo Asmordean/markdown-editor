@@ -7,7 +7,7 @@ import { bin, dir as S, port } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', wrap: true, checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, defaultMode: 'source', wrap: true, checkUpdates: false, historyEnabled: false, templatePlacesAsked: { [vault]: true } }));
 writeFileSync(vault + '/block.txt', 'x\n');
 const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });
 const until = async (f, what, ms = 15000) => { const end = Date.now() + ms; let last; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw Error('timeout: ' + what + ' ' + (last?.message ?? '')); await new Promise((r) => setTimeout(r, 50)); } };

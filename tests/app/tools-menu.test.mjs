@@ -45,10 +45,10 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
 
   // JSON to a table or CSV, and back
   await open('list.json');
-  same('Convert in a JSON file', (await usable('Convert')).filter((x) => /^JSON/.test(x)), ['JSON to table', 'JSON to CSV']);
+  same('Convert in a JSON file', (await usable('Convert')).filter((x) => /^JSON/.test(x)), ['JSON to table', 'JSON to CSV', 'JSON to YAML']);
   same('a list of objects to a table, in a new tab', squeeze(await made('json.toTable', 'list.md')), TABLE);
   await caretAt('Lamp');
-  ok('in a note, all of Convert can be chosen', (await usable('Convert')).length >= 6);
+  ok('in a note, all of Convert can be chosen', (await usable('Convert')).length >= 8);
   const block = await go('table.toJson');
   ok('a table to JSON gives a code block in the note', (await tab()) === 'list.md' && /^```json\n[^]*\n```\n$/.test(block), block);
   same('long numbers stay text', JSON.parse(block.replace(/```\w*/g, '')), [

@@ -6,11 +6,25 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Dialogs are windows of their own**: Search, Help, Preferences and the others can be dragged off the text and to
+  another screen. Search, Sort, Help and Preferences come back where you left them, except on Wayland, where the desktop
+  decides. Preferences › General can put them back inside ForgePad's window.
+- **Multi Filter** (Search menu): filters that keep (+) or remove (−) lines, each with plain text or a regular expression.
+  The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
+  can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
+  Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
+- The search window says how many matches there are and which one you're at.
 - **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
   script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
   delete the lines around it. Copying leaves the hidden lines out.
 - **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
   still in Format › Table.
+- **Mistakes in YAML files are marked while you edit**, with what's wrong in plain words and, where there's a way to
+  put it right, a button that does it: lines that aren't lined up, tabs, a missing space after `:` or `-`, text that
+  needs quotes, and names used twice. The status bar counts them; click it to go to the next one. Tools › Check YAML
+  checks the file, and **Tools › Fix YAML spacing** corrects the spacing in all of it.
+- **Tools › Convert turns YAML into JSON and JSON into YAML**: a file in a new tab, and the
+  highlighted text or code block of a note where it is.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
   them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
 - **Sort** (Tools › Sort): a window as in spreadsheets, with levels, for the rows of a Markdown table or CSV and for
@@ -25,6 +39,8 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
+- **Find and Replace are in a window**, with a tab each, instead of a panel at the bottom. It moves off a match it
+  would cover, and keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
 - Converting in a Markdown note now happens in the note: a table becomes a code block with the CSV or JSON, where it
   used to open in a new tab. Undo brings the table back.
 - Converting CSV with the caret in a code block converts the whole block, also when it has empty lines.

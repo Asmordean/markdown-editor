@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { bin, dir as S, port } from '../app/env.mjs';
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, checkUpdates: false, historyEnabled: false, remoteImages: 'deny', templatesSetup: { [vault]: true }, minimapWarn: false, minimap: process.env.MINIMAP !== '0' }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, checkUpdates: false, historyEnabled: false, remoteImages: 'deny', templatesSetup: { [vault]: true }, minimapWarn: false, minimap: process.env.MINIMAP !== '0' }));
 const part = (i) => `## Section ${i}\n\nSome **bold** and *italic* text with a [link](https://example.org/${i}) and \`code\`, plus [[Note ${i}]] and #tag${i % 7}.\n\n- item one\n- item two\n  - nested\n\n| A | B |\n| --- | --- |\n| ${i} | x<br>y |\n\n\`\`\`js\nlet a${i} = ${i};\n\`\`\`\n\n> quote ${i}\n\n`;
 const T0 = '# Big\n\n' + Array.from({ length: +(process.env.FORGEPAD_PARTS || 1500) }, (_, i) => part(i)).join('');
 writeFileSync(vault + '/big.md', T0);

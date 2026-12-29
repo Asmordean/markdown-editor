@@ -67,7 +67,7 @@ function askSetup() {
       <p class="hint">At least 12 characters. A few unrelated words (like “copper kettle river lamp”) are strong and easy to type. The locked key is also copied to your sync server, so a short passphrase could be guessed there.</p>
       <p class="hint"><b>Keep the passphrase somewhere safe.</b> Without it the files can’t be recovered, by ForgePad or anyone else.</p>
       <p class="hint" id="sp-err"></p>
-      <div class="modal-actions"><button class="bt" id="sp-cancel">Cancel</button><button class="bt primary" id="sp-ok">Set up</button></div>`);
+      <div class="modal-actions"><button class="bt" id="sp-cancel">Cancel</button><button class="bt primary" id="sp-ok">Set up</button></div>`, { onDismiss: () => finish(false) });
     const $ = (s) => m.el.querySelector(s);
     let done = false;
     const finish = (v) => { if (!done) { done = true; m.close(); resolve(v); } };
@@ -85,8 +85,6 @@ function askSetup() {
       } catch (e) { $('#sp-ok').disabled = false; $('#sp-err').textContent = String(e); }
     };
     $('#sp2').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#sp-ok').click(); });
-    const obs = new MutationObserver(() => { if (!m.el.isConnected) { obs.disconnect(); finish(false); } });
-    obs.observe(document.body, { childList: true });
   });
 }
 
@@ -98,7 +96,7 @@ function askUnlock(why) {
       <label class="fld"><span>Passphrase</span><input type="password" id="su-pass" autocomplete="current-password"></label>
       <label class="chk"><input type="checkbox" id="su-rem"> <span>Remember it in ${store()}</span></label>
       <p class="hint" id="su-err"></p>
-      <div class="modal-actions"><button class="bt" id="su-cancel">Cancel</button><button class="bt primary" id="su-ok">Unlock</button></div>`);
+      <div class="modal-actions"><button class="bt" id="su-cancel">Cancel</button><button class="bt primary" id="su-ok">Unlock</button></div>`, { onDismiss: () => finish(false) });
     const $ = (s) => m.el.querySelector(s);
     let done = false;
     const finish = (v) => { if (!done) { done = true; m.close(); resolve(v); } };
@@ -119,8 +117,6 @@ function askUnlock(why) {
       }
     };
     $('#su-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#su-ok').click(); });
-    const obs = new MutationObserver(() => { if (!m.el.isConnected) { obs.disconnect(); finish(false); } });
-    obs.observe(document.body, { childList: true });
   });
 }
 

@@ -10,6 +10,7 @@ import { php } from '@codemirror/lang-php';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { languages as extraLanguages } from '@codemirror/language-data';
 import { frontMatter } from './frontmatter.js';
+import { yamlCheck } from './yamlcheck.js';
 
 export const core = {
   md: { name: 'Markdown', load: () => markdown({ base: markdownLanguage, codeLanguages: extraLanguages, extensions: [frontMatter, footnotes, extended] }) },
@@ -75,7 +76,8 @@ export async function load(id) {
   if (core[id]) return core[id].load();
   if (id.startsWith('x:')) {
     const d = extraLanguages.find((l) => l.name === id.slice(2));
-    if (d) return d.support || (await d.load());
+    const support = d && (d.support || (await d.load()));
+    if (d) return isYaml(id) ? [support, yamlCheck] : support;
   }
   return [];
 }
@@ -85,6 +87,7 @@ export const menuExtras = ['CSS', 'HTML', 'JSON', 'Python', 'SQL', 'XML', 'YAML'
 export const menuOthers = ['C++', 'Dockerfile', 'Go', 'Java', 'PowerShell', 'Rust', 'TOML'];
 
 export const isMarkdown = (id) => id === 'md';
+export const isYaml = (id) => id === 'x:YAML';
 export const isCanvas = (id) => id === 'canvas';
 /** Languages with a Rendered mode (Markdown, and the Canvas board). */
 export const hasRendered = (id) => id === 'md' || id === 'canvas';

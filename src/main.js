@@ -6,7 +6,7 @@ import { syntaxTree } from '@codemirror/language';
 import { hasPartialLinks, htmlToMarkdown, inCodeAt, isBlockMarkdown } from './paste.js';
 import { undo, redo, selectAll, copyLineDown, deleteLine, moveLineUp, moveLineDown } from '@codemirror/commands';
 import { Annotation } from '@codemirror/state';
-import { openSearchPanel, closeSearchPanel, searchPanelOpen, gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
+import { gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search';
 import { highlightWhitespace } from '@codemirror/view';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getOriginalDoc, unifiedMergeView } from '@codemirror/merge';
@@ -17,6 +17,7 @@ import { CanvasView, EMPTY_CANVAS, canvasOutline } from './canvas.js';
 
 import * as P from './platform.js';
 import { initTips } from './tips.js';
+import { initFloats } from './float.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
@@ -25,8 +26,9 @@ import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
 import { icon } from './icons.js';
-import { beautify, canBeautify, mistakeIn } from './beautify.js';
-import { clearMistake, showMistake } from './mistake.js';
+import { beautify, canBeautify, changesBetween, mistakeIn } from './beautify.js';
+import { clearMistake, goToMistake, mistakesIn, setMistakes, showMistake } from './mistake.js';
+import { yamlJob } from './yamlcheck.js';
 import { DEFAULT_TOOLBAR, configureToolbar, drawToolbar, showToolbarFor } from './toolbar.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
@@ -38,13 +40,15 @@ import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock,
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { initSearch } from './search.js';
+import { initSearchWindow, openSearch, followSearch, leaveFilter } from './searchwindow.js';
+import { visibleText } from './filter.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
 import { codeBlock, looksLikeCsv, putBlock, readCsv, rowsToCsv, rowsToTable, tableHere, tablePlace, textHere } from './csv.js';
-import { jsonLists, jsonPathAt, jsonToRows, minifyJson, rowsToJson, sortJsonKeys } from './json.js';
+import { jsonLists, jsonPathAt, jsonToRows, minifyJson, parseJson, rowsToJson, sortJsonKeys } from './json.js';
 import { reorder, rowsOfCsv, rowsOfTable } from './sortrows.js';
 import { openSortWindow } from './sortwindow.js';
 import { notes, noteName } from './notes.js';
@@ -74,7 +78,7 @@ const settings = {
   printPaper: 'letter', printMargin: 'normal', printSize: 11,
   spell: true, spellLang: '', dictionary: [], remoteImages: 'ask', pictureChoices: {}, checkUpdates: true, historyEnabled: false, historyKeep: 5,
   autoClose: true, splitRendered: 'right', toolbar: null,
-  diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
+  floatWindows: true, floatPlaces: {}, diffSideBySide: true, focusMode: false, typewriterMode: false, highlightOnNavigate: true, stayRendered: true, emojiMenu: false, pasteMarkdown: true,
   templatesFolder: 'Templates', dailyFolder: 'Journal', dailyFormat: 'YYYY-MM-DD', dailyTemplate: 'Daily note', macros: [], searchExtended: false,
   recent: []
 };
@@ -408,7 +412,7 @@ function onEditorUpdate(tab, u) {
     updateStatus();
     markActiveOutline();
     scheduleSession(2000);
-  }
+  } else if (mistakesIn(u.state) !== mistakesIn(u.startState)) updateMistakes();
 }
 
 /** The extension new files get (Preferences › General). */
@@ -736,10 +740,12 @@ function cycleTab(d) {
 // ---------------------------------------------------------------- language and mode
 
 async function setLanguage(tab, id, lock = true) {
+  const other = tab.lang !== id;
   tab.lang = id;
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
+  if (other) spec.effects.push(clearMistake());
   if (!canHideLines(tab)) spec.effects.push(showLines());
   if (!L.isMarkdown(id)) {
     const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
@@ -763,6 +769,7 @@ const canHideLines = (tab) => !!tab && !tab.binary && !tab.diffOn && !L.hasRende
 function toggleHiddenLines() {
   const tab = cur(), v = ev();
   if (!canHideLines(tab)) { flash(tab?.diffOn ? 'Close the comparison to hide comments' : 'Comments can be hidden in code and settings files, not in this one'); return; }
+  leaveFilter(v);
   const why = hideLines(v, !isHiding(v.state), tab.name);
   if (why === 'big') flash(`${tab.name} is too big to hide its comments`);
   if (why === 'none') flash('No comments or empty lines to hide');
@@ -993,7 +1000,7 @@ async function clip(kind) {
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? shownText(view.state, r.from, r.to);
+  const text = block ?? (isHiding(view.state) ? shownText : visibleText)(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
@@ -1064,6 +1071,7 @@ async function cmdBeautify() {
   try { changes = await beautify(text, tab.lang); } catch (e) { error = e; }
   if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t beautified'); return; }
   if (error) {
+    if (L.isYaml(tab.lang) && await yamlMistakes(v, doc, 'Not beautified')) return;
     const m = mistakeIn(error, text);
     if (!m) throw error;
     showMistake(v, m);
@@ -1241,6 +1249,102 @@ async function copyJsonPath(state, pos) {
 }
 const cmdCopyJsonPath = () => copyJsonPath(ev().state, ev().state.selection.main.head);
 
+// ---------------------------------------------------------------- YAML
+
+const YAML_MAX = 2e7; // characters
+const TEMPLATE = 'This looks like a template (Helm or Jinja), which can’t be read as YAML';
+
+/** Marks what's wrong in `doc`, shown in `v`, and goes to the first that keeps it from being read. False if nothing does. */
+async function yamlMistakes(v, doc, what) {
+  const { mistakes, template } = await yamlJob('check', doc.toString());
+  if (template) { flash(TEMPLATE); return true; }
+  const n = mistakes.findIndex((m) => m.stops);
+  if (n < 0 || !v.state.doc.eq(doc)) return false;
+  setMistakes(v, mistakes);
+  const m = mistakesIn(v.state)[n];
+  goToMistake(v, m);
+  flash(`${what}: there’s a mistake on line ${doc.lineAt(m.from).number}`);
+  return true;
+}
+
+async function cmdYamlCheck() {
+  const tab = cur(), v = ev();
+  if (!tab || !L.isYaml(tab.lang)) { flash('This isn’t a YAML file'); return; }
+  const { doc } = v.state;
+  if (doc.length > YAML_MAX) { flash('This file is too large to check'); return; }
+  flash('Checking…');
+  const { mistakes, template } = await yamlJob('check', doc.toString());
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t checked'); return; }
+  setMistakes(v, mistakes);
+  if (template) flash(TEMPLATE);
+  else if (!mistakes.length) flash('No mistakes found in this YAML');
+  else { goToMistake(v, mistakesIn(v.state)[0]); flash(mistakes.length === 1 ? '1 mistake' : `${mistakes.length} mistakes`); }
+}
+
+/** To the next marked mistake after the caret, and from the last back to the first. */
+function nextMistake() {
+  const v = ev(), list = mistakesIn(v.state), { head } = v.state.selection.main;
+  if (list.length) goToMistake(v, list.find((m) => m.from > head) ?? list[0]);
+}
+
+async function cmdYamlFix() {
+  const tab = cur(), v = ev();
+  if (!tab || !L.isYaml(tab.lang)) { flash('This isn’t a YAML file'); return; }
+  if (tab.readOnly) { flash('This file is read-only'); return; }
+  const { doc } = v.state, was = doc.toString();
+  if (doc.length > YAML_MAX) { flash('This file is too large to check'); return; }
+  flash('Checking…');
+  const { text, left, template } = await yamlJob('fixSpacing', was);
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t changed here'); return; }
+  if (template) { flash(TEMPLATE); return; }
+  const changes = changesBetween(was, text);
+  if (changes.length) v.dispatch({ changes, userEvent: 'input.fix' });
+  if (v.state.doc.toString() !== text) { flash('Some of the lines to fix are hidden: show them first'); return; }
+  const { mistakes } = left ? await yamlJob('check', text) : { mistakes: [] };
+  if (v.state.doc.toString() === text) {
+    setMistakes(v, mistakes);
+    if (left) goToMistake(v, mistakesIn(v.state)[0]);
+  }
+  const rest = left ? `${left} ${left === 1 ? 'mistake needs' : 'mistakes need'} a look` : '';
+  flash(changes.length ? 'Spacing fixed' + (rest && `; ${rest}`) : rest ? `Nothing to fix by itself; ${rest}` : 'The spacing is fine');
+}
+
+/** YAML to JSON: a file, the selected lines, or the code block the caret is in. */
+async function cmdYamlToJson() {
+  const tab = cur(), v = ev(), { state } = v;
+  if (!tab || tab.binary) return;
+  const note = L.isMarkdown(tab.lang), { main } = state.selection;
+  const place = note || !main.empty ? textHere(state) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
+  const { text, start: from } = place;
+  // Nearly any text can be read as YAML, so the lines around the caret aren't taken for it.
+  if (note && main.empty && !place.code) { await selectFirst('YAML you want to convert'); return; }
+  if (text.length > YAML_MAX) { flash('This is too large to convert'); return; }
+  const { json, mistakes, template, documents, plain } = await yamlJob('toJson', text);
+  if (template) { flash(TEMPLATE); return; }
+  if (tabOfView(v) !== tab || !v.state.doc.eq(state.doc)) { flash('The file changed meanwhile, so it wasn’t converted'); return; }
+  if (note && plain) { await selectFirst('YAML you want to convert'); return; }
+  if (mistakes) {
+    const move = (m) => ({ ...m, from: m.from + from, to: m.to + from, fixes: m.fixes.map((f) => ({ ...f, changes: f.changes.map((c) => ({ ...c, from: c.from + from, to: c.to + from })) })) });
+    setMistakes(v, mistakes.map(move));
+    const [m] = mistakesIn(v.state);
+    goToMistake(v, m);
+    flash(`Not converted: there’s a mistake on line ${state.doc.lineAt(m.from).number}`);
+    return;
+  }
+  if (!documents) { flash('There’s no YAML here to convert'); return; }
+  await placeMade(tab, v, place, 'json', json);
+  if (documents > 1) flash(`Converted ${documents} documents into one list`);
+}
+
+async function cmdJsonToYaml() {
+  const tab = cur(), v = ev(), { doc } = v.state;
+  const json = withJson('converted', 'convert', (text) => { parseJson(text); return text; });
+  if (!json) return;
+  const yaml = await yamlJob('toYaml', json.made);
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t converted'); return; }
+  await placeMade(tab, v, json.lines, 'yaml', yaml);
+}
+
 // ---------------------------------------------------------------- commands
 
 const commands = {
@@ -1292,8 +1396,9 @@ const commands = {
   'edit.addNext': () => { selectNextOccurrence(ev()); ev().focus(); },
   'edit.selectAllMatches': () => { const v = ev(); const m = v.state.selection.main; if (v.state.selection.ranges.length > 1) v.dispatch({ selection: { anchor: m.anchor, head: m.head } }); selectSelectionMatches(v); v.focus(); },
   'edit.singleCursor': () => { const v = ev(); v.dispatch({ selection: { anchor: v.state.selection.main.head } }); v.focus(); },
-  'search.find': () => { openSearchPanel(ev()); },
-  'search.replace': () => { const v = ev(); openSearchPanel(v); setTimeout(() => v.dom.querySelector('.cm-search input[name=replace]')?.focus(), 0); },
+  'search.find': () => openSearch('find'),
+  'search.replace': () => openSearch('replace'),
+  'search.filter': () => openSearch('filter'),
   'search.gotoLine': () => gotoLine(ev()),
   'search.inFiles': () => { const v = ev(); const r = v.state.selection.main; setSetting('side', true); setSetting('sideTab', 'search'); focusFindInFiles(v.state.sliceDoc(r.from, r.to)); },
   'view.split': () => (isSplit() ? closeSplit() : openSplit(cur())),
@@ -1317,6 +1422,11 @@ const commands = {
   'json.toCsv': cmdJsonToCsv,
   'json.minify': cmdMinifyJson,
   'json.copyPath': cmdCopyJsonPath,
+  'yaml.toJson': cmdYamlToJson,
+  'json.toYaml': cmdJsonToYaml,
+  'yaml.check': cmdYamlCheck,
+  'yaml.fix': cmdYamlFix,
+  'yaml.next': nextMistake,
   'sort.rows': cmdSortRows,
   'sort.json': cmdSortJson,
   'note.today': () => NU.openDaily(),
@@ -1401,13 +1511,15 @@ const shortcuts = {
   'C-,': 'settings.prefs', 'C--': 'view.zoomOut', 'C-0': 'view.zoomReset', 'A-z': 'view.wrap', 'A-c': 'edit.columnEditor', 'A-S-f': 'edit.beautify', 'C-S-b': 'edit.blockMode', 'C-A-d': 'edit.addNext', 'C-A-a': 'edit.selectAllMatches', 'C-S-f': 'search.inFiles', 'C-S-p': 'view.palette', 'C-\\': 'view.split', 'C-h': 'search.replace', 'C-g': 'search.gotoLine', 'C-S-v': 'edit.pastePlain',
   'A-ArrowLeft': 'nav.back', 'A-ArrowRight': 'nav.forward'
 };
-window.addEventListener('keydown', (e) => {
+function shortcutKeys(e) {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const id = (e.ctrlKey || e.metaKey ? 'C-' : '') + (e.altKey ? 'A-' : '') + (e.shiftKey ? 'S-' : '') + key;
   const name = shortcuts[id];
   if (name) { e.preventDefault(); e.stopPropagation(); closePopup(); run(name); return; }
   if (e.key === 'Escape' && !popup.hidden) { e.preventDefault(); e.stopPropagation(); const back = menuBack; closePopup(); back?.(); } // only the menu, not what's behind it
-}, true);
+}
+window.addEventListener('keydown', shortcutKeys, true);
+initFloats({ settings, setSetting, isWindows: P.isWindows, keys: shortcutKeys });
 
 // Mouse back / forward buttons walk the link history, like a browser.
 window.addEventListener('mouseup', (e) => {
@@ -1447,7 +1559,7 @@ const menus = {
     ['Multi-edit: back to one caret', 'edit.singleCursor', 'Esc'],
     ['Ctrl+click adds a caret; Ctrl+drag adds a selection', () => {}, '', null, true]
   ],
-  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
+  Search: [['Find…', 'search.find', 'Ctrl+F'], ['Replace…', 'search.replace', 'Ctrl+H'], ['Multi Filter…', 'search.filter', ''], ['Find in Files…', 'search.inFiles', 'Ctrl+Shift+F'], ['Go to Line…', 'search.gotoLine', 'Ctrl+G'], '-',
     ['Back', 'nav.back', 'Alt+←'], ['Forward', 'nav.forward', 'Alt+→'], '-',
     ['Command palette…', 'view.palette', 'Ctrl+Shift+P']],
   View: () => [
@@ -1481,19 +1593,23 @@ const menus = {
   Tools: () => {
     const t = cur(), text = t && !t.binary && !L.isCanvas(t.lang), fixed = !text || t.readOnly;
     // In a note all of Convert can be chosen: without something to convert, it says what to select.
-    const note = text && L.isMarkdown(t.lang), table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t);
+    const note = text && L.isMarkdown(t.lang), table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t), yaml = text && L.isYaml(t.lang);
     return [
       ['Convert', { sub: () => [
         ['Table to CSV', 'table.toCsv', '', null, !table && !note], ['Table to JSON', 'table.toJson', '', null, !table && !note], '-',
         ['CSV to table', 'csv.toTable', '', null, !csv && !note], ['CSV to JSON', 'csv.toJson', '', null, !csv && !note], '-',
-        ['JSON to table', 'json.toTable', '', null, !json], ['JSON to CSV', 'json.toCsv', '', null, !json]] }],
+        ['JSON to table', 'json.toTable', '', null, !json], ['JSON to CSV', 'json.toCsv', '', null, !json], '-',
+        ['JSON to YAML', 'json.toYaml', '', null, !json], ['YAML to JSON', 'yaml.toJson', '', null, !text || !(yaml || note || !ev().state.selection.main.empty)]] }],
       ['Sort', { sub: () => [
         ['Table or CSV rows…', 'sort.rows', '', null, fixed || !(table || mayHoldCsv(t))],
         ['JSON…', 'sort.json', '', null, fixed || !json]] }], '-',
       ['Minify JSON', 'json.minify', '', null, fixed || !json],
-      ['Copy JSON path', 'json.copyPath', '', null, !text || !isJson(t.lang)]
+      ['Copy JSON path', 'json.copyPath', '', null, !text || !isJson(t.lang)], '-',
+      ['Check YAML', 'yaml.check', '', null, !yaml],
+      ['Fix YAML spacing', 'yaml.fix', '', null, fixed || !yaml]
     ];
   },
+
   Language: () => languageItems(),
   Macro: () => {
     const saved = settings.macros || [];
@@ -2195,6 +2311,7 @@ function refreshChrome() {
   $('st-zoom').textContent = settings.zoom + '%';
   refreshTitle();
   updateStatus();
+  followSearch();
 }
 
 /** The selected text: a block's lines (with the spaces past the ends of lines), or each selection's. */
@@ -2223,6 +2340,13 @@ function updateWords(s) {
   if (s.doc.length < 200000) run(); else wordsTimer = setTimeout(() => { if (view.state.doc === s.doc) run(); }, 300);
 }
 
+/** How many mistakes are marked. Apart from the rest, so that it leaves a message beside it alone. */
+function updateMistakes() {
+  const n = mistakesIn(view.state).length;
+  $('st-mistakes').hidden = !n;
+  $('st-mistakes').textContent = `⚠ ${n} ${n === 1 ? 'mistake' : 'mistakes'}`;
+}
+
 function updateStatus() {
   const s = view.state;
   const head = s.selection.main.head;
@@ -2234,6 +2358,7 @@ function updateStatus() {
   el.title = block ? 'Lines : columns : characters selected' : 'Characters selected';
   $('st-lines').textContent = s.doc.lines + (s.doc.lines === 1 ? ' line' : ' lines');
   updateWords(s);
+  updateMistakes();
   const kept = tabs.filter((t) => t.dirty).length;
   $('st-session').textContent = kept ? `${kept} unsaved` : '';
   $('st-session').title = kept ? 'Unsaved text is kept between sessions' : '';
@@ -4186,6 +4311,29 @@ function showPalette() { closePopup(); openPalette(paletteItems()); }
 // ---------------------------------------------------------------- find in files hookup
 
 initSearch({ settings, setSetting });
+initSearchWindow({
+  settings, setSetting, flash, views,
+  view: ev,
+  /** The file being searched, and why its text can't be searched or its lines filtered, if so. */
+  file: () => {
+    const tab = cur(), board = L.isCanvas(tab?.lang) && modeNow() === 'rendered';
+    return {
+      tab, side: pane.n,
+      noSearch: board ? 'Switch to Source mode (Ctrl+/) to search a canvas' : '',
+      noFilter: tab?.diffOn ? 'Close the comparison to filter its lines' : modeNow() === 'rendered' ? 'Switch to Source mode to see the filter in the text' : ''
+    };
+  },
+  toSource: () => setMode('source'),
+  usePaneOf: (v) => { const p = paneOf(v); if (p) focusPane(p); },
+  /** The lines a filter kept, in a new tab: as private as the file they're from. */
+  async openKept(text) {
+    const from = cur(), dot = from.name.lastIndexOf('.'), end = dot > 0 ? from.name.slice(dot) : '';
+    const tab = await makeTab({ name: `${end ? from.name.slice(0, dot) : from.name} filtered${end}`, text, dirty: true, lang: from.lang, langLocked: from.langLocked, mode: 'source', eol: from.eol });
+    tab.secure = !!from.secure;
+    if (from.admin === 'read') tab.admin = 'read';
+    addTab(tab);
+  }
+});
 initFindInFiles({
   settings,
   currentPath: () => cur()?.path,

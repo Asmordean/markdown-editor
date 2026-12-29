@@ -277,15 +277,13 @@ function askPassphrase(wrong) {
       <label class="fld"><span>Passphrase</span><input type="password" id="bk-pass" autocomplete="off"></label>
       <label class="chk"><input type="checkbox" id="bk-save"${cfg().savePass ? ' checked' : ''}> Remember it in ${P.isWindows ? 'Windows Credential Manager' : 'the system keyring'}</label>
       <p class="hint">Otherwise ForgePad keeps it in memory until you close the app.</p>
-      <div class="modal-actions"><button class="bt" id="bk-cancel">Cancel</button><button class="bt primary" id="bk-ok">OK</button></div>`);
+      <div class="modal-actions"><button class="bt" id="bk-cancel">Cancel</button><button class="bt primary" id="bk-ok">OK</button></div>`, { onDismiss: () => finish(null) });
     const inp = m.el.querySelector('#bk-pass');
     let done = false;
-    const finish = (v) => { if (done) return; done = true; obs.disconnect(); m.close(); resolve(v); };
+    const finish = (v) => { if (done) return; done = true; m.close(); resolve(v); };
     m.el.querySelector('#bk-cancel').onclick = () => finish(null);
     m.el.querySelector('#bk-ok').onclick = () => finish(inp.value ? { pass: inp.value, save: m.el.querySelector('#bk-save').checked } : null);
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') m.el.querySelector('#bk-ok').click(); });
-    const obs = new MutationObserver(() => { if (!m.el.isConnected) finish(null); });
-    obs.observe(document.body, { childList: true });
     setTimeout(() => inp.focus(), 0);
   });
 }

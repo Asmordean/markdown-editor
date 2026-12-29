@@ -1,6 +1,8 @@
 // The frame every dialog shares: a title bar to drag it by, a close button, an optional
 // row of buttons (.dlg-tools) above the content, and a help panel beside it.
 
+import { isFloating } from './float.js';
+
 let count = 0;
 
 /**
@@ -65,7 +67,7 @@ function addHelp(modal, button, moveTo) {
   const body = modal.querySelector('.dlg-body');
   // Right of the dialog, else left of it, else (small window) inside it above the content.
   const place = () => {
-    if (!panel.isConnected) return;
+    if (!panel.isConnected || isFloating(modal)) return; // there, styles.css puts it on the right
     const r = modal.getBoundingClientRect(), w = HELP_WIDTH; // inside the dialog the panel is wider
     const right = r.right + GAP + w <= innerWidth - GAP, left = r.left - GAP - w >= GAP;
     const inside = !right && !left;
@@ -83,9 +85,11 @@ function addHelp(modal, button, moveTo) {
   button.addEventListener('click', () => {
     const open = !panel.isConnected;
     button.setAttribute('aria-pressed', String(open));
-    if (!open) { panel.remove(); watch.disconnect(); window.removeEventListener('resize', onResize); return; }
-    panel.classList.remove('inside');
-    modal.parentNode.append(panel);
+    const { parentNode } = modal;
+    if (open) { panel.classList.remove('inside'); parentNode.append(panel); }
+    else { panel.remove(); watch.disconnect(); window.removeEventListener('resize', onResize); }
+    if (isFloating(modal)) { parentNode.dispatchEvent(new CustomEvent('dlg-help', { bubbles: true, detail: open ? HELP_WIDTH : -HELP_WIDTH })); return; }
+    if (!open) return;
     // Make room on the right when the window is wide enough for both.
     const r = modal.getBoundingClientRect(), both = r.width + HELP_WIDTH + 3 * GAP;
     if (r.left + both > innerWidth + GAP && both <= innerWidth) moveTo(innerWidth - both + GAP, r.top);
@@ -97,7 +101,7 @@ function addHelp(modal, button, moveTo) {
 }
 
 /** Lets `bar` drag the dialog. Returns moveTo(left, top). */
-function makeDraggable(modal, bar) {
+export function makeDraggable(modal, bar) {
   // Part of the title bar always stays inside the window, so it can be dragged back.
   const moveTo = (left, top) => {
     if (!modal.classList.contains('moved')) {
@@ -114,7 +118,7 @@ function makeDraggable(modal, bar) {
     moveTo(parseFloat(modal.style.left), parseFloat(modal.style.top));
   };
   bar.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.button !== 0 || e.target.closest('button') || isFloating(modal)) return;
     e.preventDefault();
     const r = modal.getBoundingClientRect();
     const dx = e.clientX - r.left, dy = e.clientY - r.top;

@@ -10,7 +10,7 @@ for (const d of [vault, conf, outside]) mkdirSync(d, { recursive: true });
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 writeFileSync(outside + '/far away.png', Buffer.from(png, 'base64'));
 const choices = { [vault + '/old.md']: { web: true }, [vault + '/sub/b.md']: { web: false, outside: true }, [outside + '/x.md']: { outside: false } };
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: 'ask', pictureChoices: choices, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: 'ask', pictureChoices: choices, templatePlacesAsked: { [vault]: true } }));
 for (const n of ['a', 'b', 'c']) writeFileSync(`${vault}/${n}.md`, `# ${n}\n\n`);
 const drv = spawn('WebKitWebDriver', ['--port=' + port], { env: { ...process.env, TAURI_WEBVIEW_AUTOMATION: 'true', XDG_CONFIG_HOME: home + '/config', XDG_DATA_HOME: home + '/data', XDG_CACHE_HOME: home + '/cache' }, stdio: 'ignore' });
 const until = async (f, what, ms = 15000) => { const end = Date.now() + ms; let last; for (;;) { try { const v = await f(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw Error('timeout: ' + what + ' ' + (last?.message ?? '')); await new Promise((r) => setTimeout(r, 50)); } };

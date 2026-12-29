@@ -2,6 +2,7 @@
 // In a plain browser (npm run dev, for UI work) a small localStorage-backed
 // fake file system stands in, so every feature can be clicked through.
 import { frameDialog } from './dialog.js';
+import { showDialog } from './float.js';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { emit, emitTo } from '@tauri-apps/api/event';
@@ -236,7 +237,7 @@ function box(msg, buttons, { kind = 'info', title = 'ForgePad' } = {}) {
     m.querySelector('.mb-text').textContent = String(msg);
     const acts = m.querySelector('.modal-actions');
     const prev = document.activeElement;
-    const done = (v) => { wrap.remove(); document.removeEventListener('keydown', key, true); prev?.focus?.(); resolve(v); };
+    const done = (v) => { shown.close(); document.removeEventListener('keydown', key, true); prev?.focus?.(); resolve(v); };
     let primary;
     for (const b of buttons) {
       const el = acts.appendChild(document.createElement('button'));
@@ -251,8 +252,8 @@ function box(msg, buttons, { kind = 'info', title = 'ForgePad' } = {}) {
     };
     document.addEventListener('keydown', key, true);
     wrap.appendChild(m);
-    document.body.appendChild(wrap);
     frameDialog(m, () => done(cancel.value));
+    const shown = showDialog(wrap, { onClose: () => done(cancel.value) });
     (primary || acts.lastChild).focus();
   });
 }

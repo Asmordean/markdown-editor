@@ -6,7 +6,7 @@ import { bin, dir as S, port, repo } from './env.mjs';
 
 const home = mkdtempSync(S + '/cfg-'), vault = home + '/vault', conf = home + '/config/ca.forgepad.dev';
 for (const d of [vault, conf]) mkdirSync(d, { recursive: true });
-writeFileSync(conf + '/settings.json', JSON.stringify({ vault, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
+writeFileSync(conf + '/settings.json', JSON.stringify({ vault, floatWindows: false, defaultMode: 'source', checkUpdates: false, historyEnabled: false, remoteImages: false, templatePlacesAsked: { [vault]: true } }));
 copyFileSync(repo + '/src-tauri/tests/fixtures/alpha.jxl', vault + '/cat.jxl');
 writeFileSync(vault + '/fake.jxl', 'not a picture');
 const note = vault + '/note.md', TEXT = '# Pictures\n\n![a cat](cat.jxl)\n\nafter\n';

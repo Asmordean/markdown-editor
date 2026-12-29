@@ -151,6 +151,7 @@ No GPL, AGPL or other strong-copyleft packages are used.
 | uc.micro | 3.0.0 | MIT |
 | undici-types | 8.9.0 | MIT |
 | w3c-keyname | 2.2.8 | MIT |
+| yaml | 2.9.1 | ISC |
 
 ## Rust crates (compiled into the app)
 
