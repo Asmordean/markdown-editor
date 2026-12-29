@@ -92,6 +92,9 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   same('the caret stays in its row', await ev(`const s=window.forgePad.view.state;return s.sliceDoc(s.selection.main.head,s.selection.main.head+2)`), '10');
   same('and down', await go('sort.rowsDesc'), '| N | Name |\n| --: | --- |\n| $1,000 | A |\n| 10 | b |\n| 9 | **a** |\n|  | c |');
   await caretAt('**a**', 2); await go('sort.rowsDesc'); same('words, without their marks', (await text()).split('\n').slice(2).map((l) => l.split('|')[2].trim()), ['c', 'b', 'A', '**a**']);
+  await put('|| W |\n| --- |\n| Zinc |\n| apple |\n| item 10 |\n| Item 2 |'); await caretAt('Zinc');
+  same('capitals make no difference', (await go('sort.rowsAsc')).split('\n').slice(2).map((l) => l.split('|')[1].trim()), ['apple', 'Item 2', 'item 10', 'Zinc']);
+  await put('|' + TBL); await caretAt('10'); await go('sort.rowsDesc');
   await run('view.rendered'); await wait(300);
   const cell = await ev(`const r=[...document.querySelectorAll('.cm-lp-block td')].find((c)=>c.textContent.trim()==='9').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`);
   await t.click(...cell); await wait(200);
