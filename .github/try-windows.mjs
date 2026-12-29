@@ -10,8 +10,8 @@ public class U{[DllImport("user32.dll")]public static extern IntPtr GetForegroun
 "@
 `;
 const fg = () => ps(W + `$h=[U]::GetForegroundWindow();$s=New-Object Text.StringBuilder 200;[void][U]::GetWindowText($h,$s,200);$r=New-Object U+R;[void][U]::GetWindowRect($h,[ref]$r);"$($s.ToString()) [$($r.l),$($r.t),$($r.r-$r.l)x$($r.b-$r.t)]"`);
-const xClose = (t) => ps(W + `[void][U]::PostMessage([U]::FindWindow($null,"${t}"),0x10,0,0)`);
-const move = (t, x, y, w, h) => ps(W + `[void][U]::MoveWindow([U]::FindWindow($null,"${t}"),${x},${y},${w},${h},$true)`);
+const xClose = (t) => ps(W + `[void][U]::PostMessage([U]::FindWindow([NullString]::Value,"${t}"),0x10,0,0)`);
+const move = (t, x, y, w, h) => ps(W + `[void][U]::MoveWindow([U]::FindWindow([NullString]::Value,"${t}"),${x},${y},${w},${h},$true)`);
 const shot = (n) => console.log(ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object Drawing.Bitmap $b.Width,$b.Height;$g=[Drawing.Graphics]::FromImage($i);$g.CopyFromScreen(0,0,0,0,$b.Size);$k=New-Object Drawing.Bitmap $i,([int]($b.Width*0.8)),([int]($b.Height*0.8));$m=New-Object IO.MemoryStream;$k.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg);'SHOT ${n} '+[Convert]::ToBase64String($m.ToArray())`));
 const keys = (k) => ps(`Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.SendKeys]::SendWait("${k}")`);
 mkdirSync('shots', { recursive: true });
@@ -52,7 +52,7 @@ keys('two'); await wait(400);
 await main.evaluate(() => window.kids.at(-1).document.querySelector('[name=apply]').click()); await wait(1200);
 console.log('question', fg(), JSON.stringify(await state())); shot('question');
 keys('{ENTER}'); await wait(700); console.log('answered', fg(), JSON.stringify(await main.evaluate(() => window.forgePad.view.state.doc.toString())), await count());
-console.log('errors', JSON.stringify(errors));
+console.log('errors', JSON.stringify(errors.filter((e) => !/ipc.localhost/.test(e))));
 console.log('settings', await main.evaluate(() => JSON.stringify(window.forgePad.settings.floatPlaces)));
-xClose(ps(W + '"x"') && (await main.title())); await wait(2500); shot('end'); console.log('front at the end', fg());
+await main.evaluate(() => { document.title = 'MAINWIN'; }); console.log('list', JSON.stringify(await list())); ps(W + `[void][U]::PostMessage((Get-Process forgepad).MainWindowHandle,0x10,0,0)`); await wait(2500); shot('end'); console.log('front at the end', fg());
 process.exit(0);
