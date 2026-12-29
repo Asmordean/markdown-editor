@@ -82,49 +82,72 @@ export function rowsToTable(rows) {
 /** What a table's cell says, without what only tables need. <br> in code is text, not a line break. */
 export const tableText = (cell) => cell.replace(/\\\|/g, '|').replace(/(`+)(?!`).*?[^`]\1(?!`)|\s*<br\s*\/?>\s*/gi, (m, tick) => (tick ? m : '\n'));
 
-/** Rows of cells of the Markdown table the caret is in, or null. */
-export function tableRows(state) {
-  const t = tableAt(state.doc, state.doc.lineAt(state.selection.main.head).number);
+/** Where a Markdown table is that's selected or has the caret in it, or -1. */
+export function tablePlace(state) {
+  const { doc, selection: { main } } = state;
+  if (tableAt(doc, doc.lineAt(main.head).number)) return main.head;
+  for (let n = doc.lineAt(main.from).number, last = Math.min(doc.lineAt(main.to).number, n + 5000); n <= last; n++) if (tableAt(doc, n)) return doc.line(n).from;
+  return -1;
+}
+
+/** That table: { rows (of cells), from, to }, or null. */
+export function tableHere(state) {
+  const at = tablePlace(state), t = at < 0 ? null : tableAt(state.doc, state.doc.lineAt(at).number);
   if (!t) return null;
   const cols = t.rows[0].length;
-  return t.rows.map((r) => Array.from({ length: Math.max(cols, r.length) }, (_, i) => tableText(r[i] || '')));
+  return { from: state.doc.line(t.from).from, to: state.doc.line(t.to).to, rows: t.rows.map((r) => Array.from({ length: Math.max(cols, r.length) }, (_, i) => tableText(r[i] || ''))) };
 }
 
 export const rowsToCsv = (rows) => rows.map((r) => r.map((s) => (/[",;\t\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)).join(',')).join('\n') + '\n';
 
-/** The code block the caret is in, in a Markdown note: its lines and the text in it. */
-function codeAround(state) {
-  const { head } = state.selection.main;
-  let n = ensureSyntaxTree(state, state.doc.lineAt(head).to, 100)?.resolveInner(head, -1);
+/** The code block at `pos` in a Markdown note: its lines, and the text in it, which begins at `start`. */
+function codeAt(state, pos) {
+  let n = ensureSyntaxTree(state, state.doc.lineAt(pos).to, 100)?.resolveInner(pos, -1);
   while (n && n.name !== 'FencedCode') n = n.parent;
   if (!n) return null;
   const a = state.doc.lineAt(n.from), b = state.doc.lineAt(n.to);
   const closed = b.number > a.number && /^[\s>]*(`{3,}|~{3,})\s*$/.test(b.text), start = Math.min(a.to + 1, state.doc.length);
-  return { from: a.from, to: b.to, text: state.sliceDoc(start, Math.max(start, closed ? b.from - 1 : b.to)), start };
+  return { from: a.from, to: b.to, text: state.sliceDoc(start, Math.max(start, closed ? b.from - 1 : b.to)), start, code: true };
 }
 
 /**
- * The lines to read as CSV or JSON in a note: those selected, or else the code block the caret is in, or the
- * lines around it up to an empty one. `text`, which begins at `start`, leaves out the fences of a code block: the table replaces them too.
+ * The text to work on in a note: { from, to } is what a result takes the place of, and `text`, which begins at
+ * `start`, what to read. That's what is selected (whole lines, or `exact`), or else the code block the caret is in,
+ * or the lines around it up to an empty one. A code block's fences aren't read, but do get replaced. For a part of a
+ * block, the result goes under it.
  */
-export function csvLines(state) {
+export function textHere(state, exact = false) {
   const { doc, selection: { main } } = state;
-  const code = main.empty && codeAround(state);
-  if (code) return code;
-  let a = doc.lineAt(main.from), b = doc.lineAt(main.to);
   if (main.empty) {
+    const code = codeAt(state, main.head);
+    if (code) return code;
+    let a = doc.lineAt(main.head), b = a;
     while (a.number > 1 && a.text.trim() && doc.line(a.number - 1).text.trim()) a = doc.line(a.number - 1);
     while (b.number < doc.lines && b.text.trim() && doc.line(b.number + 1).text.trim()) b = doc.line(b.number + 1);
-  } else if (main.to === b.from && b.number > a.number) b = doc.line(b.number - 1); // whole lines selected
-  const text = doc.sliceString(a.from, b.to);
-  const fenced = /^\s*(`{3,}|~{3,})[^\n]*\n([\s\S]*)\n\s*\1\s*$/.exec(text);
-  return { from: a.from, to: b.to, text: fenced ? fenced[2] : text, start: a.from + (fenced ? text.indexOf('\n') + 1 : 0) };
+    return { from: a.from, to: b.to, text: doc.sliceString(a.from, b.to), start: a.from };
+  }
+  // Without the blank space at the ends: people often take a line break along.
+  const picked = doc.sliceString(main.from, main.to), blank = picked.length - picked.trimStart().length;
+  let from = main.from + blank, to = Math.max(from, main.from + picked.trimEnd().length);
+  const code = codeAt(state, Math.min(from + 1, doc.length));
+  if (code && to <= code.to) {
+    if (from < code.start || to > code.start + code.text.length || picked.trim() === code.text.trim()) return code;
+  }
+  if (!exact) { from = doc.lineAt(from).from; to = doc.lineAt(to).to; }
+  const text = doc.sliceString(from, to);
+  return code && to <= code.to ? { from: code.to, to: code.to, text, start: from } : { from, to, text, start: from };
 }
 
-/** The edit that puts a table in place of that text, with the empty lines it needs around it. */
-export function putTable(state, { from, to }, table) {
+/** The edit that puts a table or code block in place of { from, to }, with the empty lines it needs around it. The caret goes `at` characters into it. */
+export function putBlock(state, { from, to }, block, at = 2) {
   const { doc } = state, a = doc.lineAt(from), b = doc.lineAt(to);
   const before = doc.sliceString(a.from, from).trim() ? '\n\n' : a.number > 1 && doc.line(a.number - 1).text.trim() ? '\n' : '';
   const after = doc.sliceString(to, b.to).trim() ? '\n\n' : b.number < doc.lines && doc.line(b.number + 1).text.trim() ? '\n' : '';
-  return { changes: { from, to, insert: before + table + after }, selection: { anchor: from + before.length + 2 }, scrollIntoView: true, userEvent: 'input.table' };
+  return { changes: { from, to, insert: before + block + after }, selection: { anchor: from + before.length + at }, scrollIntoView: true, userEvent: 'input.convert' };
+}
+
+/** A code block for text, with fences longer than any in it. */
+export function codeBlock(language, text) {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/^\s*(`{3,})/gm)].map((m) => m[1].length + 1)));
+  return `${fence}${language}\n${text.replace(/\n$/, '')}\n${fence}`;
 }

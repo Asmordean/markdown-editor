@@ -5,8 +5,8 @@
 const DEEPEST = 1000; // levels; more would run out of stack
 
 /**
- * Reads JSON (also with comments and trailing commas) into { type, from, to, items }. An array's items are values,
- * an object's are { keyFrom, keyTo, value, … }. Throws an Error with `at`, a place in the text, for a mistake.
+ * Reads JSON (also with comments and trailing commas) into { type, from, to, items }. Items are { value, … }, and
+ * an object's have keyFrom and keyTo too. Throws an Error with `at`, a place in the text, for a mistake.
  */
 export function parseJson(text) {
   let i = 0, comments = 0;
@@ -55,39 +55,32 @@ export function parseJson(text) {
     i += word.length;
     return { type: 'number', from, to: i };
   }
-  function array(depth) {
-    const from = i++, items = [];
-    skip();
-    while (text[i] !== ']') {
-      items.push(value(depth + 1));
-      skip();
-      if (text[i] === ',') { i++; skip(); } else if (text[i] !== ']') fail(text[i] === undefined ? 'The JSON ends before this [ is closed' : 'A comma or ] is missing before this', text[i] === undefined ? from : i);
-    }
-    return { type: 'array', from, to: ++i, items };
-  }
-  // Each member also has what sorting needs: it starts at `start` (its key, or the comments on the lines above
-  // it), and `trail` is a comment after it on the same line. Both move with it.
-  function object(depth) {
-    const from = i++, items = [], first = i;
+  const array = (depth) => list(depth, '[', ']'), object = (depth) => list(depth, '{', '}');
+  // Each item also has what sorting needs: it starts at `start` (its key or value, or the comments on the lines
+  // above it), and `trail` is a comment after it on the same line. Both move with it.
+  function list(depth, open, shut) {
+    const from = i++, items = [], first = i, named = open === '{';
     const nextLine = (seen, after) => { // which comments are on the line of `after`, and which belong to what follows
       const n = seen.findIndex((c) => text.slice(after, c.from).includes('\n')), own = n < 0 ? seen : seen.slice(0, n);
-      const ended = !own.length || text[i] === '}' || text.slice(own.at(-1).to, i).includes('\n');
+      const ended = !own.length || text[i] === shut || text.slice(own.at(-1).to, i).includes('\n');
       // A comment with an empty line under it is about more than what follows (a heading, say), so it stays.
       let start = i;
       for (let k = seen.length - 1; k >= (ended ? own.length : 0) && !/\n\s*\n/.test(text.slice(seen[k].to, start)); k--) start = seen[k].from;
       return { trail: ended ? own.at(-1)?.to ?? after : after, start };
     };
     let { start } = nextLine(skip(), first);
-    while (text[i] !== '}') {
+    while (text[i] !== shut) {
       const m = { start, keyFrom: i, comma: -1 };
-      if (text[i] === undefined) fail('The JSON ends before this { is closed', from);
-      if (text[i] !== '"') fail(/[\w$']/.test(text[i]) ? 'A name needs double quotes (")' : 'A name in double quotes should be here');
-      string();
-      m.keyTo = i;
-      skip();
-      if (text[i] !== ':') fail('A colon (:) is missing before this');
-      i++;
-      skip();
+      if (text[i] === undefined) fail('The JSON ends before this ' + open + ' is closed', from);
+      if (named) {
+        if (text[i] !== '"') fail(/[\w$']/.test(text[i]) ? 'A name needs double quotes (")' : 'A name in double quotes should be here');
+        string();
+        m.keyTo = i;
+        skip();
+        if (text[i] !== ':') fail('A colon (:) is missing before this');
+        i++;
+        skip();
+      }
       m.value = value(depth + 1);
       const seen = skip();
       m.end = m.value.to;
@@ -97,13 +90,13 @@ export function parseJson(text) {
         const after = i;
         ({ trail: m.trail, start } = nextLine(skip(), after));
         m.trailFrom = after;
-      } else if (text[i] === '}') {
+      } else if (text[i] === shut) {
         m.trail = nextLine(seen, m.end).trail;
         m.trailFrom = m.end;
-      } else fail(text[i] === undefined ? 'The JSON ends before this { is closed' : 'A comma or } is missing before this', text[i] === undefined ? from : i);
+      } else fail(text[i] === undefined ? 'The JSON ends before this ' + open + ' is closed' : `A comma or ${shut} is missing before this`, text[i] === undefined ? from : i);
       items.push(m);
     }
-    return { type: 'object', from, to: ++i, items };
+    return { type: named ? 'object' : 'array', from, to: ++i, items };
   }
 
   skip();
@@ -123,8 +116,8 @@ export function minifyJson(text) {
     out.push(n.type === 'array' ? '[' : '{');
     n.items.forEach((m, k) => {
       if (k) out.push(',');
-      if (m.value) out.push(text.slice(m.keyFrom, m.keyTo), ':');
-      put(m.value ?? m);
+      if (m.keyTo) out.push(text.slice(m.keyFrom, m.keyTo), ':');
+      put(m.value);
     });
     out.push(n.type === 'array' ? ']' : '}');
   })(root);
@@ -139,32 +132,68 @@ export function minifyJson(text) {
 const language = new Intl.Collator().resolvedOptions().locale;
 export const byName = new Intl.Collator(/posix|^(?:c|und)\b/i.test(language) ? 'en' : language, { numeric: true, sensitivity: 'accent' });
 
-/** The JSON with the names in every object in order. Only whole members move, so the layout stays. */
-export function sortJsonKeys(text, descending = false) {
-  const root = parseJson(text), way = descending ? -1 : 1;
+/** The JSON with items in another order: `orderOf(node)` gives their indexes, or null. Whole items move, so the layout stays. */
+function rearrange(text, root, orderOf) {
   const show = (n) => {
     if (!n.items?.length) return text.slice(n.from, n.to);
-    if (n.type === 'array') {
-      let out = '', at = n.from;
-      for (const m of n.items) { out += text.slice(at, m.from) + show(m); at = m.to; }
-      return out + text.slice(at, n.to);
-    }
-    const { items } = n, order = items.map((m) => ({ m, key: keyOf(text, m) })).sort((a, b) => way * byName.compare(a.key, b.key));
-    let out = text.slice(n.from, items[0].start);
-    order.forEach(({ m }, k) => {
-      const place = items[k]; // whose comma and blank space are used
+    const { items } = n, order = orderOf(n) ?? items.keys();
+    let out = text.slice(n.from, items[0].start), k = 0;
+    for (const which of order) {
+      const m = items[which], place = items[k++]; // whose comma and blank space are used
       const trail = text.slice(m.trailFrom, m.trail);
       out += text.slice(m.start, m.value.from) + show(m.value) + text.slice(m.value.to, m.end);
       if (place.comma >= 0) out += (place.end === place.value.to ? text.slice(place.end, place.comma) : '') + ',';
-      const gap = text.slice(place.trail, items[k + 1]?.start ?? n.to);
+      const gap = text.slice(place.trail, items[k]?.start ?? n.to);
       out += trail + (/\/\/[^\n]*$/.test(trail) && !/^[ \t]*\n/.test(gap) ? '\n' : '') + gap;
-    });
+    }
     return out;
   };
   return text.slice(0, root.from) + show(root) + text.slice(root.to);
 }
 
+/** The JSON with the names in every object in order, or with `all` false, those in the outermost one. */
+export function sortJsonKeys(text, { descending = false, all = true } = {}) {
+  const root = parseJson(text), way = descending ? -1 : 1;
+  return rearrange(text, root, (n) => {
+    if (n.type !== 'object' || (n !== root && !all)) return null;
+    const names = n.items.map((m) => keyOf(text, m));
+    return names.map((_, i) => i).sort((a, b) => way * byName.compare(names[a], names[b]));
+  });
+}
+
+const MOST_LISTS = 100;
+
+/**
+ * The lists in JSON that can be sorted, for the sort window: { path, count, rows() (cells, the names first), col, sorted(order) }.
+ * Those have two or more items, all objects or all plain values. Of lists inside lists, only the ones around `pos` are
+ * given. `here` is the index of the innermost one around `pos`, or -1, and `col` the column there.
+ */
+export function jsonLists(text, pos) {
+  const root = parseJson(text), lists = [];
+  let here = -1;
+  (function look(n, path) {
+    if (!n.items) return;
+    const around = pos > n.from && pos < n.to, { items } = n;
+    if (n.type === 'array') {
+      const objects = items.every((m) => m.value.type === 'object');
+      if (items.length > 1 && (objects || items.every((m) => !m.value.items)) && (around || lists.length < MOST_LISTS)) {
+        if (around) here = lists.length;
+        const list = { path, count: items.length, sorted: (order) => (order.length === items.length ? rearrange(text, root, (x) => (x === n ? order : null)) : text) };
+        list.rows = () => list.cells ??= toRows(items.map((m) => (objects ? flat(text, m.value) : new Map([['Value', cellOf(text, m.value)]]))));
+        const own = around && objects && items.find((m) => pos >= m.start && pos <= m.end)?.value.items.find((m) => pos >= m.start && pos <= m.trail);
+        const name = own && keyOf(text, own);
+        list.col = () => (own ? Math.max(0, list.rows()[0].findIndex((k) => k === name || k.startsWith(name + '.'))) : 0);
+        lists.push(list);
+      }
+      if (around) items.forEach((m, k) => { if (pos >= m.start && pos <= m.end) look(m.value, `${path}[${k}]`); });
+    } else for (const m of items) look(m.value, path + step(keyOf(text, m)));
+  })(root, '$');
+  return { lists, here, objects: text.includes('{') };
+}
+
 const PLAIN_NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+/** A name in a path: .name or ['odd name']. */
+const step = (key) => (PLAIN_NAME.test(key) ? '.' + key : `['${JSON.stringify(key).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}']`);
 
 /**
  * The path of the name or value at `pos`, as JSONPath: $.servers[0].name. Only reads up to there, so a file
@@ -199,11 +228,32 @@ export function jsonPathAt(text, pos) {
       if (i++ < pos && top) { if (top.list) top.next = (top.key ?? -1) + 1; else top.name = true; }
     } else { if (!/[\s:]/.test(c)) enter(); i++; }
   }
-  return '$' + stack.filter((s) => s.key !== null).map(({ list, key }) => (list ? `[${key}]` : PLAIN_NAME.test(key) ? '.' + key
-    : `['${JSON.stringify(key).slice(1, -1).replace(/\\"/g, '"').replace(/'/g, "\\'")}']`)).join('');
+  return '$' + stack.filter((s) => s.key !== null).map(({ list, key }) => (list ? `[${key}]` : step(key))).join('');
 }
 
 const MOST_CELLS = 3e6;
+
+/** What a value is in a cell: text without its quotes, nothing for null, and a list as JSON. */
+function cellOf(text, n) {
+  const raw = text.slice(n.from, n.to);
+  return n.type === 'string' ? JSON.parse(raw) : n.type === 'null' ? '' : n.items ? minifyJson(raw).text : raw;
+}
+/** An object's names and cells; those of an object inside it are called address.city. */
+function flat(text, n, row = new Map(), before = '') {
+  for (const m of n.items) {
+    const name = before + keyOf(text, m);
+    if (m.value.type === 'object' && m.value.items.length) flat(text, m.value, row, name + '.');
+    else row.set(name, cellOf(text, m.value));
+  }
+  return row;
+}
+/** Rows for those, with every name that any of them has as a column. */
+function toRows(list) {
+  const names = [...new Set(list.flatMap((row) => [...row.keys()]))];
+  if (!names.length) return [];
+  if (names.length * list.length > MOST_CELLS) throw Object.assign(Error('This gives too many cells for a table'), { tooLarge: true });
+  return [names, ...list.map((row) => names.map((k) => row.get(k) ?? ''))];
+}
 
 /**
  * Rows of cells for JSON, the names first. A list of objects gives a row for each; one object gives a row for
@@ -211,32 +261,16 @@ const MOST_CELLS = 3e6;
  */
 export function jsonToRows(text) {
   let root = parseJson(text);
-  const raw = (n) => text.slice(n.from, n.to);
-  const cell = (n) => (n.type === 'string' ? JSON.parse(raw(n)) : n.type === 'null' ? '' : n.items ? minifyJson(raw(n)).text : raw(n));
-  const flat = (n, row = new Map(), before = '') => {
-    for (const m of n.items) {
-      const name = before + keyOf(text, m);
-      if (m.value.type === 'object' && m.value.items.length) flat(m.value, row, name + '.');
-      else row.set(name, cell(m.value));
-    }
-    return row;
-  };
   if (root.type === 'object' && root.items.length === 1 && root.items[0].value.type === 'array') root = root.items[0].value;
-  if (!root.items) return [['value'], [cell(root)]];
+  if (!root.items) return [['value'], [cellOf(text, root)]];
   if (!root.items.length) return [];
-
-  let list;
   if (root.type === 'object') {
-    if (root.items.length < 2 || !root.items.every((m) => m.value.type === 'object')) return [['name', 'value'], ...flat(root)];
+    if (root.items.length < 2 || !root.items.every((m) => m.value.type === 'object')) return [['name', 'value'], ...flat(text, root)];
     // Objects by name: the names are the first column.
-    list = root.items.map((m) => new Map([['name', keyOf(text, m)], ...[...flat(m.value)].map(([k, v]) => [k === 'name' ? 'name 2' : k, v])]));
-  } else if (root.items.every((m) => m.type === 'array')) return root.items.map((m) => (m.items.length ? m.items.map(cell) : ['']));
-  else list = root.items.map((m) => (m.type === 'object' ? flat(m) : new Map([['value', cell(m)]])));
-
-  const names = [...new Set(list.flatMap((row) => [...row.keys()]))];
-  if (!names.length) return [];
-  if (names.length * list.length > MOST_CELLS) throw Object.assign(Error('This gives too many cells for a table'), { tooLarge: true });
-  return [names, ...list.map((row) => names.map((k) => row.get(k) ?? ''))];
+    return toRows(root.items.map((m) => new Map([['name', keyOf(text, m)], ...[...flat(text, m.value)].map(([k, v]) => [k === 'name' ? 'name 2' : k, v])])));
+  }
+  if (root.items.every((m) => m.value.type === 'array')) return root.items.map(({ value: { items } }) => (items.length ? items.map((m) => cellOf(text, m.value)) : ['']));
+  return toRows(root.items.map(({ value }) => (value.type === 'object' ? flat(text, value) : new Map([['value', cellOf(text, value)]]))));
 }
 
 const NUMBER = /^-?(?:0|[1-9]\d{0,14})(?:\.\d{1,15})?$/; // longer ones would be rounded by what reads the file

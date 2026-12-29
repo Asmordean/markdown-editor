@@ -236,11 +236,12 @@ editors I use into a single application without going too far overboard.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
-- **Convert tables, CSV and JSON** (Tools › Convert, or right-click a table or CSV): to CSV or JSON in a new tab,
-  or to a Markdown table, which replaces the selected text or the code block or lines around the caret in a note
-  (from a `.csv` or `.json` file, it opens in a new tab). Commas, semicolons and tabs all work, a line break inside
+- **Convert tables, CSV and JSON** (Tools › Convert, or right-click a table or CSV): in a note, the result takes the
+  place of the highlighted text, or of the table or code block at the caret: a table, or a code block with the CSV or
+  JSON. From other files it opens in a new tab. Commas, semicolons and tabs all work, a line break inside
   a cell is `<br>` in the table, and objects inside JSON objects become columns such as `address.city`.
-- **Sort** (Tools › Sort): table or CSV rows by the caret's column, and the keys of JSON, whose comments move along.
+- **Sort** (Tools › Sort): a window with levels, as in spreadsheets, for the rows of a table or CSV and the lists in
+  JSON. The names in JSON objects can be sorted too, and comments move along.
 - **JSON tools** (Tools menu): *Minify JSON*, and *Copy JSON path* (also in the right-click menu of JSON files).
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
   drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
@@ -442,7 +443,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
 | `src/hidelines.js` | Hiding comments and empty lines |
 | `src/csv.js`, `src/json.js` | Markdown tables, CSV and JSON to each other; minify, sort keys and path of JSON |
-| `src/sortrows.js` | Sorting the rows of a table or CSV by a column |
+| `src/sortrows.js`, `src/sortwindow.js` | Sorting the rows of a table or CSV; the sort window |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |

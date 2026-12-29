@@ -43,9 +43,10 @@ import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayR
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
-import { csvLines, looksLikeCsv, putTable, readCsv, rowsToCsv, rowsToTable, tableRows } from './csv.js';
-import { jsonPathAt, jsonToRows, minifyJson, rowsToJson, sortJsonKeys } from './json.js';
-import { sortCsv, sortTable } from './sortrows.js';
+import { codeBlock, looksLikeCsv, putBlock, readCsv, rowsToCsv, rowsToTable, tableHere, tablePlace, textHere } from './csv.js';
+import { jsonLists, jsonPathAt, jsonToRows, minifyJson, rowsToJson, sortJsonKeys } from './json.js';
+import { reorder, rowsOfCsv, rowsOfTable } from './sortrows.js';
+import { openSortWindow } from './sortwindow.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
@@ -1087,60 +1088,67 @@ const TOOL_MAX = 5e6; // characters; about half a second in which the window can
 const mayHoldJson = (tab) => isJson(tab?.lang) || L.isMarkdown(tab?.lang) || tab?.lang === 'txt';
 const mayHoldCsv = (tab) => L.isMarkdown(tab?.lang) || tab?.lang === 'txt' || /\.(csv|tsv)$/i.test(tab?.name || '');
 
-/** The table at the caret as CSV or JSON, in a new tab: the note keeps its table. */
-async function cmdTableTo(ext, write) {
-  const rows = tableRows(ev().state);
-  if (!rows) { flash('Put the caret in a Markdown table first'); return; }
-  await openMade(cur(), ext, write(rows));
-}
+/** Says what to select, for a tool that found nothing to work on. */
+const selectFirst = (what, or = 'click inside it') => P.showInfo(`Highlight the ${what} first, then choose this again.\n\nYou can also ${or} instead of highlighting it.`);
 
-/** The CSV to work on, with its rows: a whole file, or the lines selected or around the caret in a note. Null after saying why not. */
-function csvHere(what = 'converted') {
-  const tab = cur(), { state } = ev();
-  if (!tab || tab.binary) return null;
-  const note = L.isMarkdown(tab.lang), { main } = state.selection;
-  if (note && inTable(state)) { flash('This is a Markdown table already'); return null; }
-  const lines = note || !main.empty ? csvLines(state) : { text: state.doc.toString(), start: 0 };
-  if (lines.text.length > TOOL_MAX) { flash('This is too large to be ' + what); return null; }
-  let rows;
-  try { rows = readCsv(lines.text); }
-  catch (e) { if (e.at === undefined) throw e; flash(`Not ${what}: the quote on line ${state.doc.lineAt(lines.start + e.at).number} is never closed`); return null; }
-  // Without a selection, ordinary text around the caret isn't taken for a table of one column.
-  if (!rows.length || (note && main.empty && rows[0].length < 2)) { flash('Select the CSV text first'); return null; }
-  return { lines, rows };
-}
-
-/** Puts a table in a Markdown note where the text it's made from is; for other files, in a new tab. */
-async function placeTable(lines, rows) {
-  const tab = cur(), v = ev(), table = rowsToTable(rows);
-  if (!L.isMarkdown(tab.lang) || tab.readOnly) { await openMade(tab, '.md', table + '\n'); return; }
-  v.dispatch(putTable(v.state, lines, table));
+/**
+ * Puts what was made in a Markdown note where the text it's made from is: a table, or a code block for the rest.
+ * For other files, and notes that can't be changed, it opens in a new tab.
+ */
+async function placeMade(tab, v, place, ext, text) {
+  if (!L.isMarkdown(tab.lang) || tab.readOnly) { await openMade(tab, '.' + ext, text); return; }
+  const table = ext === 'md', block = table ? text.replace(/\n$/, '') : codeBlock(ext, text);
+  v.dispatch(putBlock(v.state, place, block, table ? 2 : block.indexOf('\n') + 1));
   v.focus();
 }
 
+/** The table that's selected or has the caret in it, as CSV or JSON. */
+async function cmdTableTo(ext, write) {
+  const tab = cur(), v = ev();
+  if (!tab || tab.binary) return;
+  const table = tableHere(v.state);
+  if (!table) { await selectFirst('table you want to convert'); return; }
+  await placeMade(tab, v, table, ext, write(table.rows));
+}
+
+/** The CSV to work on, with its rows: a whole file, or in a note what textHere() gives. Null after saying why not. */
+function csvHere(what, verb) {
+  const tab = cur(), { state } = ev();
+  if (!tab || tab.binary) return null;
+  const note = L.isMarkdown(tab.lang), { main } = state.selection;
+  if (note && tablePlace(state) >= 0) { P.showInfo('This is a Markdown table, not CSV.'); return null; }
+  const lines = note || !main.empty ? textHere(state) : { text: state.doc.toString(), start: 0 };
+  if (lines.text.length > TOOL_MAX) { P.showInfo('This is too large to be ' + what + '.'); return null; }
+  let rows;
+  try { rows = readCsv(lines.text); }
+  catch (e) { if (e.at === undefined) throw e; P.showInfo(`Not ${what}: the quote on line ${state.doc.lineAt(lines.start + e.at).number} is never closed.`); return null; }
+  // Without a selection, ordinary text around the caret isn't taken for CSV.
+  if (!rows.length || (note && main.empty && !(lines.code ? rows[0].length > 1 : looksLikeCsv(lines.text)))) { selectFirst(`CSV you want to ${verb}`); return null; }
+  return { lines, rows };
+}
+
 async function cmdCsvToTable() {
-  const csv = csvHere();
-  if (csv) await placeTable(csv.lines, csv.rows);
+  const tab = cur(), v = ev(), csv = csvHere('converted', 'convert');
+  if (csv) await placeMade(tab, v, csv.lines, 'md', rowsToTable(csv.rows) + '\n');
 }
 async function cmdCsvToJson() {
-  const csv = csvHere();
-  if (csv) await openMade(cur(), '.json', rowsToJson(csv.rows));
+  const tab = cur(), v = ev(), csv = csvHere('converted', 'convert');
+  if (csv) await placeMade(tab, v, csv.lines, 'json', rowsToJson(csv.rows));
 }
 
 /**
- * Runs `make` on the JSON to work on: the selection, the code block or lines around the caret in a note, or
- * the whole file. Returns { lines, made }, or null after saying why not. A mistake in it gets the caret.
+ * Runs `make` on the JSON to work on: what's selected, what textHere() gives in a note, or the whole file.
+ * Returns { lines, made }, or null after saying why not. A mistake in it gets the caret.
  */
-function withJson(what, make) {
+function withJson(what, verb, make) {
   const tab = cur(), v = ev(), { state } = v, { main } = state.selection;
   if (!tab || tab.binary) return null;
-  const lines = !main.empty || L.isMarkdown(tab.lang) ? csvLines(state) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
-  if (!main.empty && !/^\s*(`{3,}|~{3,})/.test(state.sliceDoc(main.from, main.to))) Object.assign(lines, { from: main.from, to: main.to, text: state.sliceDoc(main.from, main.to), start: main.from });
-  if (lines.text.length > TOOL_MAX) { flash('This is too large to be ' + what); return null; }
-  if (!isJson(tab.lang) && !/^\s*(?:[[{]|\/[/*])/.test(lines.text)) { flash('Select the JSON text first'); return null; }
-  try { return { lines, made: make(lines.text) }; }
+  const lines = !main.empty || L.isMarkdown(tab.lang) ? textHere(state, true) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
+  if (lines.text.length > TOOL_MAX) { P.showInfo('This is too large to be ' + what + '.'); return null; }
+  if (!isJson(tab.lang) && !/^\s*(?:[[{]|\/[/*])/.test(lines.text)) { selectFirst(`JSON you want to ${verb}`); return null; }
+  try { return { lines, made: make(lines.text, main.head - lines.start) }; }
   catch (e) {
-    if (e.tooLarge) { flash(e.message); return null; }
+    if (e.tooLarge) { P.showInfo(e.message + '.'); return null; }
     if (e.at === undefined) throw e;
     const at = state.doc.lineAt(Math.min(lines.start + e.at, state.doc.length));
     showMistake(v, { line: at.number, column: lines.start + e.at - at.from + 1, message: e.message });
@@ -1149,53 +1157,81 @@ function withJson(what, make) {
   }
 }
 
-async function cmdJsonToTable() {
-  const json = withJson('converted', jsonToRows);
+async function cmdJsonTo(ext, write) {
+  const tab = cur(), v = ev(), json = withJson('converted', 'convert', jsonToRows);
   if (!json) return;
-  if (!json.made.length) flash('This JSON is empty'); else await placeTable(json.lines, json.made);
+  if (!json.made.length) { await P.showInfo('There’s nothing in this JSON to convert.'); return; }
+  await placeMade(tab, v, json.lines, ext, write(json.made));
 }
-async function cmdJsonToCsv() {
-  const json = withJson('converted', jsonToRows);
-  if (!json) return;
-  if (!json.made.length) flash('This JSON is empty'); else await openMade(cur(), '.csv', rowsToCsv(json.made));
-}
+const cmdJsonToTable = () => cmdJsonTo('md', (rows) => rowsToTable(rows) + '\n');
+const cmdJsonToCsv = () => cmdJsonTo('csv', rowsToCsv);
 
-/** Changes JSON where it is, and selects it again if it was selected. */
-function changeJson(what, make, done, already) {
-  if (cur()?.readOnly) { flash('This file is read-only'); return; }
-  const json = withJson(what, make);
-  if (!json) return;
-  const v = ev(), { lines: { text, start }, made } = json;
-  if (made.text === text) { flash(already); return; }
+/** Puts changed JSON in place of what it was, and selects it again if it was selected. */
+function putJson(v, { text, start }, made) {
   const { main } = v.state.selection;
-  v.dispatch({ changes: { from: start, to: start + text.length, insert: made.text }, effects: clearMistake(), scrollIntoView: true, userEvent: 'input.json',
-    selection: main.empty ? { anchor: Math.min(main.head, start + made.text.length) } : { anchor: start, head: start + made.text.length } });
+  v.dispatch({ changes: { from: start, to: start + text.length, insert: made }, effects: clearMistake(), scrollIntoView: true, userEvent: 'input.json',
+    selection: main.empty ? { anchor: Math.min(main.head, start + made.length) } : { anchor: start, head: start + made.length } });
   v.focus();
-  flash(done(made));
 }
-const cmdMinifyJson = () => changeJson('minified', (text) => {
-  const made = minifyJson(text);
-  return { ...made, text: made.text + (/\n\s*$/.test(text) ? '\n' : '') };
-}, ({ comments }) => (comments ? `Minified, without ${comments === 1 ? 'the comment' : `the ${comments} comments`}` : 'Minified'), 'This is minified already');
-const cmdSortKeys = (descending) => changeJson('sorted', (text) => ({ text: sortJsonKeys(text, descending) }), () => 'Sorted the keys', 'The keys are in this order already');
 
-/** Sorts the table or CSV at the caret by the column the caret is in. */
-function cmdSortRows(descending) {
-  const tab = cur(), v = ev();
+function cmdMinifyJson() {
+  if (cur()?.readOnly) { flash('This file is read-only'); return; }
+  const v = ev(), json = withJson('minified', 'minify', minifyJson);
+  if (!json) return;
+  const { lines, made: { text, comments } } = json, made = text + (/\n\s*$/.test(lines.text) ? '\n' : '');
+  if (made === lines.text) { flash('This is minified already'); return; }
+  putJson(v, lines, made);
+  flash(comments ? `Minified, without ${comments === 1 ? 'the comment' : `the ${comments} comments`}` : 'Minified');
+}
+
+/** Opens the sort window. `sort` gives whether anything changed; it isn't run if the text changed meanwhile. */
+function askSort(title, targets, first, sort) {
+  const tab = cur(), v = ev(), { doc } = v.state;
+  openSortWindow(title, targets, first, (target, how) => {
+    if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { P.showInfo('The file changed meanwhile, so it wasn’t sorted.'); return; }
+    flash(sort(v, target, how) ? 'Sorted' : 'This is in that order already');
+    v.focus();
+  });
+}
+
+/** Sorts the rows of the table or CSV that's selected or at the caret. */
+function cmdSortRows() {
+  const tab = cur(), v = ev(), { state } = v;
   if (!tab || tab.binary) return;
   if (tab.readOnly) { flash('This file is read-only'); return; }
-  let sorted = L.isMarkdown(tab.lang) || tab.lang === 'txt' ? sortTable(v.state, descending) : null;
-  if (!sorted) {
-    const csv = csvHere('sorted');
+  const at = mayHoldCsv(tab) && !/\.(csv|tsv)$/i.test(tab.name) ? tablePlace(state) : -1;
+  let found = at < 0 ? null : rowsOfTable(state, at);
+  if (!found) {
+    const csv = csvHere('sorted', 'sort');
     if (!csv) return;
-    if (csv.rows[0].length < 2 && !/\.(csv|tsv)$/i.test(tab.name)) { flash('Put the caret in a table or CSV first'); return; }
-    sorted = sortCsv(v.state, csv.lines, descending);
+    if (csv.rows[0].length < 2 && !/\.(csv|tsv)$/i.test(tab.name)) { selectFirst('table or CSV you want to sort'); return; }
+    found = rowsOfCsv(state, csv.rows, csv.lines.start);
   }
-  const name = sorted.name.trim() ? `“${sorted.name.trim().slice(0, 60)}”` : 'this column';
-  if (!sorted.edit) { flash(`The rows are in order of ${name} already`); return; }
-  v.dispatch(sorted.edit);
-  v.focus();
-  flash(`Sorted by ${name}`);
+  if (found.rows.length < 2) { P.showInfo('There are no rows to sort here.'); return; }
+  askSort('Sort Rows', [found], 0, (view, { places }, { order, header }) => {
+    const edit = order.length && reorder(view.state, header ? places.slice(1) : places, order);
+    if (edit) view.dispatch(edit);
+    return !!edit;
+  });
+}
+
+/** Sorts JSON: a list in it by what its objects have, or the names in its objects. */
+function cmdSortJson() {
+  if (cur()?.readOnly) { flash('This file is read-only'); return; }
+  const json = withJson('sorted', 'sort', jsonLists);
+  if (!json) return;
+  const { lines, made: { lists, here, objects } } = json, targets = [];
+  const rowsOf = (l) => { try { const rows = l.rows(); return rows.length ? rows : [['Nothing to sort by']]; } catch (e) { if (!e.tooLarge) throw e; return [['Too many columns to sort by']]; } };
+  for (const l of lists) targets.push({ label: `${l.path === '$' ? 'The whole list' : `The list ${l.path.slice(l.path[1] === '.' ? 2 : 1)}`} (${l.count} items)`, get rows() { return rowsOf(l); }, get col() { return l.col(); }, header: true, sorted: l.sorted });
+  if (objects) targets.push({ label: 'The names in objects', keys: true });
+  if (!targets.length) { P.showInfo('There’s nothing to sort in this JSON.'); return; }
+  const whole = lists.findIndex((l) => l.path === '$');
+  askSort('Sort JSON', targets, here >= 0 ? here : whole >= 0 ? whole : targets.length - 1, (view, target, how) => {
+    const made = target.keys ? sortJsonKeys(lines.text, how) : target.sorted(how.order);
+    if (made === lines.text) return false;
+    putJson(view, lines, made);
+    return true;
+  });
 }
 
 async function copyJsonPath(state, pos) {
@@ -1273,18 +1309,16 @@ const commands = {
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
   ...Object.fromEntries(['insert', 'format', 'rowAbove', 'rowBelow', 'colLeft', 'colRight', 'deleteRow', 'deleteCol'].map((k) => ['table.' + k, () => { tableCommands[k](ev()); ev().focus(); }])),
   ...Object.fromEntries([['alignLeft', 'l'], ['alignCentre', 'c'], ['alignRight', 'r']].map(([k, to]) => ['table.' + k, () => { tableCommands.align(ev(), to); ev().focus(); }])),
-  'table.toCsv': () => cmdTableTo('.csv', rowsToCsv),
-  'table.toJson': () => cmdTableTo('.json', rowsToJson),
+  'table.toCsv': () => cmdTableTo('csv', rowsToCsv),
+  'table.toJson': () => cmdTableTo('json', rowsToJson),
   'csv.toTable': cmdCsvToTable,
   'csv.toJson': cmdCsvToJson,
   'json.toTable': cmdJsonToTable,
   'json.toCsv': cmdJsonToCsv,
   'json.minify': cmdMinifyJson,
   'json.copyPath': cmdCopyJsonPath,
-  'sort.rowsAsc': () => cmdSortRows(false),
-  'sort.rowsDesc': () => cmdSortRows(true),
-  'sort.keysAsc': () => cmdSortKeys(false),
-  'sort.keysDesc': () => cmdSortKeys(true),
+  'sort.rows': cmdSortRows,
+  'sort.json': cmdSortJson,
   'note.today': () => NU.openDaily(),
   'note.prevDay': () => NU.openDailyBeside(-1),
   'note.nextDay': () => NU.openDailyBeside(1),
@@ -1446,16 +1480,16 @@ const menus = {
   },
   Tools: () => {
     const t = cur(), text = t && !t.binary && !L.isCanvas(t.lang), fixed = !text || t.readOnly;
-    const table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t);
+    // In a note all of Convert can be chosen: without something to convert, it says what to select.
+    const note = text && L.isMarkdown(t.lang), table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t);
     return [
       ['Convert', { sub: () => [
-        ['Table to CSV', 'table.toCsv', '', null, !table], ['Table to JSON', 'table.toJson', '', null, !table], '-',
-        ['CSV to table', 'csv.toTable', '', null, !csv], ['CSV to JSON', 'csv.toJson', '', null, !csv], '-',
+        ['Table to CSV', 'table.toCsv', '', null, !table && !note], ['Table to JSON', 'table.toJson', '', null, !table && !note], '-',
+        ['CSV to table', 'csv.toTable', '', null, !csv && !note], ['CSV to JSON', 'csv.toJson', '', null, !csv && !note], '-',
         ['JSON to table', 'json.toTable', '', null, !json], ['JSON to CSV', 'json.toCsv', '', null, !json]] }],
       ['Sort', { sub: () => [
-        ['Rows by this column, A to Z', 'sort.rowsAsc', '', null, fixed || !(table || mayHoldCsv(t))],
-        ['Rows by this column, Z to A', 'sort.rowsDesc', '', null, fixed || !(table || mayHoldCsv(t))], '-',
-        ['JSON keys, A to Z', 'sort.keysAsc', '', null, fixed || !json], ['JSON keys, Z to A', 'sort.keysDesc', '', null, fixed || !json]] }], '-',
+        ['Table or CSV rows…', 'sort.rows', '', null, fixed || !(table || mayHoldCsv(t))],
+        ['JSON…', 'sort.json', '', null, fixed || !json]] }], '-',
       ['Minify JSON', 'json.minify', '', null, fixed || !json],
       ['Copy JSON path', 'json.copyPath', '', null, !text || !isJson(t.lang)]
     ];
@@ -3691,7 +3725,7 @@ function convertItems(v, pos) {
   if (inTable(at)) return [item('Convert table to CSV', 'table.toCsv'), item('Convert table to JSON', 'table.toJson')];
   const file = /\.(csv|tsv)$/i.test(tab.name);
   if (!file && !L.isMarkdown(tab.lang) && !(tab.lang === 'txt' && inside)) return [];
-  return (file && state.doc.length) || looksLikeCsv(csvLines(at).text) ? [item('Convert CSV to table', 'csv.toTable'), item('Convert CSV to JSON', 'csv.toJson')] : [];
+  return (file && state.doc.length) || looksLikeCsv(textHere(at).text) ? [item('Convert CSV to table', 'csv.toTable'), item('Convert CSV to JSON', 'csv.toJson')] : [];
 }
 
 // A right-click on a table, CSV or JSON: a menu of ForgePad's own, with what the webview's has. (Items added to

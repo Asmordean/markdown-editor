@@ -13,8 +13,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   still in Format › Table.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
   them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
-- **Sort** (Tools › Sort): the rows of a Markdown table or CSV by the column the caret is in, and the keys of JSON.
-  Numbers and prices sort by size, and comments in a settings file move with their key.
+- **Sort** (Tools › Sort): a window as in spreadsheets, with levels, for the rows of a Markdown table or CSV and for
+  the lists in JSON. It can also put the names in JSON objects in order. Numbers and prices sort by size, and
+  comments in a settings file move with what they're about.
 - **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
 - **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
   `$.servers[0].name`.
@@ -24,7 +25,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Changed
 
-- Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
+- Converting in a Markdown note now happens in the note: a table becomes a code block with the CSV or JSON, where it
+  used to open in a new tab. Undo brings the table back.
+- Converting CSV with the caret in a code block converts the whole block, also when it has empty lines.
+- When there's nothing to convert at the caret, a message says what to highlight. It was easy to miss in the status bar.
 
 ### Fixed
 
