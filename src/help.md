@@ -51,7 +51,7 @@ Drag a tab out of the window, or right-click it › **Open in New Window**. Drop
 - **Recently Closed Windows** in the command palette brings a closed window back with its files.
 - A file can be edited in one window at a time. Another window can open a read-only copy, which follows what is saved.
 
-Search, Help, Preferences and the other dialogs are windows too, so you can drag them off the text or to another screen. Search, Help and Preferences remember where you put them, except on Wayland, where the desktop decides. To have dialogs inside ForgePad's window instead, turn off Preferences › General › **Open dialogs in windows of their own**.
+Search, Help, Preferences and the other dialogs are windows too, so you can drag them off the text or to another screen. Search, Sort, Help and Preferences remember where you put them, except on Wayland, where the desktop decides. To have dialogs inside ForgePad's window instead, turn off Preferences › General › **Open dialogs in windows of their own**.
 
 ## Side panel and outline
 
@@ -129,8 +129,9 @@ A file with a mistake in it isn't changed. The caret goes to the mistake, which 
 
 Tools › Convert, or a right-click on a table or CSV:
 
-- **To CSV or JSON** opens the result in a new tab. What you converted stays as it is.
-- **To a table** replaces the selected text in a note, or the code block or lines around the caret. From a `.csv` or `.json` file, the table opens in a new tab.
+In a note, the result takes the place of what you converted: a table, or a code block with the CSV or JSON. From other files it opens in a new tab.
+
+Highlight what to convert, or put the caret in the table or code block.
 
 The first row of a table or CSV holds the names. Commas, semicolons and tabs all work in CSV.
 
@@ -140,10 +141,12 @@ From JSON, each object in a list becomes a row, and an object inside it becomes 
 
 <!-- also: tools, order, alphabetical, ascending, descending, column, rows, keys, json, csv, table -->
 
-Tools › Sort:
+Tools › Sort opens a window with levels, as in a spreadsheet. The first level decides. **New** adds one for the rows that are still the same.
 
-- **Rows by this column** sorts the Markdown table or CSV the caret is in, by the caret's column. The first row stays on top, numbers and prices sort by size, and empty cells go last.
-- **JSON keys** sorts the names in every object. Lists keep their order. A comment moves with its key, unless an empty line separates them.
+- **Table or CSV rows** starts with the column the caret is in. Turn off **First row has the column names** if your CSV has none.
+- **JSON** sorts a list, by what its objects have, or the names in the objects. It starts with the list the caret is in. A comment moves with its item, unless an empty line separates them.
+
+**Values** sorts numbers and prices by size and the rest alphabetically. Empty cells always go last.
 
 To sort plain lines, use Edit › Line operations.
 

@@ -7,7 +7,7 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 ### Added
 
 - **Dialogs are windows of their own**: Search, Help, Preferences and the others can be dragged off the text and to
-  another screen. Search, Help and Preferences come back where you left them, except on Wayland, where the desktop
+  another screen. Search, Sort, Help and Preferences come back where you left them, except on Wayland, where the desktop
   decides. Preferences › General can put them back inside ForgePad's window.
 - **Multi Filter** (Search menu): filters that keep (+) or remove (−) lines, each with plain text or a regular expression.
   The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
@@ -21,8 +21,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   still in Format › Table.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
   them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
-- **Sort** (Tools › Sort): the rows of a Markdown table or CSV by the column the caret is in, and the keys of JSON.
-  Numbers and prices sort by size, and comments in a settings file move with their key.
+- **Sort** (Tools › Sort): a window as in spreadsheets, with levels, for the rows of a Markdown table or CSV and for
+  the lists in JSON. It can also put the names in JSON objects in order. Numbers and prices sort by size, and
+  comments in a settings file move with what they're about.
 - **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
 - **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
   `$.servers[0].name`.
@@ -34,7 +35,10 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - **Find and Replace are in a window**, with a tab each, instead of a panel at the bottom. It moves off a match it
   would cover, and keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
-- Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
+- Converting in a Markdown note now happens in the note: a table becomes a code block with the CSV or JSON, where it
+  used to open in a new tab. Undo brings the table back.
+- Converting CSV with the caret in a code block converts the whole block, also when it has empty lines.
+- When there's nothing to convert at the caret, a message says what to highlight. It was easy to miss in the status bar.
 
 ### Fixed
 

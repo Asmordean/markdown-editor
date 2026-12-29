@@ -65,7 +65,7 @@ const LUCIDE = {
   'table.deleteRow': TableRowsSplit, 'table.deleteCol': TableColumnsSplit, 'table.alignLeft': AlignLeft,
   'table.alignCentre': AlignCenter, 'table.alignRight': AlignRight, 'table.toCsv': Sheet, 'csv.toTable': TableProperties, 'table.toJson': Braces, 'csv.toJson': FileBraces,
   'json.toTable': TableProperties, 'json.toCsv': Sheet, 'json.minify': Minimize2, 'json.copyPath': ClipboardCopy,
-  'sort.rowsAsc': ArrowDownAZ, 'sort.rowsDesc': ArrowUpAZ, 'sort.keysAsc': ArrowDownAZ, 'sort.keysDesc': ArrowUpAZ, 'format.eolCrlf': CornerDownLeft, 'format.eolLf': ArrowDownToLine, 'macro.record': CircleDot,
+  'sort.rows': ArrowDownAZ, 'sort.json': Braces, 'format.eolCrlf': CornerDownLeft, 'format.eolLf': ArrowDownToLine, 'macro.record': CircleDot,
   'macro.play': Play, 'macro.runMany': Repeat, 'macro.save': BookmarkPlus, 'settings.prefs': Settings,
   'settings.toolbar': SlidersHorizontal, 'settings.spell': SpellCheck, 'settings.keepHistory': ArchiveRestore,
   'settings.remoteVault': CloudCog, 'file.backup': RefreshCw, 'help.open': CircleQuestionMark, 'help.shortcuts': Keyboard,
