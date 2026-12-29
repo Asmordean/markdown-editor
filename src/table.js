@@ -73,7 +73,7 @@ function format(t) {
 export { format as formatTable };
 
 /** Which row (index in t.rows) and column the caret is in. */
-function where(state, t) {
+export function caretCell(state, t) {
   const pos = state.selection.main.head;
   const ln = state.doc.lineAt(pos);
   let row = ln.number - t.from;
@@ -114,7 +114,7 @@ function move(view, dir) {
   if (!isMd(state)) return false;
   const t = tableAt(state.doc, state.doc.lineAt(state.selection.main.head).number);
   if (!t) return false;
-  let { row, col } = where(state, t);
+  let { row, col } = caretCell(state, t);
   const cols = Math.max(...t.rows.map((r) => r.length));
   col += dir;
   if (col >= cols) { col = 0; row++; }
@@ -136,7 +136,7 @@ function enterRow(view) {
   if (!t) return false;
   // Only at the end of a row; elsewhere Enter behaves normally.
   if (state.doc.sliceString(sel.head, ln.to).trim() !== '' && state.doc.sliceString(sel.head, ln.to).trim() !== '|') return false;
-  const { row } = where(state, t);
+  const { row } = caretCell(state, t);
   const cols = Math.max(...t.rows.map((r) => r.length));
   t.rows.splice(row + 1, 0, Array(cols).fill(''));
   rewrite(view, t, row + 1, 0);
@@ -153,7 +153,7 @@ function edit(view, fn) {
   const state = view.state;
   const t = tableAt(state.doc, state.doc.lineAt(state.selection.main.head).number);
   if (!t) return false;
-  const at = where(state, t);
+  const at = caretCell(state, t);
   const next = fn(t, at);
   rewrite(view, t, Math.min(next.row, t.rows.length - 1), Math.min(next.col, t.rows[0].length - 1));
   return true;
