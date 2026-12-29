@@ -233,6 +233,8 @@ editors I use into a single application without going too far overboard.
 - **Table editor**: in a Markdown table's source, Tab and Shift+Tab move between cells and line the
   columns up; Enter at the end of a row adds a row. Format › Table inserts a table and adds,
   deletes and aligns rows and columns.
+- **YAML**: mistakes are underlined while you edit, with the reason and, where it can, a button that puts them right.
+  *Tools › Check YAML* and *Fix YAML spacing* do the whole file, and *Tools › Convert* turns YAML into JSON and back.
 - **Tables and CSV** (Format › Table, or right-click a table or CSV): *Convert table to CSV* opens the
   table at the caret as CSV in a new tab. *Convert CSV to table* turns the selected lines of a note (or
   those around the caret) into a table; in a `.csv` file it makes the table in a new tab. Commas,
@@ -407,7 +409,9 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/spell.js` | Spell check (prose only) and the user's dictionary |
 | `src/toolbar.js`, `src/icons.js` | The toolbar and Configure Toolbar; the icons of the toolbar and menus |
 | `src/beautify.js` | Beautify: which formatter each language uses, and changing only what differs |
-| `src/mistake.js` | The orange underline where a file has a mistake that stopped Beautify |
+| `src/mistake.js` | The orange underline where a file has a mistake (from Beautify or the YAML check) |
+| `src/yaml.js` | YAML: mistakes in plain words, fixing the spacing, and to and from JSON |
+| `src/yamlcheck.js`, `src/yamlworker.js` | Checking a YAML file while it's edited, away from the window |
 | `src/sametext.js` | When two texts count as the same: unsaved changes and comparisons |
 | `src/brackets.js` | Closing brackets and quotes automatically |
 | `src/colourcodes.js` | The squares beside colour codes in Source mode |

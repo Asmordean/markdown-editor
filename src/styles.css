@@ -566,6 +566,11 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
    AppImage has, draws no line for `text-decoration` with a style and a variable in it. */
 .cm-mistake { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-thickness: 1px; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 .cm-content .cm-mistake { text-decoration-color: var(--vc2); }
+.cm-mistake-fixes { display: flex; gap: 6px; margin-top: 5px; }
+.cm-mistake-fixes .cm-button { margin: 0; padding: 2px 9px; font: inherit; cursor: pointer; }
+.cm-mistake-fixes .cm-button:hover { background: var(--sel); }
+.st-mistakes { all: unset; cursor: pointer; color: var(--vc2); font-weight: 600; padding: 2px 4px; border-radius: 4px; }
+.st-mistakes:hover { background: var(--sel); }
 .cm-mistake .cm-matchingBracket, .cm-mistake .cm-nonmatchingBracket { outline: none !important; } /* it would cover the line */
 /* Two classes, to win over the editor's own border for tooltips. */
 .cm-editor .cm-tooltip.cm-mistake-tip { max-width: 480px; padding: 5px 9px; font-family: var(--ui); font-size: 12px; line-height: 1.45; border-left: 3px solid var(--vc2); }

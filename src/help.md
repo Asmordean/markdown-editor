@@ -121,6 +121,22 @@ For JavaScript, TypeScript, JSON, HTML, CSS, SCSS, Less, Vue, XML, YAML, PHP, SQ
 
 A file with a mistake in it isn't changed. The caret goes to the mistake, which is underlined with the reason beside it.
 
+## YAML
+
+<!-- also: yml, validate, validation, check, lint, indentation, spacing, tabs, config, docker compose, json, convert -->
+
+Mistakes in a YAML file are underlined while you edit it. Put the caret or the pointer on one to read what's wrong. If there's a way to put it right, there's a button for it. The status bar shows how many there are: click it to go to the next one.
+
+It finds lines that aren't lined up, tabs, a missing space after `:` or `-`, text that needs quotes, quotes and brackets that aren't closed, and names used twice. It doesn't know which settings a program accepts.
+
+- **Tools › Check YAML** checks the file and goes to the first mistake.
+- **Tools › Fix YAML spacing** corrects the spacing in the whole file. Where a line could belong in two places, it leaves the choice to you. One Undo takes it all back.
+- **Tools › Convert** turns YAML into JSON and JSON into YAML, in a new tab. If text is selected, only that is converted. JSON can't hold comments, so they are left out there. A YAML file with several documents becomes one JSON list.
+
+> `yes`, `no`, `on` and `off` are read as text, as YAML 1.2 says, but some programs take them for true and false. JSON to YAML puts quotes around them, so that they stay text everywhere.
+
+Helm and Jinja templates that can't be read as YAML aren't checked.
+
 ## Macros
 
 <!-- also: record, playback, repeat, automate -->

@@ -24,8 +24,9 @@ import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
 import { icon } from './icons.js';
-import { beautify, canBeautify, mistakeIn } from './beautify.js';
-import { clearMistake, showMistake } from './mistake.js';
+import { beautify, canBeautify, changesBetween, laidOut, mistakeIn } from './beautify.js';
+import { clearMistake, goToMistake, mistakesIn, setMistakes, showMistake } from './mistake.js';
+import { yamlJob } from './yamlcheck.js';
 import { DEFAULT_TOOLBAR, configureToolbar, drawToolbar, showToolbarFor } from './toolbar.js';
 import * as S from './storage.js';
 import * as O from './origins.js';
@@ -397,7 +398,7 @@ function onEditorUpdate(tab, u) {
     updateStatus();
     markActiveOutline();
     scheduleSession(2000);
-  }
+  } else if (mistakesIn(u.state) !== mistakesIn(u.startState)) updateMistakes();
 }
 
 /** The extension new files get (Preferences › General). */
@@ -723,10 +724,12 @@ function cycleTab(d) {
 // ---------------------------------------------------------------- language and mode
 
 async function setLanguage(tab, id, lock = true) {
+  const other = tab.lang !== id;
   tab.lang = id;
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
+  if (other) spec.effects.push(clearMistake());
   if (!L.isMarkdown(id)) {
     const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
     if (!L.isCanvas(id)) for (const at of was) at.mode = 'source';
@@ -1037,6 +1040,7 @@ async function cmdBeautify() {
   try { changes = await beautify(text, tab.lang); } catch (e) { error = e; }
   if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t beautified'); return; }
   if (error) {
+    if (L.isYaml(tab.lang) && await yamlMistakes(v, doc, 'Not beautified')) return;
     const m = mistakeIn(error, text);
     if (!m) throw error;
     showMistake(v, m);
@@ -1083,6 +1087,117 @@ async function cmdCsvToTable() {
   if (!note || tab.readOnly) { await openMade(tab, '.md', table + '\n'); return; }
   v.dispatch(putTable(state, lines, table));
   v.focus();
+}
+
+// ---------------------------------------------------------------- YAML
+
+const YAML_MAX = 2e7; // characters
+const TEMPLATE = 'This looks like a template (Helm or Jinja), which can’t be read as YAML';
+
+/** Marks what's wrong in `doc`, shown in `v`, and goes to the first that keeps it from being read. False if nothing does. */
+async function yamlMistakes(v, doc, what) {
+  const { mistakes, template } = await yamlJob('check', doc.toString());
+  if (template) { flash(TEMPLATE); return true; }
+  const n = mistakes.findIndex((m) => m.stops);
+  if (n < 0 || !v.state.doc.eq(doc)) return false;
+  setMistakes(v, mistakes);
+  const m = mistakesIn(v.state)[n];
+  goToMistake(v, m);
+  flash(`${what}: there’s a mistake on line ${doc.lineAt(m.from).number}`);
+  return true;
+}
+
+async function cmdYamlCheck() {
+  const tab = cur(), v = ev();
+  if (!tab || !L.isYaml(tab.lang)) { flash('This isn’t a YAML file'); return; }
+  const { doc } = v.state;
+  if (doc.length > YAML_MAX) { flash('This file is too large to check'); return; }
+  flash('Checking…');
+  const { mistakes, template } = await yamlJob('check', doc.toString());
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t checked'); return; }
+  setMistakes(v, mistakes);
+  if (template) flash(TEMPLATE);
+  else if (!mistakes.length) flash('No mistakes found in this YAML');
+  else { goToMistake(v, mistakesIn(v.state)[0]); flash(mistakes.length === 1 ? '1 mistake' : `${mistakes.length} mistakes`); }
+}
+
+/** To the next marked mistake after the caret, and from the last back to the first. */
+function nextMistake() {
+  const v = ev(), list = mistakesIn(v.state), { head } = v.state.selection.main;
+  if (list.length) goToMistake(v, list.find((m) => m.from > head) ?? list[0]);
+}
+
+async function cmdYamlFix() {
+  const tab = cur(), v = ev();
+  if (!tab || !L.isYaml(tab.lang)) { flash('This isn’t a YAML file'); return; }
+  if (tab.readOnly) { flash('This file is read-only'); return; }
+  const { doc } = v.state, was = doc.toString();
+  if (doc.length > YAML_MAX) { flash('This file is too large to check'); return; }
+  flash('Checking…');
+  const { text, left, template } = await yamlJob('fixSpacing', was);
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t changed here'); return; }
+  if (template) { flash(TEMPLATE); return; }
+  const changes = changesBetween(was, text);
+  if (changes.length) v.dispatch({ changes, userEvent: 'input.fix' });
+  const { mistakes } = left ? await yamlJob('check', text) : { mistakes: [] };
+  if (v.state.doc.toString() === text) {
+    setMistakes(v, mistakes);
+    if (left) goToMistake(v, mistakesIn(v.state)[0]);
+  }
+  const rest = left ? `${left} ${left === 1 ? 'mistake needs' : 'mistakes need'} a look` : '';
+  flash(changes.length ? 'Spacing fixed' + (rest && `; ${rest}`) : rest ? `Nothing to fix by itself; ${rest}` : 'The spacing is fine');
+}
+
+/** What to convert: the selection (for YAML, its whole lines), or else the file. */
+function toConvert({ doc, selection: { main } }, wholeLines) {
+  if (main.empty) return { from: 0, text: doc.toString() };
+  const from = wholeLines ? doc.lineAt(main.from).from : main.from, to = wholeLines ? doc.lineAt(main.to).to : main.to;
+  return { from, text: doc.sliceString(from, to) };
+}
+
+/** YAML to JSON, in a new tab. */
+async function cmdYamlToJson() {
+  const tab = cur(), { state } = ev();
+  if (!tab || tab.binary) return;
+  const v = ev(), { from, text } = toConvert(state, true);
+  if (text.length > YAML_MAX) { flash('This is too large to convert'); return; }
+  const { json, mistakes, template, documents } = await yamlJob('toJson', text);
+  if (template) { flash(TEMPLATE); return; }
+  if (mistakes) {
+    if (tabOfView(v) !== tab || !v.state.doc.eq(state.doc)) return;
+    const move = (m) => ({ ...m, from: m.from + from, to: m.to + from, fixes: m.fixes.map((f) => ({ ...f, changes: f.changes.map((c) => ({ ...c, from: c.from + from, to: c.to + from })) })) });
+    setMistakes(v, mistakes.map(move));
+    const [m] = mistakesIn(v.state);
+    goToMistake(v, m);
+    flash(`Not converted: there’s a mistake on line ${state.doc.lineAt(m.from).number}`);
+    return;
+  }
+  if (!documents) { flash('There’s no YAML here to convert'); return; }
+  await openMade(tab, '.json', json);
+  if (documents > 1) flash(`Converted ${documents} documents into one list`);
+}
+
+/** JSON to YAML, in a new tab. */
+async function cmdJsonToYaml() {
+  const tab = cur(), { state } = ev();
+  if (!tab || tab.binary) return;
+  const v = ev(), { from, text } = toConvert(state, false);
+  if (!text.trim()) { flash('There’s no JSON here to convert'); return; }
+  if (text.length > BEAUTIFY_MAX) { flash('This is too large to convert'); return; }
+  let yaml = await yamlJob('toYaml', text), error;
+  if (yaml === null) { // a mistake, or JSON with names without quotes and the like
+    try { yaml = await yamlJob('toYaml', await laidOut(text, 'x:JSON'), false); } catch (e) { error = e; }
+  }
+  if (yaml === null) {
+    const m = mistakeIn(error, text);
+    if (tabOfView(v) !== tab || !v.state.doc.eq(state.doc)) return;
+    if (!m) { flash('Not converted: this isn’t JSON'); return; }
+    const first = state.doc.lineAt(from);
+    showMistake(v, { ...m, line: m.line + first.number - 1, column: m.line === 1 ? m.column + from - first.from : m.column });
+    flash(`Not converted: there’s a mistake on line ${v.state.doc.lineAt(v.state.selection.main.head).number}`);
+    return;
+  }
+  await openMade(tab, '.yaml', yaml);
 }
 
 // ---------------------------------------------------------------- commands
@@ -1155,6 +1270,11 @@ const commands = {
   ...Object.fromEntries([['alignLeft', 'l'], ['alignCentre', 'c'], ['alignRight', 'r']].map(([k, to]) => ['table.' + k, () => { tableCommands.align(ev(), to); ev().focus(); }])),
   'table.toCsv': cmdTableToCsv,
   'csv.toTable': cmdCsvToTable,
+  'yaml.toJson': cmdYamlToJson,
+  'json.toYaml': cmdJsonToYaml,
+  'yaml.check': cmdYamlCheck,
+  'yaml.fix': cmdYamlFix,
+  'yaml.next': nextMistake,
   'note.today': () => NU.openDaily(),
   'note.prevDay': () => NU.openDailyBeside(-1),
   'note.nextDay': () => NU.openDailyBeside(1),
@@ -1309,7 +1429,9 @@ const menus = {
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
   Tools: () => [
-    ['Convert', { sub: () => tableCsvItems() }]
+    ['Convert', { sub: () => [...tableCsvItems(), '-', ...yamlJsonItems()] }], '-',
+    ['Check YAML', 'yaml.check', '', null, !L.isYaml(cur()?.lang)],
+    ['Fix YAML spacing', 'yaml.fix', '', null, !L.isYaml(cur()?.lang) || cur().readOnly]
   ],
   Language: () => languageItems(),
   Macro: () => {
@@ -1353,6 +1475,12 @@ const tableCsvItems = () => [
   ['Convert table to CSV', 'table.toCsv', '', null, !cur() || !inTable(ev().state)],
   ['Convert CSV to table', 'csv.toTable', '', null, !cur() || cur().binary || L.isCanvas(cur().lang)]
 ];
+
+/** For a file of the kind to convert, or a selection in any other. */
+const yamlJsonItems = () => {
+  const t = cur(), some = t && !t.binary && !ev().state.selection.main.empty;
+  return [['Convert YAML to JSON', 'yaml.toJson', '', null, !some && !L.isYaml(t?.lang)], ['Convert JSON to YAML', 'json.toYaml', '', null, !some && !isJson(t?.lang) && !L.isCanvas(t?.lang)]];
+};
 
 function languageItems() {
   const t = cur();
@@ -2018,6 +2146,13 @@ function updateWords(s) {
   if (s.doc.length < 200000) run(); else wordsTimer = setTimeout(() => { if (view.state.doc === s.doc) run(); }, 300);
 }
 
+/** How many mistakes are marked. Apart from the rest, so that it leaves a message beside it alone. */
+function updateMistakes() {
+  const n = mistakesIn(view.state).length;
+  $('st-mistakes').hidden = !n;
+  $('st-mistakes').textContent = `⚠ ${n} ${n === 1 ? 'mistake' : 'mistakes'}`;
+}
+
 function updateStatus() {
   const s = view.state;
   const head = s.selection.main.head;
@@ -2029,6 +2164,7 @@ function updateStatus() {
   el.title = block ? 'Lines : columns : characters selected' : 'Characters selected';
   $('st-lines').textContent = s.doc.lines + (s.doc.lines === 1 ? ' line' : ' lines');
   updateWords(s);
+  updateMistakes();
   const kept = tabs.filter((t) => t.dirty).length;
   $('st-session').textContent = kept ? `${kept} unsaved` : '';
   $('st-session').title = kept ? 'Unsaved text is kept between sessions' : '';

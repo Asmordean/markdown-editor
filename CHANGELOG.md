@@ -8,6 +8,11 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 - **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
   still in Format › Table.
+- **Mistakes in YAML files are marked while you edit**, with what's wrong in plain words and, where there's a way to
+  put it right, a button that does it: lines that aren't lined up, tabs, a missing space after `:` or `-`, text that
+  needs quotes, and names used twice. The status bar counts them; click it to go to the next one. Tools › Check YAML
+  checks the file, and **Tools › Fix YAML spacing** corrects the spacing in all of it.
+- **Tools › Convert turns YAML into JSON and JSON into YAML**, in a new tab: the whole file, or the selected part.
 
 ## 1.6.4 (2026-12-28)
 
