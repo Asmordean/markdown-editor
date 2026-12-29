@@ -134,9 +134,26 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 <!-- also: search, replace, regex, regular expression, grep, folder -->
 
-`Ctrl+Shift+F` searches the vault, the current file's folder or any other folder. **Aa** matches case, **ab** matches whole words and **.\*** uses a regular expression. List extensions such as `md, txt` to search only those files.
+`Ctrl+Shift+F` searches the vault, the current file's folder or any other folder. **Aa** matches case, **ab** matches whole words and **.\*** uses a regular expression. The `\n` button is for [line breaks and tabs](#line-breaks-and-tabs-in-searches). List extensions such as `md, txt` to search only those files.
 
 > **Replace all** can be undone in open tabs only. Other files are changed on disk straight away.
+
+## Line breaks and tabs in searches
+
+<!-- also: extended, find, replace, special characters, control characters, newline, crlf, escape, unicode, notepad++, regex -->
+
+Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` button in Find in Files. Without it, the search is for exactly what you type.
+
+| Type | For |
+|---|---|
+| `\n` or `\r\n` | A line break |
+| `\t` | A tab |
+| `\\` | A backslash |
+| `\x41`, `\u0041` | Any character, by its code |
+
+Both line break codes find every line break, whatever the file uses, and the file keeps its own kind.
+
+Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without **extended**, and can match across lines. Their replacements can have `\n` and `\t`.
 
 ## Compare files
 

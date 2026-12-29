@@ -27,7 +27,9 @@ await test({ files: { 'one.md': md, 'two.md': 'x\n', 'Work/deep.md': 'y\n', 'c.c
   ok('between the number and the text', await ev(`const g=[...document.querySelectorAll('#pane-a .cm-gutter')].map((x)=>x.className),n=g.findIndex((c)=>c.includes('lineNumbers')),k=g.findIndex((c)=>c.includes('cm-colours'));return k===n+1`));
   same('in the colour', await ev(`return getComputedStyle(document.querySelector('.colour-square')).backgroundColor`), 'rgb(255, 0, 0)');
   ok('all of it shows', await ev(`const s=document.querySelector('.colour-square').getBoundingClientRect(),g=document.querySelector('.cm-colours').getBoundingClientRect();return s.left-g.left>=1&&g.right-s.right>=1`));
-  const square = async (i) => { const p = await ev(`const r=document.querySelectorAll('#pane-a .colour-square')[arguments[0]].getBoundingClientRect();return [r.left+5,r.top+5]`, i); await t.click(...p); };
+  // The editor measures its lines a moment after a file opens. Until then a click counts for another line.
+  const measured = () => until(() => ev(`const v=window.forgePad.view,b=v.lineBlockAt(v.state.doc.line(2).from);return Math.abs(v.documentTop+b.top-v.contentDOM.querySelectorAll('.cm-line')[1].getBoundingClientRect().top)<2`), 'lines measured');
+  const square = async (i) => { await measured(); const p = await ev(`const r=document.querySelectorAll('#pane-a .colour-square')[arguments[0]].getBoundingClientRect();return [r.left+5,r.top+5]`, i); await t.click(...p); };
   const cards = () => ev(`return [...document.querySelectorAll('.colour-card')].map((c)=>{const s=c.querySelector('.colour-swatch'),em=parseFloat(getComputedStyle(s).fontSize);return [c.querySelector('.colour-code').textContent,s.offsetWidth/em,s.offsetHeight/em,...[...c.querySelectorAll('input')].map((x)=>+x.value)]})`);
   const line = (n) => ev(`return window.forgePad.view.state.doc.line(arguments[0]).text`, n);
   await ev(`window.forgePad.view.dispatch({selection:{anchor:3}})`);
