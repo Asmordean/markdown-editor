@@ -14,6 +14,7 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   const sum = () => q('.sw [data-sum]');
   const caret = (a, h = a) => ev(`const v=window.forgePad.view;v.dispatch({selection:{anchor:arguments[0],head:arguments[1]}});v.focus()`, a, h);
   const head = () => ev(`return window.forgePad.view.state.selection.main.head`);
+  const answer = async (label) => { await until(() => ev(`const b=[...document.querySelectorAll('.modal button')].find((x)=>x.textContent===arguments[0]);b?.click();return !!b`, label), 'question'); await wait(120); };
   const status = () => q('#st-session');
 
   await t.open('a.log');
@@ -26,13 +27,14 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   same('the others are faded', await nums('.cm-filter-out'), '13458');
   same('crossed out with a −, not only another colour', await ev(`const l=document.querySelector('.cm-filter-out');return [getComputedStyle(l,'::before').content,getComputedStyle(l).textDecorationLine]`), ['"−"', 'line-through']);
   await click('word'); same('whole words', await sum(), 'Keeps 2 of 8 lines');
-  await click('addKeep'); await type(1, '^\\d warn'); same('plain text is plain text', await sum(), 'Keeps 2 of 8 lines');
+  await click('addFilter'); await type(1, '^\\d warn'); same('plain text is plain text', await sum(), 'Keeps 2 of 8 lines');
   await click('re', 1); same('a regular expression, either case', await sum(), 'Keeps 3 of 8 lines');
   await click('case', 1); same('match case', await sum(), 'Keeps 2 of 8 lines'); await click('case', 1);
-  await click('addRemove'); await type(2, 'health');
+  await click('addFilter'); await click('kind', 2); await type(2, 'health');
   same('a remove rule wins', [await sum(), await nums('.cm-filter-out')], ['Keeps 2 of 8 lines', '135678']);
   same('lines with each rule', await ev(`return [...document.querySelectorAll('.sw-hits')].map((x)=>x.textContent)`), ['2', '1', '2']);
-  await click('on', 2); same('a rule switched off', await sum(), 'Keeps 3 of 8 lines'); await click('on', 2);
+  await click('kind', 2); same('clicked again it keeps lines', await sum(), 'Keeps 4 of 8 lines'); await click('kind', 2);
+  same('✓ and ✗ are not only colours', await ev(`return new Set([...document.querySelectorAll('.sw-kind path')].map((p)=>p.getAttribute('d'))).size`), 2);
   await pick('all', 'all'); same('all of the keep rules', await sum(), 'Keeps 0 of 8 lines'); await pick('all', '');
   await type(1, '('); ok('a wrong regular expression says so', /doesn’t work/.test(await q('.sw-rule:nth-of-type(3) + .sw-problem')), await q('.sw-rules'));
   same('and is left out', await sum(), 'Keeps 1 of 8 lines');
@@ -86,10 +88,19 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   await t.run('search.filter'); await wait(80); await click('toTab');
   await until(async () => (await text()) === '2 ERROR db\n4 WARN disk\n', 'the kept lines in a new tab');
   ok('named after the file', (await q('.tab.active')).includes('a filtered.log'), await q('.tab.active'));
-  await t.open('a.log'); await wait(80); await t.run('search.filter'); await wait(80); await click('deleteRest');
-  same('Delete rest', await text(), '2 ERROR db\n4 WARN disk\n');
+  await t.open('a.log'); await wait(80); await t.run('search.filter'); await wait(80); await click('apply');
+  await answer('Cancel'); same('Cancel changes nothing', await text(), log); await click('apply'); ok('it says how much goes', /deletes 6 lines and keeps 2 lines/.test(await q('.modal')), await q('.modal')); await answer('Apply');
+  same('Apply Filters', await text(), '2 ERROR db\n4 WARN disk\n');
   await caret(0); await t.keys(['ctrl', 'z']); same('in one step to undo', await text(), log);
   same('the file on disk is as it was', readFileSync(t.vault + '/a.log', 'utf8'), log);
+
+  // ---- Reset
+  if (process.env.KEEP_SHOT) { await click('hide'); await ev(`document.querySelector('.sw [name=rule]').focus()`); await wait(500); await t.shot(process.env.KEEP_SHOT); await click('fade'); }
+  await click('reset'); await answer('Cancel'); same('Cancel keeps the filters', await ev(`return document.querySelectorAll('.sw [name=rule]').length`), 3);
+  await click('reset'); await answer('Reset');
+  same('Reset clears them', [await ev(`return [...document.querySelectorAll('.sw [name=rule]')].map((e)=>e.value)`), await nums('.cm-filter-out'), await text()], [[''], '', log]);
+  same('but not the saved ones', t.saved().filters.length, 1);
+  await type(0, 'one');
 
   // ---- notes in Rendered mode
   await t.open('n.md'); await t.run('view.rendered'); await t.run('search.filter'); await wait(150);

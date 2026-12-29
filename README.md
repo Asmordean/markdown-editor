@@ -163,8 +163,8 @@ editors I use into a single application without going too far overboard.
   the mistake, which gets an orange underline and a note of what's wrong.
 - **Watches for outside changes**: if another program edits an open file, ForgePad
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
-- **Filter Lines** (Search menu): keep or remove lines by several rules, plain text or regex. The other lines are faded
-  or hidden without changing the file; the result can go to a new tab, and rules can be saved.
+- **Filter Lines** (Search menu): keep or remove lines by several filters, plain text or regex. The other lines are faded
+  or hidden without changing the file; the result can go to a new tab, and filters can be saved.
 - **Search for line breaks and tabs**: with the `\n` button on, find and replace know `\n` or `\r\n` (a line break, whatever
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
 - Notepad++-style toolbar, find/replace in a movable window (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),

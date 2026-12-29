@@ -6,9 +6,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
-- **Filter Lines** (Search menu): rules that keep or remove lines, each with plain text or a regular expression.
+- **Filter Lines** (Search menu): filters that keep (✓) or remove (✗) lines, each with plain text or a regular expression.
   The other lines are faded and crossed out, or hidden, and the file itself doesn't change. The lines that stay
-  can go to a new tab, or the rest can be deleted in one step. Rules can be saved under a name to use them again.
+  can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
   Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
 - The search window says how many matches there are and which one you're at.
 

@@ -2,7 +2,7 @@
 // result: the other lines faded, or hidden. Hiding never changes the text. The window with the rules is
 // searchwindow.js.
 //
-// A rule is { on, kind: 'keep' | 'remove', find, caseSensitive, wholeWord, regexp, extended }.
+// A rule is { kind: 'keep' | 'remove', find, caseSensitive, wholeWord, regexp, extended }.
 import { Annotation, EditorState, Prec, RangeSet, RangeValue, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel } from '@codemirror/view';
 import { unfoldAll } from '@codemirror/language';
@@ -16,7 +16,7 @@ export function compileRule(rule) {
   if (!rule.find) return {};
   const { find, problem } = searchText({ find: rule.find, extended: rule.extended && !rule.regexp, regexp: rule.regexp });
   if (problem) return { problem };
-  if (!rule.regexp && find.includes('\n')) return { problem: 'Rules look at one line at a time, so \\n finds nothing here' };
+  if (!rule.regexp && find.includes('\n')) return { problem: 'Filters look at one line at a time, so \\n finds nothing here' };
   let source = rule.regexp ? find : find.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   if (rule.wholeWord) source = `(?<!${WORD})(?:${source})(?!${WORD})`;
   try { return { re: new RegExp(source, rule.caseSensitive ? 'u' : 'iu') }; }
@@ -29,7 +29,7 @@ export function compileRule(rule) {
  */
 function prepare(rules, all) {
   const compiled = rules.map(compileRule);
-  const use = (kind) => compiled.filter((c, i) => c.re && rules[i].on && rules[i].kind === kind).map((c) => c.re);
+  const use = (kind) => compiled.filter((c, i) => c.re && rules[i].kind === kind).map((c) => c.re);
   const keep = use('keep'), remove = use('remove');
   const stays = (text) => (!keep.length || (all ? keep.every((re) => re.test(text)) : keep.some((re) => re.test(text)))) && !remove.some((re) => re.test(text));
   return { compiled, stays, live: keep.length + remove.length > 0, marks: keep.map((re) => new RegExp(re.source, re.flags + 'g')) };

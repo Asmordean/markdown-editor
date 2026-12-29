@@ -142,13 +142,16 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 
 <!-- also: search, multiple, several rules, regex, grep, log, keep, remove, delete lines, hide lines, bookmark, notepad++ -->
 
-**Search › Filter Lines…** shows only the lines you want, by as many rules as you like. It's the third tab of the search window.
+**Search › Filter Lines…** shows only the lines you want, by as many filters as you like. It's the third tab of the search window.
 
-- A **Keep** rule is for lines that stay, a **Remove** rule for lines that go. Remove rules win. With no keep rules, everything else stays.
-- **Aa**, **ab**, **.\*** and `\n` work as in Find in Files, for each rule. The number is how many lines have it.
+- **✓** keeps the lines that have the text. Click it for a red **✗**, which removes them. ✗ wins over ✓. With only ✗ filters, everything else stays.
+- **Add filter** adds another one.
+- **Aa**, **ab**, **.\*** and `\n` work as in Find in Files, for each filter. The number is how many lines have it.
 - **Fade** crosses the other lines out. **Hide** leaves them out, also after you close the window. A bar over the text brings them back.
-- **To new tab** copies the lines that stay. **Delete rest** deletes the others from your file, and `Ctrl+Z` brings them back.
-- **Save rules…** keeps the rules under a name.
+- **Copy to new tab** copies the lines that stay. Your file doesn't change.
+- **Apply Filters** deletes the other lines from your file, after asking. `Ctrl+Z` brings them back.
+- **Reset** clears all the filters, after asking.
+- **Save filters…** keeps them under a name.
 
 While lines are hidden, edits that would change them are refused, Find and Replace skip them, and copied text leaves them out. Going to one, from the outline for example, shows it again.
 

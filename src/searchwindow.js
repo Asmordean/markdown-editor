@@ -4,6 +4,8 @@
 import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, replaceAll, replaceNext, searchPanelOpen, SearchQuery, selectMatches, setSearchQuery } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
 import { makeDraggable } from './dialog.js';
+import { icon } from './icons.js';
+import * as P from './platform.js';
 import { EXTENDED_HELP, extendedOn, initSearchHooks, searchText, searchTyped, setExtended } from './search.js';
 import { applyFilter, clearFilter, deleteOthers, evaluate, filterOf, initFilter, isHidden, keptText } from './filter.js';
 
@@ -16,7 +18,7 @@ const OPTIONS = [
   ['caseSensitive', 'case', 'Aa', 'Match case'], ['wholeWord', 'word', 'ab', 'Whole word'],
   ['regexp', 're', '.*', 'Regular expression'], ['extended', 'extended', '\\n', EXTENDED_HELP]
 ];
-const newRule = (kind) => ({ on: true, kind, find: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false });
+const newRule = (kind) => ({ kind, find: '', caseSensitive: false, wholeWord: false, regexp: false, extended: false });
 
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
@@ -150,9 +152,10 @@ function filterNow(edited = false) {
     problem.textContent = r.problems[i];
     problem.hidden = !r.problems[i];
   });
-  $('[data-sum]').textContent = r.live ? `Keeps ${r.kept} of ${r.total} line${r.total === 1 ? '' : 's'}` : 'Type what to look for in a rule';
+  $('[data-sum]').textContent = r.live ? `Keeps ${r.kept} of ${r.total} line${r.total === 1 ? '' : 's'}` : 'Type what to look for in a filter';
+  $('[name=reset]').disabled = !hide && !all && rules.length === 1 && same({ rules: [newRule('keep')] });
   $('[name=toTab]').disabled = !r.live;
-  $('[name=deleteRest]').disabled = !r.live || !others || view.state.readOnly;
+  $('[name=apply]').disabled = !r.live || !others || view.state.readOnly;
   $('[name=fade]').setAttribute('aria-pressed', String(!hide));
   $('[name=hide]').setAttribute('aria-pressed', String(hide));
   $('.sw-mode').hidden = !noFilter;
@@ -165,25 +168,57 @@ function filterNow(edited = false) {
 }
 
 function drawRule(rule, i) {
-  const kind = el('select', { class: 'sw-kind', name: 'kind', 'aria-label': 'What to do with lines that have this' }, el('option', { value: 'keep' }, '+ Keep'), el('option', { value: 'remove' }, '− Remove'));
-  kind.value = rule.kind;
-  kind.onchange = () => { rule.kind = kind.value; draw(); };
-  const on = el('input', { type: 'checkbox', name: 'on', checked: rule.on, title: 'Use this rule', 'aria-label': 'Use this rule' });
-  on.onchange = () => { rule.on = on.checked; line.classList.toggle('off', !rule.on); refilter(); };
+  // Two shapes, a filled ✓ and an outlined ✗, as not everyone tells the colours apart.
+  const kind = el('button', { class: 'sw-kind', type: 'button', name: 'kind' });
+  const say = () => {
+    const keep = rule.kind === 'keep', label = keep ? 'Keep lines with this. Click to remove them instead' : 'Remove lines with this. Click to keep them instead';
+    kind.className = 'sw-kind ' + rule.kind;
+    kind.innerHTML = `<svg viewBox="0 0 24 24"><path d="${keep ? 'M5 12.5l5 5L19 7' : 'M6 6l12 12M18 6L6 18'}"/></svg>`;
+    kind.title = label;
+    kind.setAttribute('aria-label', label);
+  };
+  kind.onclick = () => { rule.kind = rule.kind === 'keep' ? 'remove' : 'keep'; say(); showAny(); refilter(); };
+  say();
   const text = field('rule', 'Text in the line', rule.find, () => { rule.find = text.value; refilter(); });
-  const x = el('button', { class: 'dlg-x', type: 'button', name: 'removeRule', title: 'Delete this rule', 'aria-label': 'Delete this rule', onclick: () => { rules.splice(i, 1); draw(); win.querySelectorAll('[name=rule]')[Math.min(i, rules.length - 1)]?.focus(); } });
-  x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-  const line = el('div', { class: 'sw-row sw-rule' + (rule.on ? '' : ' off') }, on, kind, text, ...options(rule, () => refilter()), el('span', { class: 'sw-hits', title: 'Lines that have this' }), x);
+  const x = el('button', { class: 'dlg-x', type: 'button', name: 'removeRule', title: 'Delete this filter', 'aria-label': 'Delete this filter', onclick: () => { rules.splice(i, 1); draw(); win.querySelectorAll('[name=rule]')[Math.min(i, rules.length - 1)]?.focus(); } });
+  x.innerHTML = icon('line.deleteLine');
+  const line = el('div', { class: 'sw-row sw-rule' }, kind, text, ...options(rule, () => refilter()), el('span', { class: 'sw-hits', title: 'Lines that have this' }), x);
   return [line, el('div', { class: 'sw-problem', role: 'status', hidden: true })];
 }
 
+/** Deletes the other lines, once that's confirmed. */
+async function applyNow() {
+  const view = app.view(), { doc } = view.state, { tab: file } = app.file(), { kept, total } = evaluate(doc, rules, all), n = total - kept;
+  const lines = (k) => `${k} line${k === 1 ? '' : 's'}`;
+  if (!(await P.confirm(`Apply the filters to “${file.name}”?\n\nThis deletes ${lines(n)} and keeps ${lines(kept)}. Undo (Ctrl+Z) brings the lines back.`, 'Apply'))) return;
+  // The question was about this text.
+  if (app.view() !== view || app.file().tab !== file || !view.state.doc.eq(doc)) { app.flash('The file changed meanwhile, so the filters weren’t applied'); return; }
+  if (!deleteOthers(view, rules, all)) return;
+  hide = false;
+  filterNow();
+  app.flash(`Deleted ${lines(n)}. Undo (Ctrl+Z) brings them back`);
+}
+
+/** Clears the filters, once that's confirmed. */
+async function reset() {
+  if (!(await P.confirm('Clear all the filters?\n\nEvery line shows again. Your file and your saved filters don’t change.', 'Reset'))) return;
+  rules = [];
+  all = hide = false;
+  if (!open || tab !== 'filter') return;
+  draw();
+  focusField();
+}
+
+/** "any" or "all" only means something with two filters that keep lines. */
+function showAny() { win.querySelector('.sw-any').hidden = rules.filter((r) => r.kind === 'keep').length < 2; }
+
 function drawFilter() {
   if (!rules.length) rules = [newRule('keep')];
-  const add = (kind) => () => { rules.push(newRule(kind)); draw(); [...win.querySelectorAll('[name=rule]')].at(-1).focus(); };
+  const add = () => { rules.push(newRule('keep')); draw(); [...win.querySelectorAll('[name=rule]')].at(-1).focus(); };
   const parts = [], sets = saved();
 
   if (naming) {
-    const name = el('input', { class: 'sw-field', name: 'filterName', maxLength: 60, placeholder: 'Name for these rules', 'aria-label': 'Name for these rules', value: sets.find(same)?.name || '' });
+    const name = el('input', { class: 'sw-field', name: 'filterName', maxLength: 60, placeholder: 'Name for these filters', 'aria-label': 'Name for these filters', value: sets.find(same)?.name || '' });
     const done = () => { naming = false; draw(); win.querySelector('[name=saveRules]').focus(); };
     const save = () => {
       const n = name.value.trim();
@@ -194,10 +229,10 @@ function drawFilter() {
     name.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); save(); } else if (e.key === 'Escape') { e.stopPropagation(); done(); } };
     parts.push(row(name, button('saveName', 'Save', save, '', 'primary'), button('cancelName', 'Cancel', done)));
   } else {
-    const list = el('select', { name: 'filters', 'aria-label': 'Saved rules' }, el('option', { value: '-1' }, 'Saved rules…'), ...sets.map((f, i) => el('option', { value: String(i) }, f.name)));
+    const list = el('select', { name: 'filters', 'aria-label': 'Saved filters' }, el('option', { value: '-1' }, 'Saved filters…'), ...sets.map((f, i) => el('option', { value: String(i) }, f.name)));
     list.onchange = () => { const f = sets[list.value]; if (f) { rules = f.rules.map((r) => ({ ...newRule('keep'), ...r })); all = !!f.all; draw(); } };
-    const save = button('saveRules', 'Save rules…', () => { naming = true; draw(); win.querySelector('[name=filterName]').select(); }, 'Keep these rules under a name, to use them again');
-    parts.push(row(...(sets.length ? [list] : []), save, ...(sets.length ? [button('forget', 'Forget', () => { app.setSetting('filters', sets.filter((_, i) => i !== +list.value)); draw(); }, 'Take these rules out of the list')] : [])));
+    const save = button('saveRules', 'Save filters…', () => { naming = true; draw(); win.querySelector('[name=filterName]').select(); }, 'Keep these filters under a name, to use them again');
+    parts.push(row(...(sets.length ? [list] : []), save, ...(sets.length ? [button('forget', 'Forget', () => { app.setSetting('filters', sets.filter((_, i) => i !== +list.value)); draw(); }, 'Take these filters out of the list')] : [])));
   }
 
   const any = el('select', { name: 'all', 'aria-label': 'How many of the keep rules' }, el('option', { value: '' }, 'any'), el('option', { value: 'all' }, 'all'));
@@ -205,19 +240,13 @@ function drawFilter() {
   any.onchange = () => { all = !!any.value; refilter(); };
   parts.push(
     el('div', { class: 'sw-rules' }, ...rules.flatMap(drawRule)),
-    row(button('addKeep', '+ Add keep', add('keep'), 'Lines with this stay'), button('addRemove', '− Add remove', add('remove'), 'Lines with this go, also when a keep rule has them'),
-      ...(rules.filter((r) => r.kind === 'keep').length > 1 ? [el('label', { class: 'sw-any' }, 'Keep lines with ', any, ' of the keep rules')] : [])),
+    row(button('addFilter', 'Add filter', add), el('label', { class: 'sw-any' }, 'Keep lines with ', any, ' of the ✓ filters')),
     el('div', { class: 'sw-row sw-mode', hidden: true }, el('span'), button('toSource', 'Source mode', app.toSource)),
     el('div', { class: 'sw-row sw-end' }, el('span', { class: 'sw-note', role: 'status', 'data-sum': '' }), el('span', { class: 'sw-label' }, 'Other lines:'),
       button('fade', 'Fade', () => { hide = false; filterNow(); }), button('hide', 'Hide', () => { hide = true; filterNow(); }, 'Show only the lines that stay. The file doesn’t change')),
-    row(button('toTab', 'To new tab', () => app.openKept(keptText(app.view().state.doc, rules, all)), 'Copy the lines that stay to a new tab', 'primary'),
-      button('deleteRest', 'Delete rest', () => {
-        const n = deleteOthers(app.view(), rules, all);
-        if (!n) return;
-        hide = false;
-        filterNow();
-        app.flash(`Deleted ${n} line${n === 1 ? '' : 's'}. Undo (Ctrl+Z) brings them back`);
-      }, 'Delete the other lines from this file'))
+    row(button('toTab', 'Copy to new tab', () => app.openKept(keptText(app.view().state.doc, rules, all)), 'Copy the lines that stay to a new tab', 'primary'),
+      button('apply', 'Apply Filters', applyNow, 'Delete the other lines from this file'),
+      button('reset', 'Reset', reset, 'Clear all the filters', 'sw-reset'))
   );
   return parts;
 }
@@ -229,7 +258,7 @@ function draw() {
   for (const b of win.querySelectorAll('[role=tab]')) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); b.tabIndex = b.dataset.tab === tab ? 0 : -1; }
   const body = win.querySelector('.sw-body');
   body.replaceChildren(...(tab === 'filter' ? drawFilter() : drawFind()));
-  if (tab === 'filter') filterNow(); else count();
+  if (tab === 'filter') { showAny(); filterNow(); } else count();
 }
 
 function build() {
