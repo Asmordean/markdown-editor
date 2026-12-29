@@ -123,6 +123,39 @@ For JavaScript, TypeScript, JSON, HTML, CSS, SCSS, Less, Vue, XML, YAML, PHP, SQ
 
 A file with a mistake in it isn't changed. The caret goes to the mistake, which is underlined with the reason beside it.
 
+## Convert tables, CSV and JSON
+
+<!-- also: tools, spreadsheet, export, import, comma, semicolon, json to csv, csv to json, objects, array -->
+
+Tools › Convert, or a right-click on a table or CSV:
+
+- **To CSV or JSON** opens the result in a new tab. What you converted stays as it is.
+- **To a table** replaces the selected text in a note, or the code block or lines around the caret. From a `.csv` or `.json` file, the table opens in a new tab.
+
+The first row of a table or CSV holds the names. Commas, semicolons and tabs all work in CSV.
+
+From JSON, each object in a list becomes a row, and an object inside it becomes columns such as `address.city`. To JSON, a column becomes numbers only if every cell is one, so `007` and phone numbers stay text.
+
+## Sort
+
+<!-- also: tools, order, alphabetical, ascending, descending, column, rows, keys, json, csv, table -->
+
+Tools › Sort:
+
+- **Rows by this column** sorts the Markdown table or CSV the caret is in, by the caret's column. The first row stays on top, numbers and prices sort by size, and empty cells go last.
+- **JSON keys** sorts the names in every object. Lists keep their order. A comment moves with its key, unless an empty line separates them.
+
+To sort plain lines, use Edit › Line operations.
+
+## JSON tools
+
+<!-- also: tools, minify, compress, compact, jsonpath, path, comments, jsonc, settings -->
+
+- **Minify JSON** (Tools menu) takes out blank space and comments. [Beautify](#beautify) spreads it out again.
+- **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where the value is, such as `$.servers[0].name`.
+
+Minify and Sort work on the selection, or the whole file when nothing is selected. In a note, they work on the code block the caret is in. Files with comments, such as VS Code's settings, work too. A mistake is underlined with the reason beside it, and nothing is changed.
+
 ## Macros
 
 <!-- also: record, playback, repeat, automate -->
@@ -247,10 +280,7 @@ The handles at the left and bottom edges belong to the row and column you're in.
 
 In Source mode, `Tab` moves between cells and lines the columns up. `Enter` at the end of a row adds a row. Format › Table has the rest.
 
-Format › Table, or a right-click on the table or CSV, also converts:
-
-- **Convert table to CSV** opens the table at the caret as CSV in a new tab.
-- **Convert CSV to table** replaces the selected lines, or those around the caret, with a table. In a `.csv` file, the table opens in a new tab. Commas, semicolons and tabs all work.
+To turn a table into CSV or JSON, or sort its rows, see [Convert tables, CSV and JSON](#convert-tables-csv-and-json) and [Sort](#sort).
 
 ## Lists
 

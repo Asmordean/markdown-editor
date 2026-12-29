@@ -14,11 +14,21 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
   Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
 - The search window says how many matches there are and which one you're at.
+- **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
+  still in Format › Table.
+- **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
+  them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
+- **Sort** (Tools › Sort): the rows of a Markdown table or CSV by the column the caret is in, and the keys of JSON.
+  Numbers and prices sort by size, and comments in a settings file move with their key.
+- **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
+- **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
+  `$.servers[0].name`.
 
 ### Changed
 
 - **Find and Replace are in a window**, with a tab each, instead of a panel at the bottom. It moves off a match it
   would cover, and keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
+- Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
 
 ## 1.6.4 (2026-12-28)
 
