@@ -1299,6 +1299,7 @@ async function cmdYamlFix() {
   if (template) { flash(TEMPLATE); return; }
   const changes = changesBetween(was, text);
   if (changes.length) v.dispatch({ changes, userEvent: 'input.fix' });
+  if (v.state.doc.toString() !== text) { flash('Some of the lines to fix are hidden: show them first'); return; }
   const { mistakes } = left ? await yamlJob('check', text) : { mistakes: [] };
   if (v.state.doc.toString() === text) {
     setMistakes(v, mistakes);

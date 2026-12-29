@@ -79,6 +79,13 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   await run('yaml.check'); await said(/^1 mistake$/); await put('a: 1\n'); await run('yaml.check'); await said(/^No mistakes/);
   await open('chart.yaml'); await run('yaml.check'); await said(/template/); same('a template has no marks', await marks(), []);
 
+  // Lines that Multi Filter hides can't be changed, and it doesn't say that they were.
+  await open('work.yaml'); await put('a:\n  - x\n   - y\n'); await run('search.filter'); await until(() => ev(`return !!document.querySelector('.sw [name=rule]')`), 'filter tab');
+  await ev(`const e=document.querySelector('.sw [name=rule]');e.value='x';e.dispatchEvent(new Event('input'));document.querySelector('.sw [name=keep]').click();document.querySelector('.sw [name=hide]').click()`); await wait(300);
+  await run('yaml.fix'); await said(/hidden/i); same('hidden lines stay as they are', await text(), 'a:\n  - x\n   - y\n');
+  await ev(`document.querySelector('.sw [name=fade]').click()`); await wait(100); await run('yaml.fix'); await said(/^Spacing fixed$/); same('and are fixed once they show', await text(), 'a:\n  - x\n  - y\n');
+  await ev(`document.querySelector('.sw [name=keep]').click()`); await keys(['esc']);
+
   // Converting.
   await open('two.yaml'); await run('yaml.toJson'); await until(async () => (await tab()) === 'two.json', 'JSON tab'); same('two documents become a list', await text(), '[\n  {\n    "a": 1\n  },\n  {\n    "a": 2\n  }\n]\n');
   await open('d.json'); await run('json.toYaml'); await until(async () => (await tab()) === 'd.yaml', 'YAML tab'); same('JSON to YAML', await text(), '# name\nb: "no"\n"n": 12345678901234567890\nv: 1.0\nl:\n  - 1\n  - x: null\n');
