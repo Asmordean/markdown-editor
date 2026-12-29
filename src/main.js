@@ -20,6 +20,7 @@ import { initTips } from './tips.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
+import { hideLines, isHiding, showLines, shownText } from './hidelines.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
@@ -383,6 +384,7 @@ function onEditorUpdate(tab, u) {
   if (p?.cur !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(p.scrollRestore);
   checkTemplateLine(u);
+  if (isHiding(u.startState) !== isHiding(u.state)) refreshToggles();
   if (u.docChanged) {
     if (!u.transactions.some((t) => t.annotation(syncAnn))) mirror(tab, p, u.changes);
     if (p.canvas?.visible) p.canvas.load();
@@ -727,6 +729,7 @@ async function setLanguage(tab, id, lock = true) {
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
+  if (!canHideLines(tab)) spec.effects.push(showLines());
   if (!L.isMarkdown(id)) {
     const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
     if (!L.isCanvas(id)) for (const at of was) at.mode = 'source';
@@ -741,6 +744,19 @@ async function setLanguage(tab, id, lock = true) {
 function reconfigureDocDir(tab) {
   if (tab !== cur()) return;
   setLanguage(tab, tab.lang, tab.langLocked);
+}
+
+/** Comments can be hidden in any text file but a Markdown note, where empty lines matter, and not while comparing. */
+const canHideLines = (tab) => !!tab && !tab.binary && !tab.diffOn && !L.hasRendered(tab.lang);
+/** View › Hide Comments and Empty Lines, for the pane it's used in. */
+function toggleHiddenLines() {
+  const tab = cur(), v = ev();
+  if (!canHideLines(tab)) { flash(tab?.diffOn ? 'Close the comparison to hide comments' : 'Comments can be hidden in code and settings files, not in this one'); return; }
+  const why = hideLines(v, !isHiding(v.state), tab.name);
+  if (why === 'big') flash(`${tab.name} is too big to hide its comments`);
+  if (why === 'none') flash('No comments or empty lines to hide');
+  refreshToggles();
+  v.focus();
 }
 
 const modeNow = () => cur()?.mode;
@@ -961,16 +977,16 @@ async function clip(kind) {
           const ins = lines[i++];
           return { changes: { from: r.from, to: r.to, insert: ins }, range: EditorSelection.cursor(r.from + ins.length) };
         }));
-      } else view.dispatch(view.state.replaceSelection(text));
+      } else view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste' });
     } catch { document.execCommand('paste'); }
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? view.state.sliceDoc(r.from, r.to);
+  const text = block ?? shownText(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
-  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to } });
+  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to }, userEvent: 'delete.cut' });
 }
 
 // ---------------------------------------------------------------- print and export
@@ -1175,6 +1191,7 @@ const commands = {
   'view.zoomReset': () => zoom(0),
   'view.wrap': () => setSetting('wrap', !settings.wrap),
   'view.whitespace': () => setSetting('whitespace', !settings.whitespace),
+  'view.hideComments': toggleHiddenLines,
   'view.source': () => setMode('source'),
   'view.rendered': () => setMode('rendered'),
   'view.toggleMode': () => setMode(modeNow() === 'rendered' ? 'source' : 'rendered'),
@@ -1285,7 +1302,8 @@ const menus = {
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', isSplit()], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
-    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
+    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace],
+    ['Hide comments and empty lines', 'view.hideComments', '', !!cur() && isHiding(ev().state), !canHideLines(cur())], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
@@ -1883,6 +1901,7 @@ const toolbarEl = $('toolbar');
 /** Commands that are on or off, shown on their buttons. */
 const TOGGLES = {
   'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': minimapShown,
+  'view.hideComments': () => !!view && isHiding(ev().state),
   'view.split': isSplit, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
   'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
   'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
@@ -3133,6 +3152,7 @@ const diffNames = (tab) => (tab.banner?.kind === 'compare2' ? [tab.banner.a.name
 function setDiff(tab, original) {
   const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), ...(settings.diffSideBySide ? sideBySide(...diffNames(tab)) : [diffGutters]), ignoreEnd];
   tab.diffOn = original != null;
+  if (tab.diffOn) applyTo(tab, { effects: showLines() });
   if (!tab.diffOn) applyTo(tab, { effects: diffConf.reconfigure([]) });
   else {
     const p = panes[tab.side], effects = [diffConf.reconfigure(ext)];
@@ -3571,7 +3591,12 @@ function replaceDoc(tab, text) {
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
   const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
   const p = panes[tab.side], spec = { changes, annotations: allowEdit.of(true) };
-  if (p.cur === tab) { p.view.dispatch(spec); return; }
+  if (p.cur === tab) {
+    const hiding = isHiding(p.view.state);
+    p.view.dispatch(spec);
+    if (hiding) hideLines(p.view, true, tab.name); // the new text's comments too
+    return;
+  }
   const tr = tab.state.update(spec);
   tab.state = tr.state;
   mirror(tab, p, tr.changes);

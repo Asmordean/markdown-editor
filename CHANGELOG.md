@@ -4,6 +4,12 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ## Unreleased
 
+### Added
+
+- **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
+  script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
+  delete the lines around it. Copying leaves the hidden lines out.
+
 ## 1.6.4 (2026-12-28)
 
 ### Added

@@ -24,6 +24,7 @@ import { columnKeys, overwriteKeys, blockHasWidth, blockSelectionSupport, isBloc
 import { showMinimap } from './minimap.js';
 import { rowSelection } from './selection.js';
 import { searching } from './search.js';
+import { hiddenLines } from './hidelines.js';
 
 export const languageConf = new Compartment();
 export const wrapConf = new Compartment();
@@ -190,6 +191,7 @@ export function createState(opts) {
       writingConf.of(writingModes(opts.writing)),
       highlightSelectionMatches(),
       searching,
+      hiddenLines,
       languageConf.of(opts.lang || []),
       wrapConf.of(opts.wrap ? EditorView.lineWrapping : []),
       whitespaceConf.of(opts.whitespace ? highlightWhitespace() : []),

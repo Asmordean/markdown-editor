@@ -165,6 +165,8 @@ editors I use into a single application without going too far overboard.
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - **Search for line breaks and tabs**: with *extended* on, find and replace know `\n` or `\r\n` (a line break, whatever
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
+- **Hide comments and empty lines** (View menu): a long config file shrinks to its active settings, code to
+  just the code. Only the view changes, and you can keep editing.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
   word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
@@ -435,6 +437,7 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
 | `src/lists.js` | Tab, Shift+Tab and Backspace in lists |
 | `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
+| `src/hidelines.js` | Hiding comments and empty lines |
 | `src/csv.js` | Markdown tables to CSV and back |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |

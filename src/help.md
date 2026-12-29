@@ -155,6 +155,19 @@ Both line break codes find every line break, whatever the file uses, and the fil
 
 Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without **extended**, and can match across lines. Their replacements can have `\n` and `\t`.
 
+## Hide comments
+
+<!-- also: active settings, config, conf, ini, collapse, comment lines, blank lines, empty lines, strip comments -->
+
+View › **Hide comments and empty lines** shows only the active settings of a config file, or only the code of a script. A bar at the top says how many lines are hidden, and **Show all** brings them back. The line numbers stay those of the file.
+
+- Only lines that are nothing but a comment are hidden. A comment after a setting stays.
+- The file isn't changed. You can edit the lines you see, and typing, pasting or deleting leaves the hidden ones as they are, even inside a selection.
+- Copying leaves the hidden lines out. To get a copy with only the settings, select all, copy, and paste in a new tab.
+- A search or Go to Line that lands on a hidden line shows it. Tools that rewrite lines, such as Sort or Replace All, change hidden lines too, and show the ones they change.
+
+It works in every language ForgePad knows. In other files, such as `.conf`, lines starting with `#`, `;` or `//` count as comments. Markdown notes don't have it.
+
 ## Compare files
 
 <!-- also: diff, inline, difference, merge, git, changes, side by side -->
