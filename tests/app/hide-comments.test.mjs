@@ -29,6 +29,10 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   same('line numbers are the file’s', await ev(`return [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].filter((e)=>e.style.visibility!=='hidden'&&e.offsetHeight).map((e)=>e.textContent)`), ['4', '8', '9', '12']);
   await t.shot(dir + '/hide-comments.png');
 
+  await t.menu('View'); await wait(150);
+  ok('the bar stays under an open menu', await ev(`const r=window.forgePad.view.dom.querySelector('.cm-hiddenBar').getBoundingClientRect(),p=document.getElementById('popup'),b=p.getBoundingClientRect();return p.contains(document.elementFromPoint(Math.max(b.left,r.left)+20,(r.top+r.bottom)/2))`));
+  await t.shot(dir + '/hide-comments-menu.png'); await keys(['esc']);
+
   // The caret.
   await caret('Port'); await keys(['down']); same('down goes to the next line that shows', await line(), 'Users andrew  # only me');
   await keys(['up']); same('up goes back', await line(), 'Port 22');

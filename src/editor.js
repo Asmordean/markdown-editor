@@ -73,7 +73,8 @@ export const chrome = EditorView.theme({
   '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--ac) 18%, transparent)' },
   '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--n) 30%, transparent)' },
   '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--n) 55%, transparent)' },
-  '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)' },
+  // CodeMirror puts them at 300, over the app's menus and dialogs.
+  '.cm-panels': { backgroundColor: 'var(--pn)', color: 'var(--tx)', fontFamily: 'var(--ui)', zIndex: '4' },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--bd)' },
   '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12.5px' },
   '.cm-search-note': { fontSize: '12px', fontWeight: '600' },
