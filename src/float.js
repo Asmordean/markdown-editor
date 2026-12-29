@@ -20,13 +20,14 @@ const tell = (f, set) => invoke('float_set', { name: f.name, set }).catch((e) =>
  * `key`: the name under which its place is remembered.
  */
 export function showDialog(el, { onClose = null, modeless = false, beside = false, key = '', title = '' } = {}) {
+  // The dialog it's asked from. Before opening the window, as that takes the focus.
+  const from = floats.find((o) => o.shown && o.win.document.hasFocus()) || top();
   const win = isTauri && app && app.settings.floatWindows !== false ? openWindow(++made) : null;
   if (!win) {
     document.body.append(el);
     return { focus() {}, close: () => el.remove() };
   }
-  const f = { name: 'f' + made, win, el, onClose, modeless, beside, key, title, doc: null, asked: null, sized: false, shown: false, closed: false, at: null };
-  f.from = floats.find((o) => o.shown && o.win.document.hasFocus()) || top(); // the dialog it's asked from
+  const f = { name: 'f' + made, win, el, onClose, modeless, beside, key, title, doc: null, asked: null, sized: false, shown: false, closed: false, at: null, from };
   floats.push(f);
   win.document.body.append(el); // for now, so that the dialog can already be measured and get the focus
   f.late = setTimeout(() => fill(f), 1500); // in case 'float-loaded' doesn't come
