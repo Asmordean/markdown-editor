@@ -9,7 +9,7 @@ import {
   Columns2, Columns3, Command, CornerDownLeft, CopyMinus, CopyPlus, CopyX, Download, Eye, FileCode, FileDiff, FileInput,
   FilePlus2, FileSearch, FileType, Files, Focus, FoldVertical, FolderOpen, FolderSearch, GitCompare, Grid2x2Plus, Hash,
   History, IndentDecrease, IndentIncrease, Info, Keyboard, LayoutTemplate, ListChecks, ListMinus, ListPlus,
-  ListTodo, Lock, LogOut, Merge, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
+  ListTodo, Lock, LogOut, Merge, MessageSquareOff, MoveHorizontal, PanelLeft, PanelRight, Percent, Play, RefreshCw,
   RemoveFormatting, Repeat, RotateCcw, RotateCw, Server, Settings, Sheet, Shuffle, SlidersHorizontal, SpellCheck, SquarePen, SquareX,
   Strikethrough, Subscript, Superscript, Table, TableColumnsSplit, TableProperties, TableRowsSplit, TextCursor, TextQuote,
   TextSelect, Trash2, Type, Vault, WandSparkles, WholeWord, Workflow
@@ -56,7 +56,7 @@ const LUCIDE = {
   'edit.singleCursor': TextCursor, 'edit.addWord': BookA, 'edit.beautify': WandSparkles, 'search.inFiles': FolderSearch, 'search.gotoLine': Hash,
   'nav.back': ArrowLeft, 'nav.forward': ArrowRight, 'view.palette': Command, 'view.source': CodeXml,
   'view.rendered': BookOpen, 'view.toggleMode': Eye, 'view.split': Columns2, 'view.sidebar': PanelLeft,
-  'view.minimap': PanelRight, 'view.focus': Focus, 'view.typewriter': Keyboard, 'view.zoomReset': Percent,
+  'view.minimap': PanelRight, 'view.focus': Focus, 'view.hideComments': MessageSquareOff, 'view.typewriter': Keyboard, 'view.zoomReset': Percent,
   'view.nextTab': ChevronsRight, 'view.prevTab': ChevronsLeft, 'fmt.strike': Strikethrough,
   'fmt.sub': Subscript, 'fmt.sup': Superscript, 'fmt.clear': RemoveFormatting, 'fmt.task': ListTodo,
   'fmt.quote': TextQuote, 'table.insert': Grid2x2Plus, 'table.format': Table,

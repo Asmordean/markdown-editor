@@ -6,6 +6,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
+  script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
+  delete the lines around it. Copying leaves the hidden lines out.
 - **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
   still in Format › Table.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
