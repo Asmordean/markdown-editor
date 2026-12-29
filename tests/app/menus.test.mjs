@@ -15,7 +15,7 @@ await test({ files: { 'a.md': 'First line, long enough to reach the other end of
   same('Compare…', await sub('Compare…'), ['With Saved File', 'With Another File…']);
   ok('comparing with the saved file needs changes', await off('With Saved File'));
   await keys(['esc']);
-  same('Vault is between Macro and Settings', await ev(`return [...document.querySelectorAll('.mb')].map((b)=>b.textContent)`), ['File', 'Edit', 'Search', 'View', 'Format', 'Language', 'Macro', 'Vault', 'Settings', 'Help']);
+  same('the menu bar', await ev(`return [...document.querySelectorAll('.mb')].map((b)=>b.textContent)`), ['File', 'Edit', 'Search', 'View', 'Format', 'Tools', 'Language', 'Macro', 'Vault', 'Settings', 'Help']);
   await menu('Vault');
   same('the Vault menu', await labels(), ['Change Vault Folder…', 'Refresh Vault', '-', 'Remote Vault…', 'Sync Now', '-', 'Version History…', 'Lock Secure Folders']);
   same('locking needs unlocked folders, version history a saved file', [await off('Lock Secure Folders'), await off('Version History…')], [true, false]);

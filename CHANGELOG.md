@@ -6,9 +6,22 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
+  still in Format › Table.
+- **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
+  them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
+- **Sort** (Tools › Sort): the rows of a Markdown table or CSV by the column the caret is in, and the keys of JSON.
+  Numbers and prices sort by size, and comments in a settings file move with their key.
+- **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
+- **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
+  `$.servers[0].name`.
 - **Convert line endings.** Format › Line endings, or a click on CRLF or LF in the status bar, switches a file
   between Windows (CRLF) and Linux and macOS (LF). A script edited on Windows often won't run on Linux until
   it has LF. The file changes when you save it. A file that has both kinds shows **Mixed**.
+
+### Changed
+
+- Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
 
 ### Fixed
 

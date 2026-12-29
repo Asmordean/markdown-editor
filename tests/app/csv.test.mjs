@@ -1,4 +1,4 @@
-// Format › Table: a Markdown table to CSV, CSV in a note to a table, and a .csv file to a table in a new tab.
+// Tools › Convert: a Markdown table to CSV, CSV in a note to a table, and a .csv file to a table in a new tab.
 import { test, until, wait } from './app.mjs';
 import { dir } from './env.mjs';
 
@@ -50,15 +50,15 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   const onText = async (s) => rightClick(...await ev(`const v=window.forgePad.view,r=v.coordsAtPos(v.state.doc.toString().indexOf(arguments[0])+1);return [r.left+1,(r.top+r.bottom)/2]`, s));
   const NOTE = `Some, words\n\n${TIDY}\n\nx,y\n3,4\n\nend`;
   await open('work.md'); await put('|' + NOTE); await wait(150);
-  await onText('| 1'); same('right-click on a table', await convert(), ['Convert table to CSV']);
+  await onText('| 1'); same('right-click on a table', await convert(), ['Convert table to CSV', 'Convert table to JSON']);
   ok('with the usual items too', (await labels()).includes('Paste as plain text'), await labels());
   await t.item('Convert table'); await until(async () => (await tab()) === 'work.csv', 'CSV tab'); same('converts it', await text(), 'a,b\n1,2\n');
-  await onText('1,2'); same('right-click in a CSV tab', await convert(), ['Convert CSV to table']); await keys(['esc']);
-  await open('work.md'); await onText('3,4'); same('right-click on CSV in a note', await convert(), ['Convert CSV to table']);
+  await onText('1,2'); same('right-click in a CSV tab', await convert(), ['Convert CSV to table', 'Convert CSV to JSON']); await keys(['esc']);
+  await open('work.md'); await onText('3,4'); same('right-click on CSV in a note', await convert(), ['Convert CSV to table', 'Convert CSV to JSON']);
   await t.item('Convert CSV'); await wait(100); same('converts those lines', await text(), NOTE.replace('x,y\n3,4', '| x   | y   |\n| --- | --- |\n| 3   | 4   |'));
   await put('|' + NOTE); await run('view.rendered'); await until(() => ev(`return document.querySelectorAll('.cm-lp-block td').length===2`), 'table drawn'); await wait(150);
   await rightClick(...await ev(`const r=document.querySelectorAll('.cm-lp-block td')[1].getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]`));
-  same('right-click on a drawn table', await convert(), ['Convert table to CSV']);
+  same('right-click on a drawn table', await convert(), ['Convert table to CSV', 'Convert table to JSON']);
   await t.shot(dir + '/csv-menu.png');
   await t.item('Convert table'); await until(async () => (await tab()) === 'work.csv' && (await text()) === 'a,b\n1,2\n', 'CSV tab again');
   // Last, as the test can't close the webview's own menu.

@@ -1,13 +1,17 @@
-// Format › Table › Convert: a Markdown table to CSV, and CSV to a Markdown table. Only what the two
+// Tools › Convert: a Markdown table to CSV, and CSV to a Markdown table. Only what the two
 // need differently is changed (quotes, \|, line breaks in a cell), so a table that goes to a
 // spreadsheet and back keeps its bold, links and code.
+import { ensureSyntaxTree } from '@codemirror/language';
 import { formatTable, tableAt } from './table.js';
 
-/** Rows of cells in CSV text (RFC 4180). Empty lines are left out. Throws when a quoted cell isn't closed. */
+/**
+ * Rows of cells in CSV text (RFC 4180). Empty lines are left out. Throws when a quoted cell isn't closed.
+ * Each row also has where it is in the text (from, to) and where its cells end (ends), for sorting.
+ */
 function parse(text, sep) {
   const rows = [];
-  let row = [], i = 0;
-  const end = () => { if (row.length > 1 || row[0].trim()) rows.push(row); row = []; };
+  let row = [], ends = [], from = 0, i = 0;
+  const end = () => { if (row.length > 1 || row[0].trim()) rows.push(Object.assign(row, { from, to: i, ends })); row = []; ends = []; from = i + 1; };
   for (;;) {
     let cell = '';
     if (text[i] === '"') {
@@ -26,6 +30,7 @@ function parse(text, sep) {
     const start = i;
     while (i < text.length && text[i] !== sep && text[i] !== '\n') i++;
     row.push(cell + text.slice(start, i));
+    ends.push(i);
     if (text[i] === sep) { i++; continue; }
     end();
     if (i++ >= text.length) return rows;
@@ -52,6 +57,12 @@ export function readCsv(text) {
   return parse(text, ',');
 }
 
+/** The column that is at `pos` in the text of these rows; the first one when it's in none of them. */
+export function columnAt(rows, pos) {
+  const row = rows.find((r) => pos >= r.from && pos <= r.to);
+  return row ? row.ends.findIndex((e) => pos <= e) : 0;
+}
+
 const LOOK = 20000; // characters looked at, so a right-click is never slow
 
 /** Whether text can be taken for CSV without asking: two rows or more, all with as many cells. */
@@ -68,24 +79,38 @@ export function rowsToTable(rows) {
   return formatTable({ rows: rows.map((r) => r.map((c) => c.trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, '<br>'))), aligns: [] });
 }
 
-/** CSV of the Markdown table the caret is in, or null. */
-export function tableToCsv(state) {
+/** What a table's cell says, without what only tables need. <br> in code is text, not a line break. */
+export const tableText = (cell) => cell.replace(/\\\|/g, '|').replace(/(`+)(?!`).*?[^`]\1(?!`)|\s*<br\s*\/?>\s*/gi, (m, tick) => (tick ? m : '\n'));
+
+/** Rows of cells of the Markdown table the caret is in, or null. */
+export function tableRows(state) {
   const t = tableAt(state.doc, state.doc.lineAt(state.selection.main.head).number);
   if (!t) return null;
   const cols = t.rows[0].length;
-  return t.rows.map((r) => Array.from({ length: Math.max(cols, r.length) }, (_, i) => {
-    // <br> in code is text, not a line break.
-    const s = (r[i] || '').replace(/\\\|/g, '|').replace(/(`+)(?!`).*?[^`]\1(?!`)|\s*<br\s*\/?>\s*/gi, (m, tick) => (tick ? m : '\n'));
-    return /[",;\t\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(',')).join('\n') + '\n';
+  return t.rows.map((r) => Array.from({ length: Math.max(cols, r.length) }, (_, i) => tableText(r[i] || '')));
+}
+
+export const rowsToCsv = (rows) => rows.map((r) => r.map((s) => (/[",;\t\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)).join(',')).join('\n') + '\n';
+
+/** The code block the caret is in, in a Markdown note: its lines and the text in it. */
+function codeAround(state) {
+  const { head } = state.selection.main;
+  let n = ensureSyntaxTree(state, state.doc.lineAt(head).to, 100)?.resolveInner(head, -1);
+  while (n && n.name !== 'FencedCode') n = n.parent;
+  if (!n) return null;
+  const a = state.doc.lineAt(n.from), b = state.doc.lineAt(n.to);
+  const closed = b.number > a.number && /^[\s>]*(`{3,}|~{3,})\s*$/.test(b.text), start = Math.min(a.to + 1, state.doc.length);
+  return { from: a.from, to: b.to, text: state.sliceDoc(start, Math.max(start, closed ? b.from - 1 : b.to)), start };
 }
 
 /**
- * The lines to read as CSV in a note: those selected, or else the ones around the caret up to an empty
- * line. `text`, which begins at `start`, leaves out the fences of a code block: the table replaces them too.
+ * The lines to read as CSV or JSON in a note: those selected, or else the code block the caret is in, or the
+ * lines around it up to an empty one. `text`, which begins at `start`, leaves out the fences of a code block: the table replaces them too.
  */
 export function csvLines(state) {
   const { doc, selection: { main } } = state;
+  const code = main.empty && codeAround(state);
+  if (code) return code;
   let a = doc.lineAt(main.from), b = doc.lineAt(main.to);
   if (main.empty) {
     while (a.number > 1 && a.text.trim() && doc.line(a.number - 1).text.trim()) a = doc.line(a.number - 1);
@@ -96,10 +121,10 @@ export function csvLines(state) {
   return { from: a.from, to: b.to, text: fenced ? fenced[2] : text, start: a.from + (fenced ? text.indexOf('\n') + 1 : 0) };
 }
 
-/** The edit that puts a table in place of those lines, with the empty lines it needs around it. */
+/** The edit that puts a table in place of that text, with the empty lines it needs around it. */
 export function putTable(state, { from, to }, table) {
   const { doc } = state, a = doc.lineAt(from), b = doc.lineAt(to);
-  const before = a.number > 1 && doc.line(a.number - 1).text.trim() ? '\n' : '';
-  const after = b.number < doc.lines && doc.line(b.number + 1).text.trim() ? '\n' : '';
+  const before = doc.sliceString(a.from, from).trim() ? '\n\n' : a.number > 1 && doc.line(a.number - 1).text.trim() ? '\n' : '';
+  const after = doc.sliceString(to, b.to).trim() ? '\n\n' : b.number < doc.lines && doc.line(b.number + 1).text.trim() ? '\n' : '';
   return { changes: { from, to, insert: before + table + after }, selection: { anchor: from + before.length + 2 }, scrollIntoView: true, userEvent: 'input.table' };
 }
