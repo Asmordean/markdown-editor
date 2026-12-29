@@ -369,7 +369,7 @@ export function toJson(text) {
   const docs = [].concat(parseAllDocuments(text, PARSE)).filter((d) => d.contents);
   if (!docs.length) return { documents: 0 };
   const values = docs.map((d) => d.toJS({ mapAsMap: true }));
-  return { json: writeJson(docs.length > 1 ? values : values[0]) + '\n', documents: docs.length };
+  return { json: writeJson(docs.length > 1 ? values : values[0]) + '\n', documents: docs.length, plain: docs.every((d) => !isCollection(d.contents)) };
 }
 
 const JSON_COMMENTS = /"(?:\\.|[^"\\])*"|\/\/([^\n]*)|\/\*([^]*?)\*\/([ \t]*(?=\n|$))?/g;

@@ -20,6 +20,7 @@ import { initTips } from './tips.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
+import { hideLines, isHiding, showLines, shownText } from './hidelines.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
@@ -43,9 +44,10 @@ import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayR
 import { wikiExtension } from './wiki.js';
 import { editLink, formatSelection, pasteLink } from './formatbar.js';
 import { cellView } from './tableedit.js';
-import { csvLines, looksLikeCsv, putTable, readCsv, rowsToCsv, rowsToTable, tableRows } from './csv.js';
-import { jsonPathAt, jsonToRows, minifyJson, parseJson, rowsToJson, sortJsonKeys } from './json.js';
-import { sortCsv, sortTable } from './sortrows.js';
+import { codeBlock, looksLikeCsv, putBlock, readCsv, rowsToCsv, rowsToTable, tableHere, tablePlace, textHere } from './csv.js';
+import { jsonLists, jsonPathAt, jsonToRows, minifyJson, parseJson, rowsToJson, sortJsonKeys } from './json.js';
+import { reorder, rowsOfCsv, rowsOfTable } from './sortrows.js';
+import { openSortWindow } from './sortwindow.js';
 import { notes, noteName } from './notes.js';
 import * as NU from './notesui.js';
 import * as LK from './links.js';
@@ -166,10 +168,13 @@ function binaryText(o) {
   return note + o.hex;
 }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
+/** The line endings of a file's text. Mixed: some of each; saving makes them all CRLF, unless another is chosen. */
+const eolOf = (text) => (!text.includes('\r\n') ? 'LF' : /(^|[^\r])\n/.test(text) ? 'Mixed' : 'CRLF');
+
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol = eolOf(text), savedEol = eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
-    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), encoding, savedEncoding, langLocked,
+    dirty, eol, savedEol, encoding, savedEncoding, langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
     banner: readOnly ? { kind: 'readonly' } : null, binary, readOnly
   };
@@ -359,13 +364,16 @@ function redrawPictures() {
 
 function rememberScroll(p) { const at = p.cur && placeIn(p.cur, p); if (at) at.scrollTop = p.view.scrollDOM.scrollTop; }
 
+/** Will the file be saved in another encoding, or with other line endings, than it has now? */
+const formatChanged = (tab) => tab.encoding !== tab.savedEncoding || tab.eol !== tab.savedEol;
+
 const textOf = (str) => Text.of(str.split('\n'));
 
 /** After an edit: is the tab's text still different from what was saved? */
 function refreshDirty(tab) {
   if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
-  const dirty = !tab.saved || tab.encoding !== tab.savedEncoding || !sameText(tab.saved, doc);
+  const dirty = !tab.saved || formatChanged(tab) || !sameText(tab.saved, doc);
   if (dirty === tab.dirty) return;
   tab.dirty = dirty;
   if (!dirty && tab.path) {
@@ -386,6 +394,7 @@ function onEditorUpdate(tab, u) {
   if (p?.cur !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(p.scrollRestore);
   checkTemplateLine(u);
+  if (isHiding(u.startState) !== isHiding(u.state)) refreshToggles();
   if (u.docChanged) {
     if (!u.transactions.some((t) => t.annotation(syncAnn))) mirror(tab, p, u.changes);
     if (p.canvas?.visible) p.canvas.load();
@@ -501,7 +510,7 @@ async function cmdOpen() {
 
 function docText(tab) {
   const text = masterState(tab).doc.toString();
-  return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
+  return tab.eol !== 'LF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
 /** "plan.md" is "plan (copy).md". */
@@ -554,7 +563,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!path) return false;
     if (await P.fileOwner(path)) { await P.showError(`${P.baseName(path)} is open in another ForgePad window, so it can’t be replaced from here.\n\nSave with another name, or close it there first.`); return false; }
   }
-  const text = docText(tab), doc = masterState(tab).doc;
+  const text = docText(tab), doc = masterState(tab).doc, was = tab.eol, eol = was === 'LF' ? 'LF' : 'CRLF';
   const problem = NU.templateStatus(path, text)?.error;
   if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
@@ -579,6 +588,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (asAdmin === null) return false;
   if (encoding !== tab.encoding) { tab.encoding = encoding; flash(`${P.baseName(path)} is now ${encoding}`); }
   tab.savedEncoding = encoding;
+  if (tab.eol === was) tab.eol = eol; // else: changed while it was being written
+  tab.savedEol = eol;
   // Its next saves go straight to the password.
   tab.admin = asAdmin ? (path === cameFrom && tab.admin) || 'write' : null;
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
@@ -587,7 +598,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
-  tab.dirty = tab.encoding !== tab.savedEncoding || !sameText(doc, masterState(tab).doc); // typed while it was being written
+  tab.dirty = formatChanged(tab) || !sameText(doc, masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -732,6 +743,7 @@ async function setLanguage(tab, id, lock = true) {
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
   if (other) spec.effects.push(clearMistake());
+  if (!canHideLines(tab)) spec.effects.push(showLines());
   if (!L.isMarkdown(id)) {
     const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
     if (!L.isCanvas(id)) for (const at of was) at.mode = 'source';
@@ -746,6 +758,19 @@ async function setLanguage(tab, id, lock = true) {
 function reconfigureDocDir(tab) {
   if (tab !== cur()) return;
   setLanguage(tab, tab.lang, tab.langLocked);
+}
+
+/** Comments can be hidden in any text file but a Markdown note, where empty lines matter, and not while comparing. */
+const canHideLines = (tab) => !!tab && !tab.binary && !tab.diffOn && !L.hasRendered(tab.lang);
+/** View › Hide Comments and Empty Lines, for the pane it's used in. */
+function toggleHiddenLines() {
+  const tab = cur(), v = ev();
+  if (!canHideLines(tab)) { flash(tab?.diffOn ? 'Close the comparison to hide comments' : 'Comments can be hidden in code and settings files, not in this one'); return; }
+  const why = hideLines(v, !isHiding(v.state), tab.name);
+  if (why === 'big') flash(`${tab.name} is too big to hide its comments`);
+  if (why === 'none') flash('No comments or empty lines to hide');
+  refreshToggles();
+  v.focus();
 }
 
 const modeNow = () => cur()?.mode;
@@ -966,16 +991,16 @@ async function clip(kind) {
           const ins = lines[i++];
           return { changes: { from: r.from, to: r.to, insert: ins }, range: EditorSelection.cursor(r.from + ins.length) };
         }));
-      } else view.dispatch(view.state.replaceSelection(text));
+      } else view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste' });
     } catch { document.execCommand('paste'); }
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? view.state.sliceDoc(r.from, r.to);
+  const text = block ?? shownText(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
-  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to } });
+  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to }, userEvent: 'delete.cut' });
 }
 
 // ---------------------------------------------------------------- print and export
@@ -1067,60 +1092,67 @@ const TOOL_MAX = 5e6; // characters; about half a second in which the window can
 const mayHoldJson = (tab) => isJson(tab?.lang) || L.isMarkdown(tab?.lang) || tab?.lang === 'txt';
 const mayHoldCsv = (tab) => L.isMarkdown(tab?.lang) || tab?.lang === 'txt' || /\.(csv|tsv)$/i.test(tab?.name || '');
 
-/** The table at the caret as CSV or JSON, in a new tab: the note keeps its table. */
-async function cmdTableTo(ext, write) {
-  const rows = tableRows(ev().state);
-  if (!rows) { flash('Put the caret in a Markdown table first'); return; }
-  await openMade(cur(), ext, write(rows));
-}
+/** Says what to select, for a tool that found nothing to work on. */
+const selectFirst = (what, or = 'click inside it') => P.showInfo(`Highlight the ${what} first, then choose this again.\n\nYou can also ${or} instead of highlighting it.`);
 
-/** The CSV to work on, with its rows: a whole file, or the lines selected or around the caret in a note. Null after saying why not. */
-function csvHere(what = 'converted') {
-  const tab = cur(), { state } = ev();
-  if (!tab || tab.binary) return null;
-  const note = L.isMarkdown(tab.lang), { main } = state.selection;
-  if (note && inTable(state)) { flash('This is a Markdown table already'); return null; }
-  const lines = note || !main.empty ? csvLines(state) : { text: state.doc.toString(), start: 0 };
-  if (lines.text.length > TOOL_MAX) { flash('This is too large to be ' + what); return null; }
-  let rows;
-  try { rows = readCsv(lines.text); }
-  catch (e) { if (e.at === undefined) throw e; flash(`Not ${what}: the quote on line ${state.doc.lineAt(lines.start + e.at).number} is never closed`); return null; }
-  // Without a selection, ordinary text around the caret isn't taken for a table of one column.
-  if (!rows.length || (note && main.empty && rows[0].length < 2)) { flash('Select the CSV text first'); return null; }
-  return { lines, rows };
-}
-
-/** Puts a table in a Markdown note where the text it's made from is; for other files, in a new tab. */
-async function placeTable(lines, rows) {
-  const tab = cur(), v = ev(), table = rowsToTable(rows);
-  if (!L.isMarkdown(tab.lang) || tab.readOnly) { await openMade(tab, '.md', table + '\n'); return; }
-  v.dispatch(putTable(v.state, lines, table));
+/**
+ * Puts what was made in a Markdown note where the text it's made from is: a table, or a code block for the rest.
+ * For other files, and notes that can't be changed, it opens in a new tab.
+ */
+async function placeMade(tab, v, place, ext, text) {
+  if (!L.isMarkdown(tab.lang) || tab.readOnly) { await openMade(tab, '.' + ext, text); return; }
+  const table = ext === 'md', block = table ? text.replace(/\n$/, '') : codeBlock(ext, text);
+  v.dispatch(putBlock(v.state, place, block, table ? 2 : block.indexOf('\n') + 1));
   v.focus();
 }
 
+/** The table that's selected or has the caret in it, as CSV or JSON. */
+async function cmdTableTo(ext, write) {
+  const tab = cur(), v = ev();
+  if (!tab || tab.binary) return;
+  const table = tableHere(v.state);
+  if (!table) { await selectFirst('table you want to convert'); return; }
+  await placeMade(tab, v, table, ext, write(table.rows));
+}
+
+/** The CSV to work on, with its rows: a whole file, or in a note what textHere() gives. Null after saying why not. */
+function csvHere(what, verb) {
+  const tab = cur(), { state } = ev();
+  if (!tab || tab.binary) return null;
+  const note = L.isMarkdown(tab.lang), { main } = state.selection;
+  if (note && tablePlace(state) >= 0) { P.showInfo('This is a Markdown table, not CSV.'); return null; }
+  const lines = note || !main.empty ? textHere(state) : { text: state.doc.toString(), start: 0 };
+  if (lines.text.length > TOOL_MAX) { P.showInfo('This is too large to be ' + what + '.'); return null; }
+  let rows;
+  try { rows = readCsv(lines.text); }
+  catch (e) { if (e.at === undefined) throw e; P.showInfo(`Not ${what}: the quote on line ${state.doc.lineAt(lines.start + e.at).number} is never closed.`); return null; }
+  // Without a selection, ordinary text around the caret isn't taken for CSV.
+  if (!rows.length || (note && main.empty && !(lines.code ? rows[0].length > 1 : looksLikeCsv(lines.text)))) { selectFirst(`CSV you want to ${verb}`); return null; }
+  return { lines, rows };
+}
+
 async function cmdCsvToTable() {
-  const csv = csvHere();
-  if (csv) await placeTable(csv.lines, csv.rows);
+  const tab = cur(), v = ev(), csv = csvHere('converted', 'convert');
+  if (csv) await placeMade(tab, v, csv.lines, 'md', rowsToTable(csv.rows) + '\n');
 }
 async function cmdCsvToJson() {
-  const csv = csvHere();
-  if (csv) await openMade(cur(), '.json', rowsToJson(csv.rows));
+  const tab = cur(), v = ev(), csv = csvHere('converted', 'convert');
+  if (csv) await placeMade(tab, v, csv.lines, 'json', rowsToJson(csv.rows));
 }
 
 /**
- * Runs `make` on the JSON to work on: the selection, the code block or lines around the caret in a note, or
- * the whole file. Returns { lines, made }, or null after saying why not. A mistake in it gets the caret.
+ * Runs `make` on the JSON to work on: what's selected, what textHere() gives in a note, or the whole file.
+ * Returns { lines, made }, or null after saying why not. A mistake in it gets the caret.
  */
-function withJson(what, make) {
+function withJson(what, verb, make) {
   const tab = cur(), v = ev(), { state } = v, { main } = state.selection;
   if (!tab || tab.binary) return null;
-  const lines = !main.empty || L.isMarkdown(tab.lang) ? csvLines(state) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
-  if (!main.empty && !/^\s*(`{3,}|~{3,})/.test(state.sliceDoc(main.from, main.to))) Object.assign(lines, { from: main.from, to: main.to, text: state.sliceDoc(main.from, main.to), start: main.from });
-  if (lines.text.length > TOOL_MAX) { flash('This is too large to be ' + what); return null; }
-  if (!isJson(tab.lang) && !/^\s*(?:[[{]|\/[/*])/.test(lines.text)) { flash('Select the JSON text first'); return null; }
-  try { return { lines, made: make(lines.text) }; }
+  const lines = !main.empty || L.isMarkdown(tab.lang) ? textHere(state, true) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
+  if (lines.text.length > TOOL_MAX) { P.showInfo('This is too large to be ' + what + '.'); return null; }
+  if (!isJson(tab.lang) && !/^\s*(?:[[{]|\/[/*])/.test(lines.text)) { selectFirst(`JSON you want to ${verb}`); return null; }
+  try { return { lines, made: make(lines.text, main.head - lines.start) }; }
   catch (e) {
-    if (e.tooLarge) { flash(e.message); return null; }
+    if (e.tooLarge) { P.showInfo(e.message + '.'); return null; }
     if (e.at === undefined) throw e;
     const at = state.doc.lineAt(Math.min(lines.start + e.at, state.doc.length));
     showMistake(v, { line: at.number, column: lines.start + e.at - at.from + 1, message: e.message });
@@ -1129,53 +1161,81 @@ function withJson(what, make) {
   }
 }
 
-async function cmdJsonToTable() {
-  const json = withJson('converted', jsonToRows);
+async function cmdJsonTo(ext, write) {
+  const tab = cur(), v = ev(), json = withJson('converted', 'convert', jsonToRows);
   if (!json) return;
-  if (!json.made.length) flash('This JSON is empty'); else await placeTable(json.lines, json.made);
+  if (!json.made.length) { await P.showInfo('There’s nothing in this JSON to convert.'); return; }
+  await placeMade(tab, v, json.lines, ext, write(json.made));
 }
-async function cmdJsonToCsv() {
-  const json = withJson('converted', jsonToRows);
-  if (!json) return;
-  if (!json.made.length) flash('This JSON is empty'); else await openMade(cur(), '.csv', rowsToCsv(json.made));
-}
+const cmdJsonToTable = () => cmdJsonTo('md', (rows) => rowsToTable(rows) + '\n');
+const cmdJsonToCsv = () => cmdJsonTo('csv', rowsToCsv);
 
-/** Changes JSON where it is, and selects it again if it was selected. */
-function changeJson(what, make, done, already) {
-  if (cur()?.readOnly) { flash('This file is read-only'); return; }
-  const json = withJson(what, make);
-  if (!json) return;
-  const v = ev(), { lines: { text, start }, made } = json;
-  if (made.text === text) { flash(already); return; }
+/** Puts changed JSON in place of what it was, and selects it again if it was selected. */
+function putJson(v, { text, start }, made) {
   const { main } = v.state.selection;
-  v.dispatch({ changes: { from: start, to: start + text.length, insert: made.text }, effects: clearMistake(), scrollIntoView: true, userEvent: 'input.json',
-    selection: main.empty ? { anchor: Math.min(main.head, start + made.text.length) } : { anchor: start, head: start + made.text.length } });
+  v.dispatch({ changes: { from: start, to: start + text.length, insert: made }, effects: clearMistake(), scrollIntoView: true, userEvent: 'input.json',
+    selection: main.empty ? { anchor: Math.min(main.head, start + made.length) } : { anchor: start, head: start + made.length } });
   v.focus();
-  flash(done(made));
 }
-const cmdMinifyJson = () => changeJson('minified', (text) => {
-  const made = minifyJson(text);
-  return { ...made, text: made.text + (/\n\s*$/.test(text) ? '\n' : '') };
-}, ({ comments }) => (comments ? `Minified, without ${comments === 1 ? 'the comment' : `the ${comments} comments`}` : 'Minified'), 'This is minified already');
-const cmdSortKeys = (descending) => changeJson('sorted', (text) => ({ text: sortJsonKeys(text, descending) }), () => 'Sorted the keys', 'The keys are in this order already');
 
-/** Sorts the table or CSV at the caret by the column the caret is in. */
-function cmdSortRows(descending) {
-  const tab = cur(), v = ev();
+function cmdMinifyJson() {
+  if (cur()?.readOnly) { flash('This file is read-only'); return; }
+  const v = ev(), json = withJson('minified', 'minify', minifyJson);
+  if (!json) return;
+  const { lines, made: { text, comments } } = json, made = text + (/\n\s*$/.test(lines.text) ? '\n' : '');
+  if (made === lines.text) { flash('This is minified already'); return; }
+  putJson(v, lines, made);
+  flash(comments ? `Minified, without ${comments === 1 ? 'the comment' : `the ${comments} comments`}` : 'Minified');
+}
+
+/** Opens the sort window. `sort` gives whether anything changed; it isn't run if the text changed meanwhile. */
+function askSort(title, targets, first, sort) {
+  const tab = cur(), v = ev(), { doc } = v.state;
+  openSortWindow(title, targets, first, (target, how) => {
+    if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { P.showInfo('The file changed meanwhile, so it wasn’t sorted.'); return; }
+    flash(sort(v, target, how) ? 'Sorted' : 'This is in that order already');
+    v.focus();
+  });
+}
+
+/** Sorts the rows of the table or CSV that's selected or at the caret. */
+function cmdSortRows() {
+  const tab = cur(), v = ev(), { state } = v;
   if (!tab || tab.binary) return;
   if (tab.readOnly) { flash('This file is read-only'); return; }
-  let sorted = L.isMarkdown(tab.lang) || tab.lang === 'txt' ? sortTable(v.state, descending) : null;
-  if (!sorted) {
-    const csv = csvHere('sorted');
+  const at = mayHoldCsv(tab) && !/\.(csv|tsv)$/i.test(tab.name) ? tablePlace(state) : -1;
+  let found = at < 0 ? null : rowsOfTable(state, at);
+  if (!found) {
+    const csv = csvHere('sorted', 'sort');
     if (!csv) return;
-    if (csv.rows[0].length < 2 && !/\.(csv|tsv)$/i.test(tab.name)) { flash('Put the caret in a table or CSV first'); return; }
-    sorted = sortCsv(v.state, csv.lines, descending);
+    if (csv.rows[0].length < 2 && !/\.(csv|tsv)$/i.test(tab.name)) { selectFirst('table or CSV you want to sort'); return; }
+    found = rowsOfCsv(state, csv.rows, csv.lines.start);
   }
-  const name = sorted.name.trim() ? `“${sorted.name.trim().slice(0, 60)}”` : 'this column';
-  if (!sorted.edit) { flash(`The rows are in order of ${name} already`); return; }
-  v.dispatch(sorted.edit);
-  v.focus();
-  flash(`Sorted by ${name}`);
+  if (found.rows.length < 2) { P.showInfo('There are no rows to sort here.'); return; }
+  askSort('Sort Rows', [found], 0, (view, { places }, { order, header }) => {
+    const edit = order.length && reorder(view.state, header ? places.slice(1) : places, order);
+    if (edit) view.dispatch(edit);
+    return !!edit;
+  });
+}
+
+/** Sorts JSON: a list in it by what its objects have, or the names in its objects. */
+function cmdSortJson() {
+  if (cur()?.readOnly) { flash('This file is read-only'); return; }
+  const json = withJson('sorted', 'sort', jsonLists);
+  if (!json) return;
+  const { lines, made: { lists, here, objects } } = json, targets = [];
+  const rowsOf = (l) => { try { const rows = l.rows(); return rows.length ? rows : [['Nothing to sort by']]; } catch (e) { if (!e.tooLarge) throw e; return [['Too many columns to sort by']]; } };
+  for (const l of lists) targets.push({ label: `${l.path === '$' ? 'The whole list' : `The list ${l.path.slice(l.path[1] === '.' ? 2 : 1)}`} (${l.count} items)`, get rows() { return rowsOf(l); }, get col() { return l.col(); }, header: true, sorted: l.sorted });
+  if (objects) targets.push({ label: 'The names in objects', keys: true });
+  if (!targets.length) { P.showInfo('There’s nothing to sort in this JSON.'); return; }
+  const whole = lists.findIndex((l) => l.path === '$');
+  askSort('Sort JSON', targets, here >= 0 ? here : whole >= 0 ? whole : targets.length - 1, (view, target, how) => {
+    const made = target.keys ? sortJsonKeys(lines.text, how) : target.sorted(how.order);
+    if (made === lines.text) return false;
+    putJson(view, lines, made);
+    return true;
+  });
 }
 
 async function copyJsonPath(state, pos) {
@@ -1244,17 +1304,21 @@ async function cmdYamlFix() {
   flash(changes.length ? 'Spacing fixed' + (rest && `; ${rest}`) : rest ? `Nothing to fix by itself; ${rest}` : 'The spacing is fine');
 }
 
-/** YAML to JSON, in a new tab. */
+/** YAML to JSON: a file, the selected lines, or the code block the caret is in. */
 async function cmdYamlToJson() {
-  const tab = cur(), { state } = ev();
+  const tab = cur(), v = ev(), { state } = v;
   if (!tab || tab.binary) return;
-  const v = ev(), { main } = state.selection, some = !main.empty || L.isMarkdown(tab.lang);
-  const { text, start: from } = some ? csvLines(state) : { text: state.doc.toString(), start: 0 }; // whole lines, or the code block in a note
+  const note = L.isMarkdown(tab.lang), { main } = state.selection;
+  const place = note || !main.empty ? textHere(state) : { from: 0, to: state.doc.length, text: state.doc.toString(), start: 0 };
+  const { text, start: from } = place;
+  // Nearly any text can be read as YAML, so the lines around the caret aren't taken for it.
+  if (note && main.empty && !place.code) { await selectFirst('YAML you want to convert'); return; }
   if (text.length > YAML_MAX) { flash('This is too large to convert'); return; }
-  const { json, mistakes, template, documents } = await yamlJob('toJson', text);
+  const { json, mistakes, template, documents, plain } = await yamlJob('toJson', text);
   if (template) { flash(TEMPLATE); return; }
+  if (tabOfView(v) !== tab || !v.state.doc.eq(state.doc)) { flash('The file changed meanwhile, so it wasn’t converted'); return; }
+  if (note && plain) { await selectFirst('YAML you want to convert'); return; }
   if (mistakes) {
-    if (tabOfView(v) !== tab || !v.state.doc.eq(state.doc)) return;
     const move = (m) => ({ ...m, from: m.from + from, to: m.to + from, fixes: m.fixes.map((f) => ({ ...f, changes: f.changes.map((c) => ({ ...c, from: c.from + from, to: c.to + from })) })) });
     setMistakes(v, mistakes.map(move));
     const [m] = mistakesIn(v.state);
@@ -1263,14 +1327,17 @@ async function cmdYamlToJson() {
     return;
   }
   if (!documents) { flash('There’s no YAML here to convert'); return; }
-  await openMade(tab, '.json', json);
+  await placeMade(tab, v, place, 'json', json);
   if (documents > 1) flash(`Converted ${documents} documents into one list`);
 }
 
-/** JSON to YAML, in a new tab. */
 async function cmdJsonToYaml() {
-  const tab = cur(), json = withJson('converted', (text) => { parseJson(text); return text; });
-  if (json) await openMade(tab, '.yaml', await yamlJob('toYaml', json.made));
+  const tab = cur(), v = ev(), { doc } = v.state;
+  const json = withJson('converted', 'convert', (text) => { parseJson(text); return text; });
+  if (!json) return;
+  const yaml = await yamlJob('toYaml', json.made);
+  if (tabOfView(v) !== tab || !v.state.doc.eq(doc)) { flash('The file changed meanwhile, so it wasn’t converted'); return; }
+  await placeMade(tab, v, json.lines, 'yaml', yaml);
 }
 
 // ---------------------------------------------------------------- commands
@@ -1341,24 +1408,21 @@ const commands = {
   'view.typewriter': () => setSetting('typewriterMode', !settings.typewriterMode),
   ...Object.fromEntries(['insert', 'format', 'rowAbove', 'rowBelow', 'colLeft', 'colRight', 'deleteRow', 'deleteCol'].map((k) => ['table.' + k, () => { tableCommands[k](ev()); ev().focus(); }])),
   ...Object.fromEntries([['alignLeft', 'l'], ['alignCentre', 'c'], ['alignRight', 'r']].map(([k, to]) => ['table.' + k, () => { tableCommands.align(ev(), to); ev().focus(); }])),
-  'table.toCsv': () => cmdTableTo('.csv', rowsToCsv),
-  'table.toJson': () => cmdTableTo('.json', rowsToJson),
+  'table.toCsv': () => cmdTableTo('csv', rowsToCsv),
+  'table.toJson': () => cmdTableTo('json', rowsToJson),
   'csv.toTable': cmdCsvToTable,
   'csv.toJson': cmdCsvToJson,
   'json.toTable': cmdJsonToTable,
   'json.toCsv': cmdJsonToCsv,
   'json.minify': cmdMinifyJson,
   'json.copyPath': cmdCopyJsonPath,
-  'sort.rowsAsc': () => cmdSortRows(false),
-  'sort.rowsDesc': () => cmdSortRows(true),
-  'sort.keysAsc': () => cmdSortKeys(false),
-  'sort.keysDesc': () => cmdSortKeys(true),
-
   'yaml.toJson': cmdYamlToJson,
   'json.toYaml': cmdJsonToYaml,
   'yaml.check': cmdYamlCheck,
   'yaml.fix': cmdYamlFix,
   'yaml.next': nextMistake,
+  'sort.rows': cmdSortRows,
+  'sort.json': cmdSortJson,
   'note.today': () => NU.openDaily(),
   'note.prevDay': () => NU.openDailyBeside(-1),
   'note.nextDay': () => NU.openDailyBeside(1),
@@ -1379,6 +1443,7 @@ const commands = {
   'view.zoomReset': () => zoom(0),
   'view.wrap': () => setSetting('wrap', !settings.wrap),
   'view.whitespace': () => setSetting('whitespace', !settings.whitespace),
+  'view.hideComments': toggleHiddenLines,
   'view.source': () => setMode('source'),
   'view.rendered': () => setMode('rendered'),
   'view.toggleMode': () => setMode(modeNow() === 'rendered' ? 'source' : 'rendered'),
@@ -1407,6 +1472,9 @@ const commands = {
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.open': async () => (await import('./help.js')).openHelp(),
   'file.encoding': showEncodingMenu,
+  'format.eol': showEolMenu,
+  'format.eolCrlf': () => setEol(cur(), 'CRLF'),
+  'format.eolLf': () => setEol(cur(), 'LF'),
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
   'help.about': () => P.showInfo('ForgePad ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
@@ -1489,7 +1557,8 @@ const menus = {
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', isSplit()], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
-    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
+    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace],
+    ['Hide comments and empty lines', 'view.hideComments', '', !!cur() && isHiding(ev().state), !canHideLines(cur())], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
@@ -1510,21 +1579,22 @@ const menus = {
           ...tableCsvItems(),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
+      ['Line endings', { sub: eolItems }],
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
   Tools: () => {
     const t = cur(), text = t && !t.binary && !L.isCanvas(t.lang), fixed = !text || t.readOnly;
-    const table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t), yaml = text && L.isYaml(t.lang);
+    // In a note all of Convert can be chosen: without something to convert, it says what to select.
+    const note = text && L.isMarkdown(t.lang), table = text && inTable(ev().state), csv = text && !table, json = text && mayHoldJson(t), yaml = text && L.isYaml(t.lang);
     return [
       ['Convert', { sub: () => [
-        ['Table to CSV', 'table.toCsv', '', null, !table], ['Table to JSON', 'table.toJson', '', null, !table], '-',
-        ['CSV to table', 'csv.toTable', '', null, !csv], ['CSV to JSON', 'csv.toJson', '', null, !csv], '-',
+        ['Table to CSV', 'table.toCsv', '', null, !table && !note], ['Table to JSON', 'table.toJson', '', null, !table && !note], '-',
+        ['CSV to table', 'csv.toTable', '', null, !csv && !note], ['CSV to JSON', 'csv.toJson', '', null, !csv && !note], '-',
         ['JSON to table', 'json.toTable', '', null, !json], ['JSON to CSV', 'json.toCsv', '', null, !json], '-',
-        ['JSON to YAML', 'json.toYaml', '', null, !json], ['YAML to JSON', 'yaml.toJson', '', null, !text || !(yaml || L.isMarkdown(t.lang) || !ev().state.selection.main.empty)]] }],
+        ['JSON to YAML', 'json.toYaml', '', null, !json], ['YAML to JSON', 'yaml.toJson', '', null, !text || !(yaml || note || !ev().state.selection.main.empty)]] }],
       ['Sort', { sub: () => [
-        ['Rows by this column, A to Z', 'sort.rowsAsc', '', null, fixed || !(table || mayHoldCsv(t))],
-        ['Rows by this column, Z to A', 'sort.rowsDesc', '', null, fixed || !(table || mayHoldCsv(t))], '-',
-        ['JSON keys, A to Z', 'sort.keysAsc', '', null, fixed || !json], ['JSON keys, Z to A', 'sort.keysDesc', '', null, fixed || !json]] }], '-',
+        ['Table or CSV rows…', 'sort.rows', '', null, fixed || !(table || mayHoldCsv(t))],
+        ['JSON…', 'sort.json', '', null, fixed || !json]] }], '-',
       ['Minify JSON', 'json.minify', '', null, fixed || !json],
       ['Copy JSON path', 'json.copyPath', '', null, !text || !isJson(t.lang)], '-',
       ['Check YAML', 'yaml.check', '', null, !yaml],
@@ -1736,6 +1806,25 @@ function showEncodingMenu() {
 function setEncoding(tab, encoding) {
   if (tab.encoding === encoding) return;
   tab.encoding = encoding;
+  refreshDirty(tab);
+  refreshChrome();
+  scheduleSession();
+}
+
+const canSetEol = (t) => !!t && !t.binary && !t.readOnly;
+/** The line endings to save the file with: in the Format menu, and over the status bar. */
+function eolItems() {
+  const t = cur();
+  return [['Windows (CRLF)', 'format.eolCrlf', '', t?.eol === 'CRLF', !canSetEol(t)], ['Linux and macOS (LF)', 'format.eolLf', '', t?.eol === 'LF', !canSetEol(t)]];
+}
+function showEolMenu() {
+  if (!canSetEol(cur())) { flash('The line endings can’t be changed here'); return; }
+  showPopup([['Line endings of this file', () => {}, '', null, true], ...eolItems()], $('st-eol'), { above: true });
+}
+function setEol(tab, eol) {
+  if (!canSetEol(tab)) { flash('The line endings can’t be changed here'); return; }
+  if (tab.eol === eol) return;
+  tab.eol = eol;
   refreshDirty(tab);
   refreshChrome();
   scheduleSession();
@@ -2112,6 +2201,7 @@ const toolbarEl = $('toolbar');
 /** Commands that are on or off, shown on their buttons. */
 const TOGGLES = {
   'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': minimapShown,
+  'view.hideComments': () => !!view && isHiding(ev().state),
   'view.split': isSplit, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
   'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
   'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
@@ -2142,6 +2232,8 @@ function toolbarCommands() {
   also('view.theme', 'Light or dark theme', 'View');
   also('file.backup', 'Sync with Remote Vault now', 'Vault');
   also('vault.choose', 'Change Vault Folder', 'Vault');
+  also('format.eolCrlf', 'Windows line endings (CRLF)', 'Format');
+  also('format.eolLf', 'Linux and macOS line endings (LF)', 'Format');
   // These menu labels change with what they'd do.
   also('macro.record', 'Record a macro', 'Macro');
   also('settings.remoteVault', 'Remote Sync settings', 'Settings');
@@ -3089,16 +3181,16 @@ async function restoreRecord(r) {
       if (o.kind === 'binary') { const tab = await makeTab({ ...r, text: binaryText(o), binary: true }); if (r.side) tab.side = 1; return tab; }
     } catch { return null; }
   }
-  let text = null, disk = null, diskOk = false, savedEncoding;
+  let text = null, disk = null, diskOk = false, savedEncoding, savedEol;
   if (r.path) {
-    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; diskOk = true; } catch { /* moved or deleted */ }
+    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; savedEol = eolOf(f.text); diskOk = true; } catch { /* moved or deleted */ }
   }
   if (r.temp) {
     try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
   }
   if (text == null) text = disk;
   if (text == null) return null;
-  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding });
+  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding, savedEol, eol: (r.temp && r.eol !== 'Mixed' && r.eol) || savedEol });
   if (r.side) tab.side = 1;
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
@@ -3110,7 +3202,7 @@ async function restoreRecord(r) {
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
-    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = tab.encoding !== tab.savedEncoding;
+    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = formatChanged(tab);
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
   }
   return tab;
@@ -3370,6 +3462,7 @@ const diffNames = (tab) => (tab.banner?.kind === 'compare2' ? [tab.banner.a.name
 function setDiff(tab, original) {
   const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), ...(settings.diffSideBySide ? sideBySide(...diffNames(tab)) : [diffGutters]), ignoreEnd];
   tab.diffOn = original != null;
+  if (tab.diffOn) applyTo(tab, { effects: showLines() });
   if (!tab.diffOn) applyTo(tab, { effects: diffConf.reconfigure([]) });
   else {
     const p = panes[tab.side], effects = [diffConf.reconfigure(ext)];
@@ -3480,6 +3573,7 @@ async function revertToSaved(t) {
   t.banner = null;
   t.saved = textOf(disk);
   t.encoding = t.savedEncoding;
+  t.eol = t.savedEol;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -3747,7 +3841,7 @@ function convertItems(v, pos) {
   if (inTable(at)) return [item('Convert table to CSV', 'table.toCsv'), item('Convert table to JSON', 'table.toJson')];
   const file = /\.(csv|tsv)$/i.test(tab.name);
   if (!file && !L.isMarkdown(tab.lang) && !(tab.lang === 'txt' && inside)) return [];
-  return (file && state.doc.length) || looksLikeCsv(csvLines(at).text) ? [item('Convert CSV to table', 'csv.toTable'), item('Convert CSV to JSON', 'csv.toJson')] : [];
+  return (file && state.doc.length) || looksLikeCsv(textHere(at).text) ? [item('Convert CSV to table', 'csv.toTable'), item('Convert CSV to JSON', 'csv.toJson')] : [];
 }
 
 // A right-click on a table, CSV or JSON: a menu of ForgePad's own, with what the webview's has. (Items added to
@@ -3810,7 +3904,12 @@ function replaceDoc(tab, text) {
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
   const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
   const p = panes[tab.side], spec = { changes, annotations: allowEdit.of(true) };
-  if (p.cur === tab) { p.view.dispatch(spec); return; }
+  if (p.cur === tab) {
+    const hiding = isHiding(p.view.state);
+    p.view.dispatch(spec);
+    if (hiding) hideLines(p.view, true, tab.name); // the new text's comments too
+    return;
+  }
   const tr = tab.state.update(spec);
   tab.state = tr.state;
   mirror(tab, p, tr.changes);
@@ -4136,6 +4235,12 @@ async function checkDisk() {
         if (f.encoding !== t.savedEncoding) {
           if (t.encoding === t.savedEncoding) t.encoding = f.encoding;
           t.savedEncoding = f.encoding;
+          if (t === cur()) refreshChrome();
+        }
+        const eol = eolOf(f.text);
+        if (eol !== t.savedEol) {
+          if (t.eol === t.savedEol) t.eol = eol;
+          t.savedEol = eol;
           if (t === cur()) refreshChrome();
         }
       } catch { continue; }

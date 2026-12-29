@@ -82,7 +82,11 @@ await test({ files, settings: { defaultMode: 'source' } }, async (t) => {
   // Converting.
   await open('two.yaml'); await run('yaml.toJson'); await until(async () => (await tab()) === 'two.json', 'JSON tab'); same('two documents become a list', await text(), '[\n  {\n    "a": 1\n  },\n  {\n    "a": 2\n  }\n]\n');
   await open('d.json'); await run('json.toYaml'); await until(async () => (await tab()) === 'd.yaml', 'YAML tab'); same('JSON to YAML', await text(), '# name\nb: "no"\n"n": 12345678901234567890\nv: 1.0\nl:\n  - 1\n  - x: null\n');
-  await open('note.md'); await ev(`window.forgePad.view.dispatch({selection:{anchor:20}})`); await run('yaml.toJson'); await until(async () => (await tab()) === 'note.json', 'JSON of a code block'); same('a code block in a note', await text(), '{\n  "a": 1,\n  "b": 2\n}\n');
+  await open('note.md'); await ev(`window.forgePad.view.dispatch({selection:{anchor:20}})`); await run('yaml.toJson'); await until(async () => /json/.test(await text()), 'JSON in the note');
+  same('in a note, the code block becomes one of JSON', [await tab(), await text()], ['note.md', 'Some text\n\n```json\n{\n  "a": 1,\n  "b": 2\n}\n```\n']);
+  await run('json.toYaml'); await until(async () => /yaml/.test(await text()), 'YAML in the note'); same('and back', await text(), 'Some text\n\n```yaml\na: 1\nb: 2\n```\n');
+  await ev(`window.forgePad.view.dispatch({selection:{anchor:3}})`); await run('yaml.toJson'); await until(() => ev(`return /Highlight the YAML/.test(document.querySelector('.modal-wrap')?.textContent)`), 'what to highlight'); await keys(['esc']); await wait(100);
+  same('ordinary text is left alone', await text(), 'Some text\n\n```yaml\na: 1\nb: 2\n```\n');
   await open('bad.json'); await run('json.toYaml'); await said(/^Not converted: there’s a mistake on line 3/); same('bad JSON stays', await tab(), 'bad.json');
   await open('bad.yml'); await run('yaml.toJson'); await said(/^Not converted: there’s a mistake on line 3/); same('bad YAML stays', await tab(), 'bad.yml');
   await open('x.txt'); await ev(`window.forgePad.view.dispatch({selection:{anchor:5,head:9}})`); await run('yaml.toJson'); await until(async () => (await tab()) === 'x.json', 'JSON of a selection');

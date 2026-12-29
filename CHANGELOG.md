@@ -6,24 +6,39 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 
 ### Added
 
+- **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
+  script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
+  delete the lines around it. Copying leaves the hidden lines out.
 - **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
   still in Format › Table.
 - **Mistakes in YAML files are marked while you edit**, with what's wrong in plain words and, where there's a way to
   put it right, a button that does it: lines that aren't lined up, tabs, a missing space after `:` or `-`, text that
   needs quotes, and names used twice. The status bar counts them; click it to go to the next one. Tools › Check YAML
   checks the file, and **Tools › Fix YAML spacing** corrects the spacing in all of it.
-- **Tools › Convert turns YAML into JSON and JSON into YAML**, in a new tab: the whole file, or the selected part.
+- **Tools › Convert turns YAML into JSON and JSON into YAML**: a file in a new tab, and the
+  highlighted text or code block of a note where it is.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
   them become columns such as `address.city`. Tables and CSV also convert to JSON, from the right-click menu too.
-- **Sort** (Tools › Sort): the rows of a Markdown table or CSV by the column the caret is in, and the keys of JSON.
-  Numbers and prices sort by size, and comments in a settings file move with their key.
+- **Sort** (Tools › Sort): a window as in spreadsheets, with levels, for the rows of a Markdown table or CSV and for
+  the lists in JSON. It can also put the names in JSON objects in order. Numbers and prices sort by size, and
+  comments in a settings file move with what they're about.
 - **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
 - **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
   `$.servers[0].name`.
+- **Convert line endings.** Format › Line endings, or a click on CRLF or LF in the status bar, switches a file
+  between Windows (CRLF) and Linux and macOS (LF). A script edited on Windows often won't run on Linux until
+  it has LF. The file changes when you save it. A file that has both kinds shows **Mixed**.
 
 ### Changed
 
-- Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
+- Converting in a Markdown note now happens in the note: a table becomes a code block with the CSV or JSON, where it
+  used to open in a new tab. Undo brings the table back.
+- Converting CSV with the caret in a code block converts the whole block, also when it has empty lines.
+- When there's nothing to convert at the caret, a message says what to highlight. It was easy to miss in the status bar.
+
+### Fixed
+
+- If only a file's line endings were changed by another program, ForgePad put the old ones back at the next save.
 
 ## 1.6.4 (2026-12-28)
 

@@ -543,6 +543,17 @@ button.link { background: none; border: 0; padding: 0; color: var(--ac); cursor:
 .app.no-side .side-tabs > :not(.side-toggle), .app.no-side .side > :not(.side-tabs) { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .side { transition: none; } }
 
+/* Tools › Sort */
+.modal.so-modal { width: 620px; }
+.so-tools { align-items: center; }
+.so-gap { flex: 1; }
+.so-list { height: 190px; overflow: auto; margin: 8px 0 10px; background: var(--bg); border: 1px solid var(--bd); border-radius: 6px; }
+.so-level { display: grid; grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 10px; padding: 5px 10px; }
+.so-level.on { background: var(--sel); }
+.so-head { position: sticky; top: 0; z-index: 1; padding-block: 7px; background: var(--pn); border-bottom: 1px solid var(--bd); color: var(--mu); font-size: 12px; font-weight: 600; }
+.so-level select { min-width: 0; padding: 5px 7px; background: var(--pn); color: var(--tx); border: 1px solid var(--bd); border-radius: 5px; font: inherit; }
+.so-modal [hidden] { display: none; }
+
 /* Settings › Configure Toolbar */
 .modal.tbc-modal { width: min(720px, 94vw); }
 .tbc { display: flex; gap: 12px; height: min(420px, 52vh); }

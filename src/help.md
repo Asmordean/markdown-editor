@@ -127,8 +127,9 @@ A file with a mistake in it isn't changed. The caret goes to the mistake, which 
 
 Tools › Convert, or a right-click on a table or CSV:
 
-- **To CSV or JSON** opens the result in a new tab. What you converted stays as it is.
-- **To a table** replaces the selected text in a note, or the code block or lines around the caret. From a `.csv` or `.json` file, the table opens in a new tab.
+In a note, the result takes the place of what you converted: a table, or a code block with the CSV or JSON. From other files it opens in a new tab.
+
+Highlight what to convert, or put the caret in the table or code block.
 
 The first row of a table or CSV holds the names. Commas, semicolons and tabs all work in CSV.
 
@@ -138,10 +139,12 @@ From JSON, each object in a list becomes a row, and an object inside it becomes 
 
 <!-- also: tools, order, alphabetical, ascending, descending, column, rows, keys, json, csv, table -->
 
-Tools › Sort:
+Tools › Sort opens a window with levels, as in a spreadsheet. The first level decides. **New** adds one for the rows that are still the same.
 
-- **Rows by this column** sorts the Markdown table or CSV the caret is in, by the caret's column. The first row stays on top, numbers and prices sort by size, and empty cells go last.
-- **JSON keys** sorts the names in every object. Lists keep their order. A comment moves with its key, unless an empty line separates them.
+- **Table or CSV rows** starts with the column the caret is in. Turn off **First row has the column names** if your CSV has none.
+- **JSON** sorts a list, by what its objects have, or the names in the objects. It starts with the list the caret is in. A comment moves with its item, unless an empty line separates them.
+
+**Values** sorts numbers and prices by size and the rest alphabetically. Empty cells always go last.
 
 To sort plain lines, use Edit › Line operations.
 
@@ -164,7 +167,7 @@ It finds lines that aren't lined up, tabs, a missing space after `:` or `-`, tex
 
 - **Tools › Check YAML** checks the file and goes to the first mistake.
 - **Tools › Fix YAML spacing** corrects the spacing in the whole file. Where a line could belong in two places, it leaves the choice to you. One Undo takes it all back.
-- **Tools › Convert** turns YAML into JSON and JSON into YAML, in a new tab. It converts the selection, the code block around the caret in a note, or else the whole file. JSON can't hold comments, so they are left out there. A YAML file with several documents becomes one JSON list.
+- **Tools › Convert** turns YAML into JSON and JSON into YAML. From a file, the result opens in a new tab. In a note, it takes the place of the highlighted text or the code block at the caret. JSON can't hold comments, so they are left out there. A YAML file with several documents becomes one JSON list.
 
 > `yes`, `no`, `on` and `off` are read as text, as YAML 1.2 says, but some programs take them for true and false. JSON to YAML puts quotes around them, so that they stay text everywhere.
 
@@ -203,6 +206,19 @@ Turn on **extended** in the search panel (`Ctrl+F`, `Ctrl+H`), or the `\n` butto
 Both line break codes find every line break, whatever the file uses, and the file keeps its own kind.
 
 Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without **extended**, and can match across lines. Their replacements can have `\n` and `\t`.
+
+## Hide comments
+
+<!-- also: active settings, config, conf, ini, collapse, comment lines, blank lines, empty lines, strip comments -->
+
+View › **Hide comments and empty lines** shows only the active settings of a config file, or only the code of a script. A bar at the top says how many lines are hidden, and **Show all** brings them back. The line numbers stay those of the file.
+
+- Only lines that are nothing but a comment are hidden. A comment after a setting stays.
+- The file isn't changed. You can edit the lines you see, and typing, pasting or deleting leaves the hidden ones as they are, even inside a selection.
+- Copying leaves the hidden lines out. To get a copy with only the settings, select all, copy, and paste in a new tab.
+- A search or Go to Line that lands on a hidden line shows it. Tools that rewrite lines, such as Sort or Replace All, change hidden lines too, and show the ones they change.
+
+It works in every language ForgePad knows. In other files, such as `.conf`, lines starting with `#`, `;` or `//` count as comments. Markdown notes don't have it.
 
 ## Compare files
 
@@ -526,11 +542,19 @@ Help › About ForgePad shows the folder these files are in.
 
 ## New files and languages
 
-<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting, crlf, line endings -->
+<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting -->
 
 New files are Markdown unless you choose another type in Preferences › General. The file extension sets the highlighting. The Language menu, or the language's name in the status bar, overrides it for a tab.
 
 A file keeps its encoding when it's saved. To change it, click the encoding in the status bar: UTF-8, UTF-8 with a BOM, UTF-16 or Windows-1252. If you type a character that the encoding doesn't have, ForgePad offers to save the file as UTF-8.
+
+## Line endings
+
+<!-- also: crlf, lf, eol, windows, linux, unix, dos2unix, convert, newline, carriage return, bad interpreter, shell script, mixed -->
+
+Windows ends lines with CRLF, Linux and macOS with LF. A script with CRLF often won't run on Linux.
+
+A file keeps its line endings when it's saved. To change them, use Format › Line endings, or click CRLF or LF in the status bar, then save the file. **Mixed** means the file has both kinds: choose one, or saving makes them all CRLF.
 
 # Reference
 

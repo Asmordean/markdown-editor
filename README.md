@@ -165,9 +165,12 @@ editors I use into a single application without going too far overboard.
   reloads it, or, when you have unsaved edits, offers Show changes / Keep mine / Reload.
 - **Search for line breaks and tabs**: with *extended* on, find and replace know `\n` or `\r\n` (a line break, whatever
   the file uses), `\t`, `\\`, `\x41` and `\u0041`, as in Notepad++. Regular expressions have them too, and `\R`.
+- **Hide comments and empty lines** (View menu): a long config file shrinks to its active settings, code to
+  just the code. Only the view changes, and you can keep editing.
 - Notepad++-style toolbar, find/replace (`Ctrl+F`/`Ctrl+H`), go to line (`Ctrl+G`),
   zoom (Ctrl+mouse wheel, `Ctrl+=` / `Ctrl+-`; `Ctrl+0` or a double-click on the percentage for 100%),
-  word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save, drag-and-drop
+  word wrap (`Alt+Z`), show whitespace, CRLF/LF and the encoding (UTF-8, UTF-16, Windows-1252) preserved on save and
+  changeable (Format › Line endings, or the status bar), drag-and-drop
   files onto the window, drag tabs to reorder, middle-click to close.
 
 ## Notes: links, tags, templates and daily notes
@@ -235,11 +238,12 @@ editors I use into a single application without going too far overboard.
   deletes and aligns rows and columns.
 - **YAML**: mistakes are underlined while you edit, with the reason and, where it can, a button that puts them right.
   *Tools › Check YAML* and *Fix YAML spacing* do the whole file, and *Tools › Convert* turns YAML into JSON and back.
-- **Convert tables, CSV and JSON** (Tools › Convert, or right-click a table or CSV): to CSV or JSON in a new tab,
-  or to a Markdown table, which replaces the selected text or the code block or lines around the caret in a note
-  (from a `.csv` or `.json` file, it opens in a new tab). Commas, semicolons and tabs all work, a line break inside
+- **Convert tables, CSV and JSON** (Tools › Convert, or right-click a table or CSV): in a note, the result takes the
+  place of the highlighted text, or of the table or code block at the caret: a table, or a code block with the CSV or
+  JSON. From other files it opens in a new tab. Commas, semicolons and tabs all work, a line break inside
   a cell is `<br>` in the table, and objects inside JSON objects become columns such as `address.city`.
-- **Sort** (Tools › Sort): table or CSV rows by the caret's column, and the keys of JSON, whose comments move along.
+- **Sort** (Tools › Sort): a window with levels, as in spreadsheets, for the rows of a table or CSV and the lists in
+  JSON. The names in JSON objects can be sorted too, and comments move along.
 - **JSON tools** (Tools menu): *Minify JSON*, and *Copy JSON path* (also in the right-click menu of JSON files).
 - **Math**: `$E = mc^2$` inline, and `$$ … $$` (or a ```` ```math ```` block) on its own lines,
   drawn with KaTeX in Rendered mode, print, PDF and HTML export. While you edit a formula, its preview
@@ -441,8 +445,9 @@ The tests start a real debug build and use it like a person would (Linux, see
 | `src/tableedit.js` | Editing tables in place in Rendered mode |
 | `src/lists.js` | Tab, Shift+Tab and Backspace in lists |
 | `src/format.js`, `src/formatbar.js` | Bold, italic, links and so on for selected text; the toolbar and link box in Rendered mode |
+| `src/hidelines.js` | Hiding comments and empty lines |
 | `src/csv.js`, `src/json.js` | Markdown tables, CSV and JSON to each other; minify, sort keys and path of JSON |
-| `src/sortrows.js` | Sorting the rows of a table or CSV by a column |
+| `src/sortrows.js`, `src/sortwindow.js` | Sorting the rows of a table or CSV; the sort window |
 | `src/table.js`, `src/focus.js` | Table editor; focus and typewriter modes |
 | `src/docx.js` | Word export |
 | `src/macro.js` | Macro recording and playback |
