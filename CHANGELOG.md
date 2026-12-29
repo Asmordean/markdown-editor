@@ -14,6 +14,9 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
   can go to a new tab, or Apply Filters deletes the rest. Filters can be saved under a name to use them again.
   Hidden lines can't be edited, replaced or copied by accident, and a bar says how many lines are showing.
 - The search window says how many matches there are and which one you're at.
+- **Hide comments and empty lines** (View menu): shows only the settings of a config file, or only the code of a
+  script, in any file type with comments. The file isn't changed: what's hidden stays in it, also when you edit or
+  delete the lines around it. Copying leaves the hidden lines out.
 - **Tools menu**, between Format and Language. Tools › Convert has the table and CSV conversions, which are also
   still in Format › Table.
 - **JSON to a table or CSV, and back** (Tools › Convert). A list of objects gives a row for each, and objects inside
@@ -23,12 +26,19 @@ Changes to ForgePad, newest first. Work in progress is listed under **Unreleased
 - **Minify JSON** (Tools menu) takes the blank space and comments out of JSON.
 - **Copy JSON path** (Tools menu, or a right-click in a JSON file) copies where a value is, such as
   `$.servers[0].name`.
+- **Convert line endings.** Format › Line endings, or a click on CRLF or LF in the status bar, switches a file
+  between Windows (CRLF) and Linux and macOS (LF). A script edited on Windows often won't run on Linux until
+  it has LF. The file changes when you save it. A file that has both kinds shows **Mixed**.
 
 ### Changed
 
 - **Find and Replace are in a window**, with a tab each, instead of a panel at the bottom. It moves off a match it
   would cover, and keeps what you typed when you go to another file. *Extended* is its `\n` button, as in Find in Files.
 - Converting CSV to a table with the caret in a code block converts the whole block, also when it has empty lines.
+
+### Fixed
+
+- If only a file's line endings were changed by another program, ForgePad put the old ones back at the next save.
 
 ## 1.6.4 (2026-12-28)
 

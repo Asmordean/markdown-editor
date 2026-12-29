@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test, until, wait } from './app.mjs';
 
 const log = ['1 INFO start', '2 ERROR db', '3 DEBUG health', '4 WARN disk', '5 INFO web', '6 ERROR health', '7 ERRORS none', '8 INFO stop'].join('\n') + '\n';
-await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n\ntwo\n' }, settings: { defaultMode: 'source' } }, async (t) => {
+await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'c.conf': 'a = 1\n# WARN\nb = 2\n', 'n.md': '# Title\n\none\n\ntwo\n' }, settings: { defaultMode: 'source' } }, async (t) => {
   const { ev, ok, same, text } = t;
   const q = (s) => ev(`return document.querySelector(arguments[0])?.textContent`, s);
   const click = async (name, i = 0) => { await ev(`document.querySelectorAll('.sw [name='+arguments[0]+']')[arguments[1]].click()`, name, i); await wait(80); };
@@ -98,6 +98,12 @@ await test({ files: { 'a.log': log, 'b.log': 'x\ny\n', 'n.md': '# Title\n\none\n
   same('Apply Filters', await text(), '2 ERROR db\n4 WARN disk\n');
   await caret(0); await t.keys(['ctrl', 'z']); same('in one step to undo', await text(), log);
   same('the file on disk is as it was', readFileSync(t.vault + '/a.log', 'utf8'), log);
+
+  // ---- hiding comments, which takes turns with it
+  await t.open('c.conf'); await t.run('view.hideComments'); await wait(150); same('comments hidden, the filter window gone', [await lines(), await ev(`return !!document.querySelector('.sw')`)], [['a = 1', 'b = 2', ''], false]);
+  await t.run('search.filter'); await wait(150); same('a filter shows them again', [(await lines()).length, await ev(`return !!document.querySelector('.cm-hiddenBar')`)], [4, false]);
+  await click('hide'); await t.run('view.hideComments'); await wait(150); same('and back', [await lines(), await ev(`return !!document.querySelector('.fl-bar')`)], [['a = 1', 'b = 2', ''], false]);
+  await t.run('view.hideComments'); await t.open('a.log'); await t.run('search.filter'); await wait(120);
 
   // ---- Reset
   if (process.env.KEEP_SHOT) { await click('hide'); await ev(`document.querySelector('.sw [name=rule]').focus()`); await wait(500); await t.shot(process.env.KEEP_SHOT); await click('fade'); }

@@ -336,6 +336,12 @@ function close() {
   return true;
 }
 
+/** Takes the filter off an editor, and closes its window, for View › Hide Comments and Empty Lines. */
+export function leaveFilter(view) {
+  if (open && tab === 'filter') close();
+  clearFilter(view);
+}
+
 /** Takes the matches and faded lines off an editor. Hidden lines stay hidden, with the bar over the text. */
 function rest(view) {
   if (searchPanelOpen(view.state)) closeSearchPanel(view);

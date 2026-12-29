@@ -21,6 +21,7 @@ import { initFloats } from './float.js';
 import * as L from './languages.js';
 import { createState, languageConf, wrapConf, whitespaceConf, modeConf, modeExtensions, spellConf, diffConf, minimapConf, minimap, writingConf, readOnlyConf, readOnlyExt, allowEdit, packState } from './editor.js';
 import { writingModes } from './focus.js';
+import { hideLines, isHiding, showLines, shownText } from './hidelines.js';
 import { tableKeys, tableCommands, inTable } from './table.js';
 import { dictionaryFor, replaceWord, setSpelling, spellcheck, suggestions, wordAt } from './spell.js';
 import { autoCloseChanged, setAutoClose } from './brackets.js';
@@ -38,7 +39,7 @@ import { blockColumn, blockText, blockWidth, copyBlock, deleteBlock, pasteBlock,
 import { lineTools, lineMenu, caseMenu } from './lines.js';
 import { initFindInFiles, focusFindInFiles } from './findfiles.js';
 import { initSearch } from './search.js';
-import { initSearchWindow, openSearch, followSearch } from './searchwindow.js';
+import { initSearchWindow, openSearch, followSearch, leaveFilter } from './searchwindow.js';
 import { visibleText } from './filter.js';
 import { openPalette } from './palette.js';
 import { docDir, docPath, loadPicture, picturesChanged, setPictureRule, setStayRendered } from './livepreview.js';
@@ -168,10 +169,13 @@ function binaryText(o) {
   return note + o.hex;
 }
 
-async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
+/** The line endings of a file's text. Mixed: some of each; saving makes them all CRLF, unless another is chosen. */
+const eolOf = (text) => (!text.includes('\r\n') ? 'LF' : /(^|[^\r])\n/.test(text) ? 'Mixed' : 'CRLF');
+
+async function makeTab({ path = null, name, text = '', lang, dirty = false, mode, eol = eolOf(text), savedEol = eol, encoding = 'UTF-8', savedEncoding = encoding, selection, langLocked = false, uid, baseHash, binary = false, readOnly = false, from }) {
   const tab = {
     id: nextId++, uid: uid || S.newUid(), path, name: name || (path ? P.baseName(path) : untitledName()),
-    dirty, eol: eol || (text.includes('\r\n') ? 'CRLF' : 'LF'), encoding, savedEncoding, langLocked,
+    dirty, eol, savedEol, encoding, savedEncoding, langLocked,
     baseHash: baseHash || (path && !dirty ? S.hash(text.replace(/\r\n?/g, '\n')) : null),
     banner: readOnly ? { kind: 'readonly' } : null, binary, readOnly
   };
@@ -361,13 +365,16 @@ function redrawPictures() {
 
 function rememberScroll(p) { const at = p.cur && placeIn(p.cur, p); if (at) at.scrollTop = p.view.scrollDOM.scrollTop; }
 
+/** Will the file be saved in another encoding, or with other line endings, than it has now? */
+const formatChanged = (tab) => tab.encoding !== tab.savedEncoding || tab.eol !== tab.savedEol;
+
 const textOf = (str) => Text.of(str.split('\n'));
 
 /** After an edit: is the tab's text still different from what was saved? */
 function refreshDirty(tab) {
   if (tab.binary || tab.readOnly) return;
   const doc = masterState(tab).doc;
-  const dirty = !tab.saved || tab.encoding !== tab.savedEncoding || !sameText(tab.saved, doc);
+  const dirty = !tab.saved || formatChanged(tab) || !sameText(tab.saved, doc);
   if (dirty === tab.dirty) return;
   tab.dirty = dirty;
   if (!dirty && tab.path) {
@@ -388,6 +395,7 @@ function onEditorUpdate(tab, u) {
   if (p?.cur !== tab) return;
   if (u.selectionSet) cancelAnimationFrame(p.scrollRestore);
   checkTemplateLine(u);
+  if (isHiding(u.startState) !== isHiding(u.state)) refreshToggles();
   if (u.docChanged) {
     if (!u.transactions.some((t) => t.annotation(syncAnn))) mirror(tab, p, u.changes);
     if (p.canvas?.visible) p.canvas.load();
@@ -503,7 +511,7 @@ async function cmdOpen() {
 
 function docText(tab) {
   const text = masterState(tab).doc.toString();
-  return tab.eol === 'CRLF' ? text.replace(/\n/g, '\r\n') : text;
+  return tab.eol !== 'LF' ? text.replace(/\n/g, '\r\n') : text;
 }
 
 /** "plan.md" is "plan (copy).md". */
@@ -556,7 +564,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
     if (!path) return false;
     if (await P.fileOwner(path)) { await P.showError(`${P.baseName(path)} is open in another ForgePad window, so it can’t be replaced from here.\n\nSave with another name, or close it there first.`); return false; }
   }
-  const text = docText(tab), doc = masterState(tab).doc;
+  const text = docText(tab), doc = masterState(tab).doc, was = tab.eol, eol = was === 'LF' ? 'LF' : 'CRLF';
   const problem = NU.templateStatus(path, text)?.error;
   if (problem) { renderBanner(); await P.showError(`The template ${P.baseName(path)} wasn’t saved.\n\n${problem}`); return false; }
   // An encrypted file stays encrypted where it is, even outside a secure folder.
@@ -581,6 +589,8 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   if (asAdmin === null) return false;
   if (encoding !== tab.encoding) { tab.encoding = encoding; flash(`${P.baseName(path)} is now ${encoding}`); }
   tab.savedEncoding = encoding;
+  if (tab.eol === was) tab.eol = eol; // else: changed while it was being written
+  tab.savedEol = eol;
   // Its next saves go straight to the password.
   tab.admin = asAdmin ? (path === cameFrom && tab.admin) || 'write' : null;
   tab.secure = keepEncrypted || await P.isSecure(path).catch(() => false);
@@ -589,7 +599,7 @@ async function save(tab = cur(), { as = false, toVault = false } = {}) {
   tab.path = path;
   tab.name = P.baseName(path);
   tab.saved = doc;
-  tab.dirty = tab.encoding !== tab.savedEncoding || !sameText(doc, masterState(tab).doc); // typed while it was being written
+  tab.dirty = formatChanged(tab) || !sameText(doc, masterState(tab).doc); // typed while it was being written
   tab.baseHash = S.hash(text.replace(/\r\n/g, '\n'));
   P.statFiles([path]).then(([st]) => { tab.stat = st; }).catch(() => {});
   if (tab.banner) { tab.banner = null; setDiff(tab, null); renderBanner(); }
@@ -732,6 +742,7 @@ async function setLanguage(tab, id, lock = true) {
   if (lock) tab.langLocked = true;
   const ext = await safeLoad(id);
   const spec = { effects: [languageConf.reconfigure([ext, docDir.of(tab.path ? P.dirName(tab.path) : ''), docPath.of(tab.path || '')]), spellConf.reconfigure(spellcheck(settings.spell, id))] };
+  if (!canHideLines(tab)) spec.effects.push(showLines());
   if (!L.isMarkdown(id)) {
     const was = [tab, tab.twin].filter((at) => at?.mode === 'rendered');
     if (!L.isCanvas(id)) for (const at of was) at.mode = 'source';
@@ -746,6 +757,20 @@ async function setLanguage(tab, id, lock = true) {
 function reconfigureDocDir(tab) {
   if (tab !== cur()) return;
   setLanguage(tab, tab.lang, tab.langLocked);
+}
+
+/** Comments can be hidden in any text file but a Markdown note, where empty lines matter, and not while comparing. */
+const canHideLines = (tab) => !!tab && !tab.binary && !tab.diffOn && !L.hasRendered(tab.lang);
+/** View › Hide Comments and Empty Lines, for the pane it's used in. */
+function toggleHiddenLines() {
+  const tab = cur(), v = ev();
+  if (!canHideLines(tab)) { flash(tab?.diffOn ? 'Close the comparison to hide comments' : 'Comments can be hidden in code and settings files, not in this one'); return; }
+  leaveFilter(v);
+  const why = hideLines(v, !isHiding(v.state), tab.name);
+  if (why === 'big') flash(`${tab.name} is too big to hide its comments`);
+  if (why === 'none') flash('No comments or empty lines to hide');
+  refreshToggles();
+  v.focus();
 }
 
 const modeNow = () => cur()?.mode;
@@ -966,16 +991,16 @@ async function clip(kind) {
           const ins = lines[i++];
           return { changes: { from: r.from, to: r.to, insert: ins }, range: EditorSelection.cursor(r.from + ins.length) };
         }));
-      } else view.dispatch(view.state.replaceSelection(text));
+      } else view.dispatch(view.state.replaceSelection(text), { userEvent: 'input.paste' });
     } catch { document.execCommand('paste'); }
     return;
   }
   const block = cellView(view) ? null : copyBlock(view);
-  const text = block ?? visibleText(view.state, r.from, r.to);
+  const text = block ?? (isHiding(view.state) ? shownText : visibleText)(view.state, r.from, r.to);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); } catch { document.execCommand(kind); return; }
   if (block !== null) { if (kind === 'cut') deleteBlock(view); return; }
-  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to } });
+  if (kind === 'cut') view.dispatch({ changes: { from: r.from, to: r.to }, userEvent: 'delete.cut' });
 }
 
 // ---------------------------------------------------------------- print and export
@@ -1285,6 +1310,7 @@ const commands = {
   'view.zoomReset': () => zoom(0),
   'view.wrap': () => setSetting('wrap', !settings.wrap),
   'view.whitespace': () => setSetting('whitespace', !settings.whitespace),
+  'view.hideComments': toggleHiddenLines,
   'view.source': () => setMode('source'),
   'view.rendered': () => setMode('rendered'),
   'view.toggleMode': () => setMode(modeNow() === 'rendered' ? 'source' : 'rendered'),
@@ -1313,6 +1339,9 @@ const commands = {
   'lang.menu': () => showLanguageMenu($('st-lang')),
   'help.open': async () => (await import('./help.js')).openHelp(),
   'file.encoding': showEncodingMenu,
+  'format.eol': showEolMenu,
+  'format.eolCrlf': () => setEol(cur(), 'CRLF'),
+  'format.eolLf': () => setEol(cur(), 'LF'),
   'help.shortcuts': showShortcuts,
   'help.updates': () => checkForUpdates(false),
   'help.about': () => P.showInfo('ForgePad ' + __APP_VERSION__ + '\nA light, fast Markdown and code editor.\nTauri 2 + CodeMirror 6.\n\nVault: ' + (settings.vault || '(none)') + '\nSettings and themes: ' + configDir)
@@ -1397,7 +1426,8 @@ const menus = {
   View: () => [
     ['Source mode', 'view.source', 'Ctrl+/', modeNow() !== 'rendered'], ['Rendered mode', 'view.rendered', 'Ctrl+/', modeNow() === 'rendered', !L.hasRendered(cur()?.lang)], '-',
     ['Split view', 'view.split', 'Ctrl+\\', isSplit()], ['Command palette…', 'view.palette', 'Ctrl+Shift+P'], '-',
-    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
+    ['Side panel', 'view.sidebar', 'Ctrl+Shift+L', settings.side], ['Word wrap', 'view.wrap', 'Alt+Z', settings.wrap], ['Show whitespace', 'view.whitespace', '', settings.whitespace],
+    ['Hide comments and empty lines', 'view.hideComments', '', !!cur() && isHiding(ev().state), !canHideLines(cur())], ['Minimap scrollbar', 'view.minimap', '', minimapShown()], '-',
     ['Focus mode (fade other paragraphs)', 'view.focus', 'Ctrl+Alt+F', settings.focusMode], ['Typewriter mode (keep the line centred)', 'view.typewriter', '', settings.typewriterMode], '-',
     ['Zoom in', 'view.zoomIn', 'Ctrl+='], ['Zoom out', 'view.zoomOut', 'Ctrl+-'], ['Reset zoom', 'view.zoomReset', 'Ctrl+0'], '-',
     ['Next tab', 'view.nextTab', 'Ctrl+Tab'], ['Previous tab', 'view.prevTab', 'Ctrl+Shift+Tab']
@@ -1418,6 +1448,7 @@ const menus = {
           ...tableCsvItems(),
           ['Tab and Shift+Tab move between cells', () => {}, '', null, true]];
       } }], '-',
+      ['Line endings', { sub: eolItems }],
       ['Beautify', 'edit.beautify', 'Shift+Alt+F', null, !canBeautify(cur()?.lang) || cur().readOnly]];
   },
   Tools: () => {
@@ -1640,6 +1671,25 @@ function showEncodingMenu() {
 function setEncoding(tab, encoding) {
   if (tab.encoding === encoding) return;
   tab.encoding = encoding;
+  refreshDirty(tab);
+  refreshChrome();
+  scheduleSession();
+}
+
+const canSetEol = (t) => !!t && !t.binary && !t.readOnly;
+/** The line endings to save the file with: in the Format menu, and over the status bar. */
+function eolItems() {
+  const t = cur();
+  return [['Windows (CRLF)', 'format.eolCrlf', '', t?.eol === 'CRLF', !canSetEol(t)], ['Linux and macOS (LF)', 'format.eolLf', '', t?.eol === 'LF', !canSetEol(t)]];
+}
+function showEolMenu() {
+  if (!canSetEol(cur())) { flash('The line endings can’t be changed here'); return; }
+  showPopup([['Line endings of this file', () => {}, '', null, true], ...eolItems()], $('st-eol'), { above: true });
+}
+function setEol(tab, eol) {
+  if (!canSetEol(tab)) { flash('The line endings can’t be changed here'); return; }
+  if (tab.eol === eol) return;
+  tab.eol = eol;
   refreshDirty(tab);
   refreshChrome();
   scheduleSession();
@@ -2016,6 +2066,7 @@ const toolbarEl = $('toolbar');
 /** Commands that are on or off, shown on their buttons. */
 const TOGGLES = {
   'view.wrap': () => settings.wrap, 'view.whitespace': () => settings.whitespace, 'view.sidebar': () => settings.side, 'view.minimap': minimapShown,
+  'view.hideComments': () => !!view && isHiding(ev().state),
   'view.split': isSplit, 'view.focus': () => settings.focusMode, 'view.typewriter': () => settings.typewriterMode,
   'edit.blockMode': isBlockMode, 'edit.overwrite': isOverwrite, 'macro.record': () => MAC.isRecording(),
   'settings.spell': () => settings.spell, 'settings.keepHistory': () => settings.historyEnabled
@@ -2046,6 +2097,8 @@ function toolbarCommands() {
   also('view.theme', 'Light or dark theme', 'View');
   also('file.backup', 'Sync with Remote Vault now', 'Vault');
   also('vault.choose', 'Change Vault Folder', 'Vault');
+  also('format.eolCrlf', 'Windows line endings (CRLF)', 'Format');
+  also('format.eolLf', 'Linux and macOS line endings (LF)', 'Format');
   // These menu labels change with what they'd do.
   also('macro.record', 'Record a macro', 'Macro');
   also('settings.remoteVault', 'Remote Sync settings', 'Settings');
@@ -2986,16 +3039,16 @@ async function restoreRecord(r) {
       if (o.kind === 'binary') { const tab = await makeTab({ ...r, text: binaryText(o), binary: true }); if (r.side) tab.side = 1; return tab; }
     } catch { return null; }
   }
-  let text = null, disk = null, diskOk = false, savedEncoding;
+  let text = null, disk = null, diskOk = false, savedEncoding, savedEol;
   if (r.path) {
-    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; diskOk = true; } catch { /* moved or deleted */ }
+    try { const f = await P.readFileText(r.path); disk = f.text.replace(/\r\n?/g, '\n'); savedEncoding = f.encoding; savedEol = eolOf(f.text); diskOk = true; } catch { /* moved or deleted */ }
   }
   if (r.temp) {
     try { text = await P.readText(P.join(S.tempDir(settings.vault), r.temp)); } catch { /* temp lost */ }
   }
   if (text == null) text = disk;
   if (text == null) return null;
-  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding });
+  const tab = await makeTab({ ...r, text, savedEncoding, encoding: (r.temp && r.encoding) || savedEncoding, savedEol, eol: (r.temp && r.eol !== 'Mixed' && r.eol) || savedEol });
   if (r.side) tab.side = 1;
   tab.secure = !!r.secure;
   tab.scrollTop = r.scrollTop;
@@ -3007,7 +3060,7 @@ async function restoreRecord(r) {
   if (r.path && r.dirty && r.temp) {
     if (diskOk) tab.saved = textOf(disk);
     if (!diskOk) tab.banner = { kind: 'missing' };
-    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = tab.encoding !== tab.savedEncoding;
+    else if (sameText(tab.saved, tab.state.doc)) tab.dirty = formatChanged(tab);
     else tab.banner = { kind: 'recovered', disk, changedOnDisk: !!r.baseHash && S.hash(disk) !== r.baseHash };
   }
   return tab;
@@ -3267,6 +3320,7 @@ const diffNames = (tab) => (tab.banner?.kind === 'compare2' ? [tab.banner.a.name
 function setDiff(tab, original) {
   const ext = original == null ? [] : [unifiedMergeView({ original: withEndOf(textOf(original), masterState(tab).doc), mergeControls: true, highlightChanges: true, gutter: false, syntaxHighlightDeletions: true }), ...(settings.diffSideBySide ? sideBySide(...diffNames(tab)) : [diffGutters]), ignoreEnd];
   tab.diffOn = original != null;
+  if (tab.diffOn) applyTo(tab, { effects: showLines() });
   if (!tab.diffOn) applyTo(tab, { effects: diffConf.reconfigure([]) });
   else {
     const p = panes[tab.side], effects = [diffConf.reconfigure(ext)];
@@ -3377,6 +3431,7 @@ async function revertToSaved(t) {
   t.banner = null;
   t.saved = textOf(disk);
   t.encoding = t.savedEncoding;
+  t.eol = t.savedEol;
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: disk } });
   t.dirty = false;
   t.baseHash = S.hash(disk);
@@ -3707,7 +3762,12 @@ function replaceDoc(tab, text) {
   while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
   const changes = { from: a, to: old.length - b, insert: text.slice(a, text.length - b) };
   const p = panes[tab.side], spec = { changes, annotations: allowEdit.of(true) };
-  if (p.cur === tab) { p.view.dispatch(spec); return; }
+  if (p.cur === tab) {
+    const hiding = isHiding(p.view.state);
+    p.view.dispatch(spec);
+    if (hiding) hideLines(p.view, true, tab.name); // the new text's comments too
+    return;
+  }
   const tr = tab.state.update(spec);
   tab.state = tr.state;
   mirror(tab, p, tr.changes);
@@ -4033,6 +4093,12 @@ async function checkDisk() {
         if (f.encoding !== t.savedEncoding) {
           if (t.encoding === t.savedEncoding) t.encoding = f.encoding;
           t.savedEncoding = f.encoding;
+          if (t === cur()) refreshChrome();
+        }
+        const eol = eolOf(f.text);
+        if (eol !== t.savedEol) {
+          if (t.eol === t.savedEol) t.eol = eol;
+          t.savedEol = eol;
           if (t === cur()) refreshChrome();
         }
       } catch { continue; }

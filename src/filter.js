@@ -8,6 +8,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, showPanel } from '@code
 import { unfoldAll } from '@codemirror/language';
 import { searchText } from './search.js';
 import { allowEdit } from './editor.js';
+import { isHiding, showLines } from './hidelines.js';
 
 const WORD = '[\\p{L}\\p{N}_]';
 
@@ -253,7 +254,8 @@ const lookClass = EditorView.editorAttributes.of((view) => {
 /** Shows the filter in an editor: other lines faded, or with `hide` left out. */
 export function applyFilter(view, { rules, all, hide }) {
   const { doc, selection } = view.state, value = { rules: structuredClone(rules), all, hide, shown: [] };
-  const spec = { effects: [setFilter.of(value)] };
+  // One or the other: with comments hidden as well, it wouldn't be clear why a line isn't there.
+  const spec = { effects: [setFilter.of(value), ...(isHiding(view.state) ? [showLines()] : [])] };
   if (hide) {
     unfoldAll(view); // a fold could end halfway hidden lines
     const r = evaluate(doc, rules, all), head = selection.main.head, at = r.runs.find((x) => x.from <= head && x.to >= head);

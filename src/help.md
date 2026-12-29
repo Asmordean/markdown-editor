@@ -189,6 +189,8 @@ The Macro menu can run a macro a number of times or until the end of the file, a
 - **Reset** clears all the filters, after asking.
 - **Save filters…** keeps them under a name.
 
+A filter and View › Hide Comments and Empty Lines take turns: starting one ends the other.
+
 While lines are hidden, edits that would change them are refused, Find and Replace skip them, and copied text leaves them out. Going to one, from the outline for example, shows it again.
 
 > Markdown notes are filtered in Source mode (`Ctrl+/`).
@@ -209,6 +211,19 @@ Turn on the `\n` button in the search window (`Ctrl+F`, `Ctrl+H`) or in Find in 
 Both line break codes find every line break, whatever the file uses, and the file keeps its own kind.
 
 Regular expressions have `\n`, `\r\n`, `\t` and `\R` (any line break) without that button, and can match across lines. Their replacements can have `\n` and `\t`.
+
+## Hide comments
+
+<!-- also: active settings, config, conf, ini, collapse, comment lines, blank lines, empty lines, strip comments -->
+
+View › **Hide comments and empty lines** shows only the active settings of a config file, or only the code of a script. A bar at the top says how many lines are hidden, and **Show all** brings them back. The line numbers stay those of the file.
+
+- Only lines that are nothing but a comment are hidden. A comment after a setting stays.
+- The file isn't changed. You can edit the lines you see, and typing, pasting or deleting leaves the hidden ones as they are, even inside a selection.
+- Copying leaves the hidden lines out. To get a copy with only the settings, select all, copy, and paste in a new tab.
+- A search or Go to Line that lands on a hidden line shows it. Tools that rewrite lines, such as Sort or Replace All, change hidden lines too, and show the ones they change.
+
+It works in every language ForgePad knows. In other files, such as `.conf`, lines starting with `#`, `;` or `//` count as comments. Markdown notes don't have it.
 
 ## Compare files
 
@@ -532,11 +547,19 @@ Help › About ForgePad shows the folder these files are in.
 
 ## New files and languages
 
-<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting, crlf, line endings -->
+<!-- also: syntax highlighting, encoding, charset, ansi, unicode, bom, accents, garbled, extension, default type, txt, markdown, highlighting -->
 
 New files are Markdown unless you choose another type in Preferences › General. The file extension sets the highlighting. The Language menu, or the language's name in the status bar, overrides it for a tab.
 
 A file keeps its encoding when it's saved. To change it, click the encoding in the status bar: UTF-8, UTF-8 with a BOM, UTF-16 or Windows-1252. If you type a character that the encoding doesn't have, ForgePad offers to save the file as UTF-8.
+
+## Line endings
+
+<!-- also: crlf, lf, eol, windows, linux, unix, dos2unix, convert, newline, carriage return, bad interpreter, shell script, mixed -->
+
+Windows ends lines with CRLF, Linux and macOS with LF. A script with CRLF often won't run on Linux.
+
+A file keeps its line endings when it's saved. To change them, use Format › Line endings, or click CRLF or LF in the status bar, then save the file. **Mixed** means the file has both kinds: choose one, or saving makes them all CRLF.
 
 # Reference
 
